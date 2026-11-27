@@ -12,10 +12,11 @@ const loginSchema = z.object({
 })
 
 export default function LoginPage() {
-  const { signIn } = useAuth()
+  const { signIn, signInWithGoogle } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [error, setError] = useState('')
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false)
   const {
     register,
     handleSubmit,
@@ -29,6 +30,17 @@ export default function LoginPage() {
       navigate(location.state?.from ?? '/app', { replace: true })
     } catch (signInError) {
       setError(signInError.message || 'Unable to sign in.')
+    }
+  }
+
+  async function handleGoogleSignIn() {
+    setError('')
+    setIsGoogleLoading(true)
+    try {
+      await signInWithGoogle()
+    } catch (signInError) {
+      setError(signInError.message || 'Unable to sign in with Google.')
+      setIsGoogleLoading(false)
     }
   }
 
@@ -84,12 +96,26 @@ export default function LoginPage() {
           </div>
           <button
             type="submit"
-            disabled={isSubmitting || !isSupabaseConfigured}
+            disabled={isSubmitting || isGoogleLoading || !isSupabaseConfigured}
             className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSubmitting ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
+
+        <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
+          <span className="h-px flex-1 bg-slate-800" />
+          OR
+          <span className="h-px flex-1 bg-slate-800" />
+        </div>
+        <button
+          type="button"
+          onClick={handleGoogleSignIn}
+          disabled={!isSupabaseConfigured || isSubmitting || isGoogleLoading}
+          className="w-full rounded-lg border border-slate-700 px-4 py-2.5 font-semibold hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isGoogleLoading ? 'Redirecting to Google...' : 'Continue with Google'}
+        </button>
 
         <p className="mt-6 text-center text-sm text-slate-400">
           New applicant?{' '}

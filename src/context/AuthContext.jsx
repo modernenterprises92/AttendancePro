@@ -87,6 +87,15 @@ export function AuthProvider({ children }) {
     if (error) throw error
   }, [])
 
+  const signInWithGoogle = useCallback(async () => {
+    if (!supabase) throw new Error('Supabase is not configured.')
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    })
+    if (error) throw error
+  }, [])
+
   const signUp = useCallback(async ({ fullName, email, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.')
     const { data, error } = await supabase.auth.signUp({
@@ -118,6 +127,7 @@ export function AuthProvider({ children }) {
       isSuperAdmin,
       loading,
       signIn,
+      signInWithGoogle,
       signUp,
       signOut,
     }),
@@ -129,6 +139,7 @@ export function AuthProvider({ children }) {
       isSuperAdmin,
       loading,
       signIn,
+      signInWithGoogle,
       signUp,
       signOut,
     ],

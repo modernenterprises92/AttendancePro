@@ -18,9 +18,10 @@ const signUpSchema = z.object({
 })
 
 export default function SignUpPage() {
-  const { signUp } = useAuth()
+  const { signUp, signInWithGoogle } = useAuth()
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false)
   const {
     register,
     handleSubmit,
@@ -39,6 +40,17 @@ export default function SignUpPage() {
       )
     } catch (signUpError) {
       setError(signUpError.message || 'Unable to create account.')
+    }
+  }
+
+  async function handleGoogleSignUp() {
+    setError('')
+    setIsGoogleLoading(true)
+    try {
+      await signInWithGoogle()
+    } catch (signUpError) {
+      setError(signUpError.message || 'Unable to sign up with Google.')
+      setIsGoogleLoading(false)
     }
   }
 
@@ -72,10 +84,27 @@ export default function SignUpPage() {
             <input id="password" type="password" autoComplete="new-password" disabled={!isSupabaseConfigured} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 outline-none focus:border-cyan-500" {...register('password')} />
             {errors.password && <p className="mt-1 text-sm text-red-300">{errors.password.message}</p>}
           </div>
-          <button type="submit" disabled={isSubmitting || !isSupabaseConfigured} className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="submit" disabled={isSubmitting || isGoogleLoading || !isSupabaseConfigured} className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50">
             {isSubmitting ? 'Creating account...' : 'Create account'}
           </button>
         </form>
+
+        <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
+          <span className="h-px flex-1 bg-slate-800" />
+          OR
+          <span className="h-px flex-1 bg-slate-800" />
+        </div>
+        <button
+          type="button"
+          onClick={handleGoogleSignUp}
+          disabled={!isSupabaseConfigured || isSubmitting || isGoogleLoading}
+          className="w-full rounded-lg border border-slate-700 px-4 py-2.5 font-semibold hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isGoogleLoading ? 'Redirecting to Google...' : 'Continue with Google'}
+        </button>
+        <p className="mt-2 text-center text-xs text-slate-500">
+          Google se continue karne par account automatically create ya sign in hoga.
+        </p>
 
         <p className="mt-6 text-center text-sm text-slate-400">
           Already have an account? <Link className="font-semibold text-cyan-400" to="/login">Sign in</Link>

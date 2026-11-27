@@ -15,11 +15,15 @@ const schema = z.object({
 })
 
 export default function CompanyApplicationPage() {
-  const { user, profile } = useAuth()
+  const { user, profile, signOut } = useAuth()
   const [applications, setApplications] = useState([])
   const [loadError, setLoadError] = useState('')
   const [submitError, setSubmitError] = useState('')
   const [success, setSuccess] = useState('')
+
+  async function handleSignOut() {
+    await signOut()
+  }
 
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } =
     useForm({
@@ -74,6 +78,15 @@ export default function CompanyApplicationPage() {
 
   return (
     <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100">
+      <header className="mx-auto mb-8 flex max-w-5xl items-center justify-between border-b border-slate-800 pb-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">Attendance Pro</p>
+          <p className="mt-1 text-sm text-slate-400">{profile?.full_name || user?.email}</p>
+        </div>
+        <button type="button" onClick={handleSignOut} className="rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800">
+          Sign out
+        </button>
+      </header>
       <div className="mx-auto max-w-5xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Company registration</p>
         <h1 className="mt-2 text-3xl font-bold">Register a company</h1>

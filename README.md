@@ -39,6 +39,10 @@ npx supabase db push
 
 **Production par `npx supabase db reset` kabhi na chalayein.** Woh database reset karke data mita sakta hai; use sirf local development ke liye hai.
 
+### Pehla Super Admin set karein
+
+Signup ke baad Supabase Dashboard → **SQL Editor** kholein aur project file [supabase/setup_initial_super_admin.sql](./supabase/setup_initial_super_admin.sql) ka SQL run karein. Yeh `wazahul@gmail.com` ko `SUPER_ADMIN` role deta hai; run karne se pehle email ko apne trusted admin account se match karein. Is one-time script ko `db push` se apply nahi kiya jata.
+
 ### Step 3 — Supabase Edge Functions publish karein
 
 Project folder ke terminal mein:
@@ -81,10 +85,10 @@ Scheduler mein service-role key ko secret ki tarah rakhein. Use browser, Vercel 
 Supabase Dashboard → **Authentication → URL Configuration**:
 
 - **Site URL** mein Vercel se mila website URL dalein.
-- **Redirect URLs** mein bhi wahi URL add karein.
+- **Redirect URLs** mein production URL aur local testing ke liye `http://localhost:5173` add karein.
 - Email confirmation chahiye to email/SMTP service configure karein.
 
-Google login ka button abhi app mein nahi hai; isliye Google OAuth abhi kaam nahi karega.
+Google login/signup ke liye Supabase Dashboard → **Authentication → Providers → Google** enable karein. Google Cloud Console mein Web OAuth client banayein, uska client ID/secret Supabase provider settings mein dalein, aur Google ke **Authorized redirect URI** mein Supabase ke dikhaye callback URL ko add karein (aam taur par `https://<project-ref>.supabase.co/auth/v1/callback`). Phir app ke login/signup page par **Continue with Google** use karein.
 
 ## Agar pehle local computer par check karna ho
 

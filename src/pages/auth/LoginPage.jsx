@@ -1,0 +1,103 @@
+import { useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { isSupabaseConfigured } from '../../lib/supabase'
+import { useAuth } from '../../context/useAuth'
+
+const loginSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address'),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
+})
+
+export default function LoginPage() {
+  const { signIn } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [error, setError] = useState('')
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({ resolver: zodResolver(loginSchema) })
+
+  async function onSubmit(values) {
+    setError('')
+    try {
+      await signIn(values)
+      navigate(location.state?.from ?? '/app', { replace: true })
+    } catch (signInError) {
+      setError(signInError.message || 'Unable to sign in.')
+    }
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-slate-100">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-8">
+        <div className="mb-8">
+          <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">
+            Attendance Pro
+          </p>
+          <h1 className="mt-2 text-3xl font-bold">Sign in</h1>
+          <p className="mt-2 text-sm text-slate-400">
+            Access your company workspace securely.
+          </p>
+        </div>
+
+        {!isSupabaseConfigured && (
+          <div role="alert" className="mb-5 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-200">
+            Supabase is not configured. Copy `.env.example` to `` and set the public URL and anon key.
+          </div>
+        )}
+
+        {error && (
+          <div role="alert" className="mb-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
+          <div>
+            <label htmlFor="email" className="mb-2 block text-sm font-medium">Email</label>
+            <input
+              id="email"
+              type="email"
+              autoComplete="email"
+              disabled={!isSupabaseConfigured}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 outline-none focus:border-cyan-500"
+              {...register('email')}
+            />
+            {errors.email && <p className="mt-1 text-sm text-red-300">{errors.email.message}</p>}
+          </div>
+          <div>
+            <label htmlFor="password" className="mb-2 block text-sm font-medium">Password</label>
+            <input
+              id="password"
+              type="password"
+              autoComplete="current-password"
+              disabled={!isSupabaseConfigured}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 outline-none focus:border-cyan-500"
+              {...register('password')}
+            />
+            {errors.password && <p className="mt-1 text-sm text-red-300">{errors.password.message}</p>}
+          </div>
+          <button
+            type="submit"
+            disabled={isSubmitting || !isSupabaseConfigured}
+            className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isSubmitting ? 'Signing in...' : 'Sign in'}
+          </button>
+        </form>
+
+        <p className="mt-6 text-center text-sm text-slate-400">
+          New applicant?{' '}
+          <Link className="font-semibold text-cyan-400 hover:text-cyan-300" to="/signup">
+            Create an account
+          </Link>
+        </p>
+      </div>
+    </main>
+  )
+}

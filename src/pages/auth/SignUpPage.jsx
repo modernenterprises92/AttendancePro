@@ -1,0 +1,86 @@
+import { useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { Link } from 'react-router-dom'
+import { isSupabaseConfigured } from '../../lib/supabase'
+import { useAuth } from '../../context/useAuth'
+
+const signUpSchema = z.object({
+  fullName: z.string().trim().min(2, 'Enter your full name'),
+  email: z.string().trim().email('Enter a valid email address'),
+  password: z.string()
+    .min(12, 'Password must be at least 12 characters')
+    .regex(/[a-z]/, 'Password must include a lowercase letter')
+    .regex(/[A-Z]/, 'Password must include an uppercase letter')
+    .regex(/[0-9]/, 'Password must include a number')
+    .regex(/[^A-Za-z0-9]/, 'Password must include a symbol'),
+})
+
+export default function SignUpPage() {
+  const { signUp } = useAuth()
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({ resolver: zodResolver(signUpSchema) })
+
+  async function onSubmit(values) {
+    setError('')
+    setSuccess('')
+    try {
+      const data = await signUp(values)
+      setSuccess(
+        data.session
+          ? 'Account created. You can now submit a company application.'
+          : 'Account created. Check your email to confirm your account.',
+      )
+    } catch (signUpError) {
+      setError(signUpError.message || 'Unable to create account.')
+    }
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-slate-100">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-8">
+        <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Attendance Pro</p>
+        <h1 className="mt-2 text-3xl font-bold">Create account</h1>
+
+        {!isSupabaseConfigured && (
+          <div role="alert" className="mt-5 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-200">
+            Supabase is not configured.
+          </div>
+        )}
+        {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+        {success && <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
+
+        <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-5" noValidate>
+          <div>
+            <label htmlFor="fullName" className="mb-2 block text-sm font-medium">Full name</label>
+            <input id="fullName" autoComplete="name" disabled={!isSupabaseConfigured} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 outline-none focus:border-cyan-500" {...register('fullName')} />
+            {errors.fullName && <p className="mt-1 text-sm text-red-300">{errors.fullName.message}</p>}
+          </div>
+          <div>
+            <label htmlFor="email" className="mb-2 block text-sm font-medium">Email</label>
+            <input id="email" type="email" autoComplete="email" disabled={!isSupabaseConfigured} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 outline-none focus:border-cyan-500" {...register('email')} />
+            {errors.email && <p className="mt-1 text-sm text-red-300">{errors.email.message}</p>}
+          </div>
+          <div>
+            <label htmlFor="password" className="mb-2 block text-sm font-medium">Password</label>
+            <input id="password" type="password" autoComplete="new-password" disabled={!isSupabaseConfigured} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 outline-none focus:border-cyan-500" {...register('password')} />
+            {errors.password && <p className="mt-1 text-sm text-red-300">{errors.password.message}</p>}
+          </div>
+          <button type="submit" disabled={isSubmitting || !isSupabaseConfigured} className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50">
+            {isSubmitting ? 'Creating account...' : 'Create account'}
+          </button>
+        </form>
+
+        <p className="mt-6 text-center text-sm text-slate-400">
+          Already have an account? <Link className="font-semibold text-cyan-400" to="/login">Sign in</Link>
+        </p>
+      </div>
+    </main>
+  )
+}

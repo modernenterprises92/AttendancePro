@@ -1,0 +1,146 @@
+import { useEffect, useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
+import { supabase } from '../../lib/supabase'
+import { useAuth } from '../../context/useAuth'
+
+const schema = z.object({
+  companyName: z.string().trim().min(2, 'Company name is required'),
+  legalName: z.string().trim().optional(),
+  email: z.string().trim().email('Enter a valid company email'),
+  phone: z.string().trim().optional(),
+  address: z.string().trim().optional(),
+  timezone: z.string().trim().min(1).default('Asia/Kolkata'),
+})
+
+export default function CompanyApplicationPage() {
+  const { user, profile } = useAuth()
+  const [applications, setApplications] = useState([])
+  const [loadError, setLoadError] = useState('')
+  const [submitError, setSubmitError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } =
+    useForm({
+      resolver: zodResolver(schema),
+      defaultValues: {
+        email: user?.email ?? '',
+        timezone: 'Asia/Kolkata',
+      },
+    })
+
+  async function loadApplications() {
+    setLoadError('')
+    const { data, error } = await supabase
+      .from('company_applications')
+      .select('id, company_name, email, status, review_notes, created_at')
+      .order('created_at', { ascending: false })
+    if (error) setLoadError(error.message)
+    else setApplications(data ?? [])
+  }
+
+  useEffect(() => {
+    if (!user) return
+    supabase
+      .from('company_applications')
+      .select('id, company_name, email, status, review_notes, created_at')
+      .order('created_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (error) setLoadError(error.message)
+        else setApplications(data ?? [])
+      })
+  }, [user])
+
+  async function onSubmit(values) {
+    setSubmitError('')
+    setSuccess('')
+    const { error } = await supabase.rpc('submit_company_application', {
+      p_company_name: values.companyName,
+      p_legal_name: values.legalName || null,
+      p_email: values.email,
+      p_phone: values.phone || null,
+      p_address: values.address || null,
+      p_timezone: values.timezone,
+    })
+    if (error) {
+      setSubmitError(error.message)
+      return
+    }
+    setSuccess('Company application submitted successfully.')
+    reset({ email: user?.email ?? '', timezone: 'Asia/Kolkata' })
+    await loadApplications()
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100">
+      <div className="mx-auto max-w-5xl">
+        <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Company registration</p>
+        <h1 className="mt-2 text-3xl font-bold">Register a company</h1>
+        <p className="mt-2 text-slate-400">
+          Applicant: {profile?.full_name || user?.email}
+        </p>
+
+        <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_0.8fr]">
+          <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+            <h2 className="text-xl font-semibold">Application details</h2>
+            {submitError && <div role="alert" className="mt-4 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{submitError}</div>}
+            {success && <div role="status" className="mt-4 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
+
+            <form onSubmit={handleSubmit(onSubmit)} className="mt-5 grid gap-4 sm:grid-cols-2" noValidate>
+              <div className="sm:col-span-2">
+                <label htmlFor="companyName" className="mb-2 block text-sm font-medium">Company name</label>
+                <input id="companyName" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" {...register('companyName')} />
+                {errors.companyName && <p className="mt-1 text-sm text-red-300">{errors.companyName.message}</p>}
+              </div>
+              <div>
+                <label htmlFor="legalName" className="mb-2 block text-sm font-medium">Legal name</label>
+                <input id="legalName" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" {...register('legalName')} />
+              </div>
+              <div>
+                <label htmlFor="email" className="mb-2 block text-sm font-medium">Company email</label>
+                <input id="email" type="email" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" {...register('email')} />
+                {errors.email && <p className="mt-1 text-sm text-red-300">{errors.email.message}</p>}
+              </div>
+              <div>
+                <label htmlFor="phone" className="mb-2 block text-sm font-medium">Phone</label>
+                <input id="phone" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" {...register('phone')} />
+              </div>
+              <div>
+                <label htmlFor="timezone" className="mb-2 block text-sm font-medium">Timezone</label>
+                <input id="timezone" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" {...register('timezone')} />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="address" className="mb-2 block text-sm font-medium">Address</label>
+                <textarea id="address" rows="3" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" {...register('address')} />
+              </div>
+              <button type="submit" disabled={isSubmitting} className="rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:opacity-50 sm:col-span-2">
+                {isSubmitting ? 'Submitting...' : 'Submit application'}
+              </button>
+            </form>
+          </section>
+
+          <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+            <h2 className="text-xl font-semibold">My applications</h2>
+            {loadError && <div role="alert" className="mt-4 rounded-lg border border-red-800 p-3 text-sm text-red-200">{loadError}</div>}
+            {applications.length === 0 ? (
+              <p className="mt-4 text-sm text-slate-400">No applications submitted.</p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {applications.map((application) => (
+                  <article key={application.id} className="rounded-lg border border-slate-800 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <h3 className="font-semibold">{application.company_name}</h3>
+                      <span className="rounded-full border border-slate-700 px-2 py-1 text-xs">{application.status}</span>
+                    </div>
+                    {application.review_notes && <p className="mt-2 text-sm text-slate-400">{application.review_notes}</p>}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </main>
+  )
+}

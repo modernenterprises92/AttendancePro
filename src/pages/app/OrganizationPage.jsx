@@ -192,6 +192,7 @@ export default function OrganizationPage() {
                   <input name="employeeCode" required placeholder="Employee code" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   <input name="fullName" required placeholder="Full name" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   <input name="email" type="email" placeholder="Email" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  <p className="-mt-2 text-xs text-slate-400">Use the employee's verified sign-in email. Their account will link when they sign in.</p>
                   <input name="phone" placeholder="Phone" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   <input name="joiningDate" type="date" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   <select name="branchId" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">

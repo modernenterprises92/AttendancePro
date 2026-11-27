@@ -25,11 +25,11 @@ From the dashboard, a Company Admin can open **Organization** to add company bra
 
 ## 4. Employee attendance
 
-The attendance screen provides **Check in**, **Check out**, **Break start**, and **Break end** actions. It can save non-QR attendance actions offline and synchronize them when the device reconnects.
+1. The Company Admin adds an active employee record with the employee's verified sign-in email.
+2. The employee signs in with that same Google account or confirmed email account. The app links the employee record and grants the company's Employee membership automatically.
+3. From the dashboard, open **Open attendance**. Capture GPS if required by company policy, then choose **Check in**, **Check out**, **Break start**, or **Break end**.
 
-**Current limitation:** adding an employee record does not yet link that record to the employee's Google/login account or grant the required company membership. Therefore, an employee cannot currently use the attendance screen just by signing in. The employee-account linking/invitation flow must be implemented before employee attendance can be used end to end.
-
-After that flow is available, the employee will sign in, open **Open attendance**, capture GPS if required by company policy, then choose **Check in** or **Check out**. QR attendance requires an online connection and a valid company token.
+The attendance screen can save non-QR attendance actions offline and synchronize them when the device reconnects. QR attendance requires an online connection and a valid company token. If multiple active employee records use the same email, the link is rejected and the company admin must resolve the duplicate.
 
 ## 5. Selfie verification
 

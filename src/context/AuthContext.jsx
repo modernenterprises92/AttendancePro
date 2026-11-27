@@ -13,6 +13,7 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null)
   const [memberships, setMemberships] = useState([])
   const [isSuperAdmin, setIsSuperAdmin] = useState(false)
+  const [employeeLinkStatus, setEmployeeLinkStatus] = useState('')
   const [loading, setLoading] = useState(isSupabaseConfigured)
 
   const loadAuthorization = useCallback(async (user) => {
@@ -20,8 +21,14 @@ export function AuthProvider({ children }) {
       setProfile(null)
       setMemberships([])
       setIsSuperAdmin(false)
+      setEmployeeLinkStatus('')
       return
     }
+
+    const { data: linkStatus, error: linkError } = await supabase.rpc('link_employee_account')
+    setEmployeeLinkStatus(
+      linkError ? `ERROR: ${linkError.message}` : linkStatus ?? '',
+    )
 
     const [profileResult, membershipResult, platformResult] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
@@ -125,6 +132,7 @@ export function AuthProvider({ children }) {
       memberships,
       activeMembership,
       isSuperAdmin,
+      employeeLinkStatus,
       loading,
       signIn,
       signInWithGoogle,
@@ -137,6 +145,7 @@ export function AuthProvider({ children }) {
       memberships,
       activeMembership,
       isSuperAdmin,
+      employeeLinkStatus,
       loading,
       signIn,
       signInWithGoogle,

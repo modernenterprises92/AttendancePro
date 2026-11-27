@@ -2,7 +2,7 @@ import { useAuth } from '../../context/useAuth'
 import { Link } from 'react-router-dom'
 
 export default function DashboardPage() {
-  const { profile, activeMembership, isSuperAdmin, user, signOut } = useAuth()
+  const { profile, activeMembership, isSuperAdmin, employeeLinkStatus, user, signOut } = useAuth()
 
   async function handleSignOut() {
     await signOut()
@@ -62,6 +62,21 @@ export default function DashboardPage() {
         {!isSuperAdmin && !activeMembership && (
           <section className="mt-6 rounded-xl border border-amber-900 bg-amber-950/20 p-5">
             <h2 className="text-lg font-semibold">Company membership required</h2>
+            {employeeLinkStatus === 'NO_MATCH' && (
+              <p className="mt-2 text-sm text-slate-300">
+                No active employee record matches this verified email. Ask your company admin to add this exact email, then sign in again.
+              </p>
+            )}
+            {employeeLinkStatus === 'EMAIL_NOT_VERIFIED' && (
+              <p className="mt-2 text-sm text-slate-300">
+                Verify your email address before using it to link an employee record.
+              </p>
+            )}
+            {employeeLinkStatus.startsWith('ERROR:') && (
+              <p role="alert" className="mt-2 text-sm text-red-300">
+                Employee account linking failed: {employeeLinkStatus.slice(6)}
+              </p>
+            )}
             <Link to="/app/company/application" className="mt-3 inline-block rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">
               Submit company application
             </Link>

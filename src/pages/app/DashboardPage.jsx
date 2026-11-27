@@ -1,8 +1,57 @@
-import { useAuth } from '../../context/useAuth'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../../context/useAuth'
+import { supabase } from '../../lib/supabase'
 
 export default function DashboardPage() {
-  const { profile, activeMembership, isSuperAdmin, employeeLinkStatus, user, signOut } = useAuth()
+  const {
+    profile,
+    activeMembership,
+    memberships,
+    selectCompany,
+    isSuperAdmin,
+    employeeLinkStatus,
+    authorizationError,
+    user,
+    signOut,
+  } = useAuth()
+  const [applications, setApplications] = useState([])
+  const [applicationError, setApplicationError] = useState('')
+  const [applicationsLoading, setApplicationsLoading] = useState(true)
+
+  useEffect(() => {
+    if (!user || activeMembership || isSuperAdmin) {
+      setApplicationsLoading(false)
+      return undefined
+    }
+    if (!supabase) {
+      setApplicationError('Supabase is not configured.')
+      setApplicationsLoading(false)
+      return undefined
+    }
+
+    let active = true
+    setApplicationError('')
+    setApplicationsLoading(true)
+    supabase
+      .from('company_applications')
+      .select('company_name,status,review_notes,created_at')
+      .eq('applicant_id', user.id)
+      .order('created_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (!active) return
+        if (error) setApplicationError(error.message)
+        else setApplications(data ?? [])
+        setApplicationsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [activeMembership, isSuperAdmin, user])
+
+  const hasApprovedApplication = applications.some((application) => application.status === 'APPROVED')
+  const hasPendingApplication = applications.some((application) => application.status === 'PENDING')
 
   const quickLinks = []
   if (activeMembership) {
@@ -49,6 +98,27 @@ export default function DashboardPage() {
           {profile?.full_name ? `Welcome, ${profile.full_name}` : 'Workspace'}
         </h1>
         <p className="mt-2 text-sm text-slate-400">Your workspace overview and quick links.</p>
+        {authorizationError && (
+          <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">
+            Access details could not be loaded: {authorizationError}
+          </div>
+        )}
+        {memberships.length > 1 && (
+          <label className="mt-5 block max-w-md text-sm text-slate-300">
+            Active company
+            <select
+              value={activeMembership?.company_id ?? ''}
+              onChange={(event) => selectCompany(event.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2.5"
+            >
+              {memberships.map((membership) => (
+                <option key={membership.company_id} value={membership.company_id}>
+                  {membership.companies?.name ?? membership.company_id} — {membership.role}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="mt-6 grid gap-4 md:grid-cols-3">
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <p className="text-sm text-slate-400">Access level</p>
@@ -94,24 +164,41 @@ export default function DashboardPage() {
         {!isSuperAdmin && !activeMembership && (
           <section className="mt-6 rounded-xl border border-amber-900 bg-amber-950/20 p-5">
             <h2 className="text-lg font-semibold">Company membership required</h2>
-            {employeeLinkStatus === 'NO_MATCH' && (
+            {applicationError && (
+              <p role="alert" className="mt-2 text-sm text-red-300">Could not load your company applications: {applicationError}</p>
+            )}
+            {applicationsLoading && <p className="mt-2 text-sm text-slate-300">Checking company application status...</p>}
+            {!applicationsLoading && !applicationError && hasApprovedApplication && (
               <p className="mt-2 text-sm text-slate-300">
-                No active employee record matches this verified email. Ask your company admin to add this exact email, then sign in again.
+                Your company application is approved, but company access is not attached to this account yet. Do not submit another application; sign in again or contact the platform administrator.
               </p>
+            )}
+            {!applicationsLoading && !applicationError && !hasApprovedApplication && hasPendingApplication && (
+              <p className="mt-2 text-sm text-slate-300">Your company application is waiting for review. Please do not submit a duplicate.</p>
+            )}
+            {!applicationsLoading && !applicationError && !hasApprovedApplication && !hasPendingApplication && employeeLinkStatus === 'NO_MATCH' && (
+              <p className="mt-2 text-sm text-slate-300">
+                No active employee record matches this verified email. If you are an employee, ask your company admin to add this exact email.
+              </p>
+            )}
+            {employeeLinkStatus === 'NO_MATCH' && (
+              <p className="mt-2 text-sm text-slate-300">After the employee record is added, sign in again to link it.</p>
             )}
             {employeeLinkStatus === 'EMAIL_NOT_VERIFIED' && (
               <p className="mt-2 text-sm text-slate-300">
                 Verify your email address before using it to link an employee record.
               </p>
             )}
+            {!applicationsLoading && !applicationError && !hasApprovedApplication && !hasPendingApplication && (
+              <Link to="/app/company/application" className="mt-3 inline-block rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">
+                Submit company application
+              </Link>
+            )}
             {employeeLinkStatus.startsWith('ERROR:') && (
               <p role="alert" className="mt-2 text-sm text-red-300">
                 Employee account linking failed: {employeeLinkStatus.slice(6)}
               </p>
             )}
-            <Link to="/app/company/application" className="mt-3 inline-block rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">
-              Submit company application
-            </Link>
           </section>
         )}
         {!isSuperAdmin && activeMembership?.role === 'COMPANY_ADMIN' && (

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
 import OfflineStatus from '../../components/pwa/OfflineStatus'
@@ -16,9 +16,10 @@ function createIdempotencyKey() {
 }
 
 export default function AttendancePage() {
-  const { activeMembership, user } = useAuth()
+  const { activeMembership, employeeLinkStatus, user } = useAuth()
   const companyId = activeMembership?.company_id
   const isCompanyAdmin = activeMembership?.role === 'COMPANY_ADMIN'
+  const [attendanceLoading, setAttendanceLoading] = useState(true)
   const [employeeId, setEmployeeId] = useState(null)
   const [todayRecord, setTodayRecord] = useState(null)
   const [events, setEvents] = useState([])
@@ -32,18 +33,36 @@ export default function AttendancePage() {
   const [selfieBlob, setSelfieBlob] = useState(null)
   const [syncMessage, setSyncMessage] = useState('')
 
-  async function loadAttendance() {
-    if (!companyId || !supabase || !user) return
+  const loadAttendance = useCallback(async () => {
+    if (!companyId || !supabase || !user) {
+      setEmployeeId(null)
+      setTodayRecord(null)
+      setEvents([])
+      setAttendanceLoading(false)
+      return
+    }
+
+    setAttendanceLoading(true)
+    setError('')
     const employee = await supabase
       .from('employees')
       .select('id')
       .eq('company_id', companyId)
       .eq('user_id', user.id)
       .maybeSingle()
-    if (employee.error || !employee.data) {
+    if (employee.error) {
+      setError(employee.error.message)
       setEmployeeId(null)
       setTodayRecord(null)
       setEvents([])
+      setAttendanceLoading(false)
+      return
+    }
+    if (!employee.data) {
+      setEmployeeId(null)
+      setTodayRecord(null)
+      setEvents([])
+      setAttendanceLoading(false)
       return
     }
     setEmployeeId(employee.data.id)
@@ -55,34 +74,14 @@ export default function AttendancePage() {
     ])
     setTodayRecord(recordResult.data)
     setEvents(eventResult.data ?? [])
-  }
+    const readErrors = [recordResult.error, eventResult.error].filter(Boolean)
+    if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
+    setAttendanceLoading(false)
+  }, [companyId, user])
 
   useEffect(() => {
-    if (!companyId || !supabase || !user) return
-    supabase
-      .from('employees')
-      .select('id')
-      .eq('company_id', companyId)
-      .eq('user_id', user.id)
-      .maybeSingle()
-      .then(({ data: employee, error: employeeError }) => {
-        if (employeeError || !employee) {
-          setEmployeeId(null)
-          setTodayRecord(null)
-          setEvents([])
-          return
-        }
-        setEmployeeId(employee.id)
-        const today = new Date().toISOString().slice(0, 10)
-        Promise.all([
-          supabase.from('attendance_records').select('*').eq('employee_id', employee.id).eq('attendance_date', today).maybeSingle(),
-          supabase.from('attendance_events').select('id,event_type,occurred_at,sync_status,payload').eq('employee_id', employee.id).order('occurred_at', { ascending: false }).limit(10),
-        ]).then(([recordResult, eventResult]) => {
-          setTodayRecord(recordResult.data)
-          setEvents(eventResult.data ?? [])
-        })
-      })
-  }, [companyId, user])
+    loadAttendance()
+  }, [loadAttendance])
 
   useEffect(() => {
     if (!navigator.onLine || !supabase || !user || !companyId) return undefined
@@ -288,7 +287,11 @@ export default function AttendancePage() {
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {syncMessage && <div role="status" className="mt-5 rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">{syncMessage}</div>}
 
-        {employeeId ? (
+        {attendanceLoading ? (
+          <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
+            <p className="text-sm text-slate-300">Loading your attendance profile...</p>
+          </section>
+        ) : employeeId ? (
           <>
             <section className="mt-6 grid gap-4 md:grid-cols-2">
           <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
@@ -311,6 +314,7 @@ export default function AttendancePage() {
           <div className="mt-4">
             <label htmlFor="qrToken" className="mb-2 block text-sm">QR token (optional)</label>
             <input id="qrToken" value={qrToken} onChange={(event) => setQrToken(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" placeholder="Enter scanned QR token" />
+            <p className="mt-2 text-xs text-slate-500">Your signed-in account identifies your employee profile; no employee ID entry is needed. QR scanning is not enabled here; this field accepts a token provided by your company.</p>
           </div>
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
@@ -369,12 +373,23 @@ export default function AttendancePage() {
           )}
             </section>
           </>
-        ) : !isCompanyAdmin ? (
+        ) : isCompanyAdmin ? (
           <section className="mt-6 rounded-xl border border-amber-900 bg-amber-950/20 p-5">
-            <h2 className="font-semibold">Employee profile not linked</h2>
-            <p className="mt-2 text-sm text-slate-300">Ask your company admin to add your verified sign-in email as an active employee.</p>
+            <h2 className="font-semibold">Your employee profile is not linked</h2>
+            <p className="mt-2 text-sm text-slate-300">Team attendance is available above. To record your own attendance, ask an admin to add your verified sign-in email as an active employee.</p>
           </section>
-        ) : null}
+        ) : (
+          <section className="mt-6 rounded-xl border border-amber-900 bg-amber-950/20 p-5">
+            <h2 className="font-semibold">{companyId ? 'Employee profile not linked' : 'Company membership required'}</h2>
+            <p className="mt-2 text-sm text-slate-300">
+              {employeeLinkStatus === 'EMAIL_NOT_VERIFIED'
+                ? 'Verify this sign-in email first, then ask your company admin to add it as an active employee.'
+                : companyId
+                  ? 'Ask your company admin to add this exact verified sign-in email as an active employee, then sign in again.'
+                  : 'This account has no company access yet. Ask the company admin to add your verified sign-in email as an active employee.'}
+            </p>
+          </section>
+        )}
       </div>
     </main>
   )

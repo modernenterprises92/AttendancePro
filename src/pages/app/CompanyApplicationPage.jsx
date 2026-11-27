@@ -15,11 +15,13 @@ const schema = z.object({
 })
 
 export default function CompanyApplicationPage() {
-  const { user, profile, signOut } = useAuth()
+  const { user, profile, activeMembership, signOut } = useAuth()
   const [applications, setApplications] = useState([])
+  const [applicationsLoading, setApplicationsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [submitError, setSubmitError] = useState('')
   const [success, setSuccess] = useState('')
+  const [registerAnother, setRegisterAnother] = useState(false)
 
   async function handleSignOut() {
     await signOut()
@@ -35,6 +37,7 @@ export default function CompanyApplicationPage() {
     })
 
   async function loadApplications() {
+    setApplicationsLoading(true)
     setLoadError('')
     const { data, error } = await supabase
       .from('company_applications')
@@ -42,6 +45,7 @@ export default function CompanyApplicationPage() {
       .order('created_at', { ascending: false })
     if (error) setLoadError(error.message)
     else setApplications(data ?? [])
+    setApplicationsLoading(false)
   }
 
   useEffect(() => {
@@ -53,12 +57,24 @@ export default function CompanyApplicationPage() {
       .then(({ data, error }) => {
         if (error) setLoadError(error.message)
         else setApplications(data ?? [])
+        setApplicationsLoading(false)
       })
   }, [user])
+
+  const hasApprovedApplication = applications.some((application) => application.status === 'APPROVED')
+  const hasPendingApplication = applications.some((application) => application.status === 'PENDING')
+  const showApplicationForm = !applicationsLoading
+    && !loadError
+    && !hasPendingApplication
+    && (!hasApprovedApplication || (activeMembership && registerAnother))
 
   async function onSubmit(values) {
     setSubmitError('')
     setSuccess('')
+    if (!showApplicationForm) {
+      setSubmitError('An application is already pending or approved. Do not submit a duplicate.')
+      return
+    }
     const { error } = await supabase.rpc('submit_company_application', {
       p_company_name: values.companyName,
       p_legal_name: values.legalName || null,
@@ -100,6 +116,22 @@ export default function CompanyApplicationPage() {
             {submitError && <div role="alert" className="mt-4 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{submitError}</div>}
             {success && <div role="status" className="mt-4 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
 
+            {applicationsLoading ? (
+              <p className="mt-4 text-sm text-slate-400">Checking existing applications...</p>
+            ) : loadError ? (
+              <p role="alert" className="mt-4 text-sm text-red-300">Applications could not be checked, so a new one cannot be submitted: {loadError}</p>
+            ) : hasPendingApplication ? (
+              <p className="mt-4 text-sm text-slate-300">An application is already pending. Wait for review instead of submitting another.</p>
+            ) : hasApprovedApplication && !activeMembership ? (
+              <p className="mt-4 text-sm text-slate-300">Your application is already approved. Company access is not attached yet; do not submit another application. Sign in again or contact the platform administrator.</p>
+            ) : hasApprovedApplication && activeMembership && !registerAnother ? (
+              <div className="mt-4">
+                <p className="text-sm text-slate-300">This account already has approved company access.</p>
+                <button type="button" onClick={() => setRegisterAnother(true)} className="mt-3 rounded-lg border border-slate-700 px-4 py-2 text-sm">
+                  Register another company
+                </button>
+              </div>
+            ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="mt-5 grid gap-4 sm:grid-cols-2" noValidate>
               <div className="sm:col-span-2">
                 <label htmlFor="companyName" className="mb-2 block text-sm font-medium">Company name</label>
@@ -131,6 +163,7 @@ export default function CompanyApplicationPage() {
                 {isSubmitting ? 'Submitting...' : 'Submit application'}
               </button>
             </form>
+            )}
           </section>
 
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">

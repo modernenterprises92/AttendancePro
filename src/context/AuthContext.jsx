@@ -14,6 +14,8 @@ export function AuthProvider({ children }) {
   const [memberships, setMemberships] = useState([])
   const [isSuperAdmin, setIsSuperAdmin] = useState(false)
   const [employeeLinkStatus, setEmployeeLinkStatus] = useState('')
+  const [authorizationError, setAuthorizationError] = useState('')
+  const [selectedCompanyByUser, setSelectedCompanyByUser] = useState({})
   const [loading, setLoading] = useState(isSupabaseConfigured)
 
   const loadAuthorization = useCallback(async (user) => {
@@ -22,6 +24,7 @@ export function AuthProvider({ children }) {
       setMemberships([])
       setIsSuperAdmin(false)
       setEmployeeLinkStatus('')
+      setAuthorizationError('')
       return
     }
 
@@ -34,7 +37,7 @@ export function AuthProvider({ children }) {
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase
         .from('company_members')
-        .select('id, company_id, role, is_active, companies(id, name, slug, status)')
+        .select('id, company_id, role, is_active, joined_at, companies(id, name, slug, status, timezone)')
         .eq('user_id', user.id)
         .eq('is_active', true),
       supabase
@@ -44,11 +47,22 @@ export function AuthProvider({ children }) {
         .maybeSingle(),
     ])
 
+    const authorizationErrors = [
+      profileResult.error && `Profile: ${profileResult.error.message}`,
+      membershipResult.error && `Company memberships: ${membershipResult.error.message}`,
+      platformResult.error && `Platform role: ${platformResult.error.message}`,
+    ].filter(Boolean)
+
     setProfile(profileResult.error ? null : profileResult.data)
-    setMemberships(membershipResult.error ? [] : membershipResult.data ?? [])
+    setMemberships(
+      membershipResult.error
+        ? []
+        : [...(membershipResult.data ?? [])].sort((a, b) => a.joined_at.localeCompare(b.joined_at)),
+    )
     setIsSuperAdmin(
       !platformResult.error && platformResult.data?.role === 'SUPER_ADMIN',
     )
+    setAuthorizationError(authorizationErrors.join(' '))
   }, [])
 
   useEffect(() => {
@@ -122,7 +136,14 @@ export function AuthProvider({ children }) {
     await clearAttendanceEvents(userId)
   }, [session])
 
-  const activeMembership = memberships[0] ?? null
+  const userId = session?.user?.id
+  const activeMembership = memberships.find(
+    (membership) => membership.company_id === selectedCompanyByUser[userId],
+  ) ?? memberships[0] ?? null
+  const selectCompany = useCallback((companyId) => {
+    if (!userId || !memberships.some((membership) => membership.company_id === companyId)) return
+    setSelectedCompanyByUser((current) => ({ ...current, [userId]: companyId }))
+  }, [memberships, userId])
 
   const value = useMemo(
     () => ({
@@ -133,6 +154,8 @@ export function AuthProvider({ children }) {
       activeMembership,
       isSuperAdmin,
       employeeLinkStatus,
+      authorizationError,
+      selectCompany,
       loading,
       signIn,
       signInWithGoogle,
@@ -146,6 +169,8 @@ export function AuthProvider({ children }) {
       activeMembership,
       isSuperAdmin,
       employeeLinkStatus,
+      authorizationError,
+      selectCompany,
       loading,
       signIn,
       signInWithGoogle,

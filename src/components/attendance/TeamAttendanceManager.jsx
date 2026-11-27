@@ -1,0 +1,258 @@
+import { useCallback, useEffect, useState } from 'react'
+import { supabase } from '../../lib/supabase'
+
+const statuses = ['PRESENT', 'ABSENT', 'HALF_DAY', 'LATE', 'EARLY_DEPARTURE', 'ON_LEAVE']
+
+function localDateValue() {
+  const date = new Date()
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+  return date.toISOString().slice(0, 10)
+}
+
+function toLocalDateTimeValue(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+  return date.toISOString().slice(0, 16)
+}
+
+function toIsoDateTime(value) {
+  return value ? new Date(value).toISOString() : null
+}
+
+function formatTime(value) {
+  return value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'
+}
+
+export default function TeamAttendanceManager({ companyId }) {
+  const [date, setDate] = useState(localDateValue)
+  const [employees, setEmployees] = useState([])
+  const [records, setRecords] = useState([])
+  const [editing, setEditing] = useState(null)
+  const [form, setForm] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const loadAttendance = useCallback(async () => {
+    if (!companyId || !supabase) return
+
+    const employeeResult = await supabase
+      .from('employees')
+      .select('id,employee_code,full_name,email')
+      .eq('company_id', companyId)
+      .eq('employment_status', 'ACTIVE')
+      .order('full_name')
+
+    if (employeeResult.error) {
+      setError(employeeResult.error.message)
+      setEmployees([])
+      setRecords([])
+      setLoading(false)
+      return
+    }
+
+    const nextEmployees = employeeResult.data ?? []
+    setEmployees(nextEmployees)
+    if (!nextEmployees.length) {
+      setRecords([])
+      setLoading(false)
+      return
+    }
+
+    const recordResult = await supabase
+      .from('attendance_records')
+      .select('id,employee_id,attendance_date,status,check_in_at,check_out_at,verified,verification_status')
+      .eq('company_id', companyId)
+      .eq('attendance_date', date)
+      .in('employee_id', nextEmployees.map((employee) => employee.id))
+      .order('check_in_at', { ascending: true })
+
+    if (recordResult.error) setError(recordResult.error.message)
+    else setRecords(recordResult.data ?? [])
+    setLoading(false)
+  }, [companyId, date])
+
+  useEffect(() => {
+    // Supabase requests resolve asynchronously before this loader updates component state.
+    // oxlint-disable-next-line react/set-state-in-effect
+    loadAttendance()
+  }, [loadAttendance])
+
+  function startCorrection(employee, record) {
+    setEditing(employee)
+    setForm({
+      status: record?.status ?? 'ABSENT',
+      checkIn: toLocalDateTimeValue(record?.check_in_at),
+      checkOut: toLocalDateTimeValue(record?.check_out_at),
+      reason: '',
+    })
+    setError('')
+    setSuccess('')
+  }
+
+  async function saveCorrection(event) {
+    event.preventDefault()
+    if (!editing || !form) return
+
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    const { error: correctionError } = await supabase.rpc('admin_correct_attendance', {
+      p_company_id: companyId,
+      p_employee_id: editing.id,
+      p_attendance_date: date,
+      p_status: form.status,
+      p_check_in_at: toIsoDateTime(form.checkIn),
+      p_check_out_at: toIsoDateTime(form.checkOut),
+      p_reason: form.reason.trim(),
+    })
+
+    if (correctionError) {
+      setError(correctionError.message)
+    } else {
+      setSuccess(`Attendance updated for ${editing.full_name}. The change was recorded in the audit log.`)
+      setEditing(null)
+      setForm(null)
+      await loadAttendance()
+    }
+    setSaving(false)
+  }
+
+  const recordByEmployee = new Map(records.map((record) => [record.employee_id, record]))
+
+  return (
+    <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold">Team attendance</h2>
+          <p className="mt-1 text-sm text-slate-400">View active employees and correct records with an audit reason.</p>
+        </div>
+        <label className="text-sm text-slate-300">
+          Attendance date
+          <input
+            type="date"
+            value={date}
+            max={localDateValue()}
+            onChange={(event) => {
+              setDate(event.target.value)
+              setLoading(true)
+              setError('')
+              setSuccess('')
+              setEditing(null)
+              setForm(null)
+            }}
+            className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+          />
+        </label>
+      </div>
+
+      {error && <div role="alert" className="mt-4 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+      {success && <div role="status" className="mt-4 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
+      <p className="mt-3 text-xs text-slate-500">A correction clears GPS verification for that record. Every change requires a reason and is audit logged.</p>
+
+      {loading ? (
+        <p className="mt-5 text-sm text-slate-400">Loading attendance...</p>
+      ) : employees.length === 0 ? (
+        <p className="mt-5 text-sm text-slate-400">No active employees found.</p>
+      ) : (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-slate-400">
+              <tr>
+                <th className="p-2">Employee</th>
+                <th className="p-2">Status</th>
+                <th className="p-2">Check in</th>
+                <th className="p-2">Check out</th>
+                <th className="p-2">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {employees.map((employee) => {
+                const record = recordByEmployee.get(employee.id)
+                return (
+                  <tr key={employee.id} className="border-t border-slate-800">
+                    <td className="p-2">
+                      <p className="font-medium">{employee.full_name}</p>
+                      <p className="text-xs text-slate-500">{employee.employee_code}</p>
+                    </td>
+                    <td className="p-2">{record?.status ?? 'NOT_RECORDED'}</td>
+                    <td className="p-2">{formatTime(record?.check_in_at)}</td>
+                    <td className="p-2">{formatTime(record?.check_out_at)}</td>
+                    <td className="p-2">
+                      <button
+                        type="button"
+                        onClick={() => startCorrection(employee, record)}
+                        className="rounded-md border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800"
+                      >
+                        Correct
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {editing && form && (
+        <form onSubmit={saveCorrection} className="mt-5 rounded-lg border border-cyan-900 bg-slate-950 p-4">
+          <h3 className="font-semibold">Correct attendance: {editing.full_name}</h3>
+          <p className="mt-1 text-xs text-slate-400">{date}</p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <label className="text-sm">
+              Status
+              <select
+                value={form.status}
+                onChange={(event) => setForm({ ...form, status: event.target.value })}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+              >
+                {statuses.map((status) => <option key={status} value={status}>{status.replace('_', ' ')}</option>)}
+              </select>
+            </label>
+            <label className="text-sm">
+              Check-in
+              <input
+                type="datetime-local"
+                value={form.checkIn}
+                onChange={(event) => setForm({ ...form, checkIn: event.target.value })}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+              />
+            </label>
+            <label className="text-sm">
+              Check-out
+              <input
+                type="datetime-local"
+                value={form.checkOut}
+                onChange={(event) => setForm({ ...form, checkOut: event.target.value })}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+              />
+            </label>
+          </div>
+          <label className="mt-3 block text-sm">
+            Reason for correction (required)
+            <textarea
+              required
+              minLength={5}
+              maxLength={500}
+              rows="2"
+              value={form.reason}
+              onChange={(event) => setForm({ ...form, reason: event.target.value })}
+              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+            />
+          </label>
+          <div className="mt-4 flex gap-2">
+            <button type="submit" disabled={saving} className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">
+              {saving ? 'Saving...' : 'Save correction'}
+            </button>
+            <button type="button" disabled={saving} onClick={() => { setEditing(null); setForm(null) }} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}

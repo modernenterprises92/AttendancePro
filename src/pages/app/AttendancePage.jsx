@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
 import OfflineStatus from '../../components/pwa/OfflineStatus'
+import TeamAttendanceManager from '../../components/attendance/TeamAttendanceManager'
 import {
   getPendingAttendanceEvents,
   markAttendanceEventSynced,
@@ -17,6 +18,8 @@ function createIdempotencyKey() {
 export default function AttendancePage() {
   const { activeMembership, user } = useAuth()
   const companyId = activeMembership?.company_id
+  const isCompanyAdmin = activeMembership?.role === 'COMPANY_ADMIN'
+  const [employeeId, setEmployeeId] = useState(null)
   const [todayRecord, setTodayRecord] = useState(null)
   const [events, setEvents] = useState([])
   const [location, setLocation] = useState(null)
@@ -37,7 +40,13 @@ export default function AttendancePage() {
       .eq('company_id', companyId)
       .eq('user_id', user.id)
       .maybeSingle()
-    if (employee.error || !employee.data) return
+    if (employee.error || !employee.data) {
+      setEmployeeId(null)
+      setTodayRecord(null)
+      setEvents([])
+      return
+    }
+    setEmployeeId(employee.data.id)
 
     const today = new Date().toISOString().slice(0, 10)
     const [recordResult, eventResult] = await Promise.all([
@@ -57,7 +66,13 @@ export default function AttendancePage() {
       .eq('user_id', user.id)
       .maybeSingle()
       .then(({ data: employee, error: employeeError }) => {
-        if (employeeError || !employee) return
+        if (employeeError || !employee) {
+          setEmployeeId(null)
+          setTodayRecord(null)
+          setEvents([])
+          return
+        }
+        setEmployeeId(employee.id)
         const today = new Date().toISOString().slice(0, 10)
         Promise.all([
           supabase.from('attendance_records').select('*').eq('employee_id', employee.id).eq('attendance_date', today).maybeSingle(),
@@ -122,6 +137,10 @@ export default function AttendancePage() {
   async function submitEvent(eventType) {
     if (!companyId) {
       setError('No active company membership.')
+      return
+    }
+    if (!employeeId) {
+      setError('Your account is not linked to an employee record.')
       return
     }
     setBusy(eventType)
@@ -264,10 +283,14 @@ export default function AttendancePage() {
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">My attendance</p>
         <h1 className="mt-2 text-3xl font-bold">Attendance</h1>
 
+        {isCompanyAdmin && <TeamAttendanceManager companyId={companyId} />}
+
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {syncMessage && <div role="status" className="mt-5 rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">{syncMessage}</div>}
 
-        <section className="mt-6 grid gap-4 md:grid-cols-2">
+        {employeeId ? (
+          <>
+            <section className="mt-6 grid gap-4 md:grid-cols-2">
           <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <p className="text-sm text-slate-400">Check-in</p>
             <p className="mt-2 text-xl font-semibold">{todayRecord?.check_in_at ? new Date(todayRecord.check_in_at).toLocaleTimeString() : 'Not recorded'}</p>
@@ -276,7 +299,7 @@ export default function AttendancePage() {
             <p className="text-sm text-slate-400">Check-out</p>
             <p className="mt-2 text-xl font-semibold">{todayRecord?.check_out_at ? new Date(todayRecord.check_out_at).toLocaleTimeString() : 'Not recorded'}</p>
           </article>
-        </section>
+            </section>
 
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-xl font-semibold">Record attendance</h2>
@@ -304,7 +327,7 @@ export default function AttendancePage() {
           <p className="mt-4 text-xs text-slate-500">
             Verification status: unavailable until a genuine GPS/QR/face provider is configured and validated.
           </p>
-        </section>
+            </section>
 
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-xl font-semibold">Optional selfie verification</h2>
@@ -325,7 +348,7 @@ export default function AttendancePage() {
             )}
           </div>
           <p className="mt-3 text-xs text-slate-500">No image is marked verified until a configured provider returns verified and liveness results.</p>
-        </section>
+            </section>
 
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-xl font-semibold">Recent events</h2>
@@ -344,7 +367,14 @@ export default function AttendancePage() {
               ))}
             </div>
           )}
-        </section>
+            </section>
+          </>
+        ) : !isCompanyAdmin ? (
+          <section className="mt-6 rounded-xl border border-amber-900 bg-amber-950/20 p-5">
+            <h2 className="font-semibold">Employee profile not linked</h2>
+            <p className="mt-2 text-sm text-slate-300">Ask your company admin to add your verified sign-in email as an active employee.</p>
+          </section>
+        ) : null}
       </div>
     </main>
   )

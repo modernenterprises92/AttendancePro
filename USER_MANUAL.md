@@ -1,40 +1,57 @@
 # Attendance Pro User Manual
 
-## 1. Sign in or create an account
+## Before you start
 
-1. Open the deployed app URL.
-2. Choose **Continue with Google** to use a Google account. Google provider must first be enabled in the Supabase project.
-3. Or use the email-and-password form. If email confirmation is enabled, Supabase must be able to send confirmation emails.
-4. After sign-in, the dashboard shows the account role and company.
+- Open the Attendance Pro website.
+- To use Google sign-in, the Google provider must be enabled in the Supabase project.
+- The latest database migrations must be applied and the latest app version deployed for employee account linking.
+- Google sign-in does not need SMTP. Email-and-password sign-up may need SMTP when email confirmation is enabled.
 
-Google sign-in does not require SMTP. Email-and-password confirmation emails do.
+## 1. Sign in
 
-## 2. Register and approve a company
+1. Select **Continue with Google** and choose your Google account, or enter your email and password.
+2. After signing in, the dashboard shows your access level and available options.
+3. If you see **No company role**, your account is not yet a member of an active company.
 
-1. A new applicant signs in and opens **Submit company application**.
-2. Enter company details and submit the application.
-3. The application stays **PENDING** until a Super Admin reviews it.
-4. A Super Admin opens `/app/platform/applications` and chooses **Approve** or **Reject**.
-5. After approval, the applicant becomes the company's **Company Admin**.
+## 2. Register a company
 
-The initial Super Admin must be assigned by a trusted project owner. The one-time SQL file is `supabase/setup_initial_super_admin.sql`; run it in the Supabase SQL Editor only after the account exists, and verify the email in the script first.
+1. Sign in and select **Submit company application**.
+2. Enter the company details and submit the application.
+3. The application status will show **PENDING** until a Super Admin reviews it.
+4. A Super Admin opens **Company applications** from the dashboard, then selects **Approve** or **Reject**.
+5. After approval, the applicant receives Company Admin access.
 
-## 3. Company Admin tasks
+The first Super Admin is assigned by the project owner. The one-time SQL file is `supabase/setup_initial_super_admin.sql`. Run it in the Supabase SQL Editor only after the account exists, and confirm the email in the script is the correct trusted administrator.
 
-From the dashboard, a Company Admin can open **Organization** to add company branches, departments, designations, and employee records. The employee form records details such as employee code, name, and email.
+## 3. Company Admin: add an employee
 
-## 4. Employee attendance
+1. Open **Employees** or **Organization** from the dashboard.
+2. Add the employee's code, name, and verified sign-in email.
+3. Make sure the employee record is active and the email matches the employee's Google account exactly.
 
-1. The Company Admin adds an active employee record with the employee's verified sign-in email.
-2. The employee signs in with that same Google account or confirmed email account. The app links the employee record and grants the company's Employee membership automatically.
-3. From the dashboard, open **Open attendance**. Capture GPS if required by company policy, then choose **Check in**, **Check out**, **Break start**, or **Break end**.
+## 4. Employee: record attendance
 
-The attendance screen can save non-QR attendance actions offline and synchronize them when the device reconnects. QR attendance requires an online connection and a valid company token. If multiple active employee records use the same email, the link is rejected and the company admin must resolve the duplicate.
+1. Sign in with the same verified Google account used in the employee record.
+2. The app links the matching employee record and adds the employee's company membership automatically.
+3. From the dashboard, open **Attendance**.
+4. Capture GPS if company policy requires it.
+5. Select **Check in** when starting work and **Check out** when finishing. Use **Break start** and **Break end** for breaks.
 
-## 5. Selfie verification
+If the dashboard says no employee record matches, ask the Company Admin to check that the email is correct, the employee is active, and the latest migration is applied. If multiple active employee records share the same email, the admin must resolve the duplicate.
 
-Selfie verification is optional and requires explicit consent. A selfie is not proof of verification by itself; the status remains unavailable until a genuine verification provider is configured and validated.
+Non-QR attendance actions can be saved offline and synced when the device reconnects. QR attendance requires an internet connection and a valid company token.
 
-## 6. Sign out
+## 5. Company Admin: manage team attendance
 
-Use **Sign out** on the dashboard or company application page.
+1. Open **Attendance** from the dashboard.
+2. In **Team attendance**, choose a date to view active employees' records.
+3. Select **Correct** beside an employee, update the status or times, and enter a reason.
+4. Save the correction. The change is audit logged, and GPS verification is cleared for the corrected record.
+
+## 6. Selfie verification
+
+Selfie verification is optional and requires your explicit consent. A selfie is not automatically verified; the status remains unavailable until a genuine verification provider is configured and validated.
+
+## 7. Sign out
+
+Select **Sign out** on the dashboard or company application page.

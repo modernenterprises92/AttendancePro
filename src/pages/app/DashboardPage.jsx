@@ -4,6 +4,28 @@ import { Link } from 'react-router-dom'
 export default function DashboardPage() {
   const { profile, activeMembership, isSuperAdmin, employeeLinkStatus, user, signOut } = useAuth()
 
+  const quickLinks = []
+  if (activeMembership) {
+    quickLinks.push(
+      { to: '/app/attendance', title: 'Attendance', description: 'Check in, check out, and view recent activity' },
+      { to: '/app/leave', title: 'Shifts and leave', description: 'View shifts and manage leave requests' },
+    )
+  }
+  if (activeMembership?.role === 'COMPANY_ADMIN') {
+    quickLinks.push(
+      { to: '/app/company/organization', title: 'Employees', description: 'Manage employees, branches, and departments' },
+      { to: '/app/payroll', title: 'Payroll', description: 'Manage payroll and payslips' },
+      { to: '/app/subscription', title: 'Subscription', description: 'Manage billing and company branding' },
+    )
+  }
+  if (isSuperAdmin) {
+    quickLinks.push({
+      to: '/app/platform/applications',
+      title: 'Company applications',
+      description: 'Review and approve company registrations',
+    })
+  }
+
   async function handleSignOut() {
     await signOut()
   }
@@ -23,17 +45,10 @@ export default function DashboardPage() {
       </header>
 
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="text-3xl font-bold">Workspace</h1>
-        {activeMembership && (
-          <div className="mt-4 flex gap-3">
-            <Link to="/app/attendance" className="inline-block rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">
-              Open attendance
-            </Link>
-            <Link to="/app/leave" className="inline-block rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold">
-              Shifts and leave
-            </Link>
-          </div>
-        )}
+        <h1 className="text-3xl font-bold">
+          {profile?.full_name ? `Welcome, ${profile.full_name}` : 'Workspace'}
+        </h1>
+        <p className="mt-2 text-sm text-slate-400">Your workspace overview and quick links.</p>
         <div className="mt-6 grid gap-4 md:grid-cols-3">
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <p className="text-sm text-slate-400">Access level</p>
@@ -51,12 +66,29 @@ export default function DashboardPage() {
           </section>
         </div>
 
+        {quickLinks.length > 0 && (
+          <section className="mt-8">
+            <h2 className="text-xl font-semibold">Quick access</h2>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {quickLinks.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className="group rounded-xl border border-slate-800 bg-slate-900 p-5 transition hover:border-cyan-700 hover:bg-slate-800"
+                >
+                  <h3 className="text-lg font-semibold group-hover:text-cyan-300">{item.title}</h3>
+                  <p className="mt-2 text-sm text-slate-400">{item.description}</p>
+                  <span className="mt-4 inline-block text-sm font-semibold text-cyan-400">Open</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
         {isSuperAdmin && (
           <section className="mt-6 rounded-xl border border-cyan-900 bg-cyan-950/20 p-5">
             <h2 className="text-lg font-semibold">Platform administration</h2>
-            <Link to="/app/platform/applications" className="mt-3 inline-block rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">
-              Review company applications
-            </Link>
+            <p className="mt-2 text-sm text-slate-300">Review pending company applications from Quick access above.</p>
           </section>
         )}
         {!isSuperAdmin && !activeMembership && (

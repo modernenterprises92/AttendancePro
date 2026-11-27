@@ -181,7 +181,7 @@ export default function DashboardPage() {
                 No active employee record matches this verified email. If you are an employee, ask your company admin to add this exact email.
               </p>
             )}
-            {employeeLinkStatus === 'NO_MATCH' && (
+            {employeeLinkStatus === 'NO_MATCH' && !hasApprovedApplication && !hasPendingApplication && (
               <p className="mt-2 text-sm text-slate-300">After the employee record is added, sign in again to link it.</p>
             )}
             {employeeLinkStatus === 'EMAIL_NOT_VERIFIED' && (

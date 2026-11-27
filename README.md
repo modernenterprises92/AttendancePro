@@ -2,6 +2,8 @@
 
 Yeh attendance aur HR app hai. Website Vercel par chalegi; login aur database Supabase se aayenge.
 
+[User manual](./USER_MANUAL.md)
+
 ## Abhi kya taiyar hai?
 
 - Code local project folder mein hai.

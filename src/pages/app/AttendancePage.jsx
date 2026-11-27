@@ -80,6 +80,8 @@ export default function AttendancePage() {
   }, [companyId, user])
 
   useEffect(() => {
+    // Load the employee profile and attendance records from Supabase.
+    // oxlint-disable-next-line react/set-state-in-effect
     loadAttendance()
   }, [loadAttendance])
 

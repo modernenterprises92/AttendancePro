@@ -19,6 +19,7 @@ export default function OrganizationPage() {
   const [designations, setDesignations] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
   const [query, setQuery] = useState('')
 
   async function loadRelated() {
@@ -88,6 +89,7 @@ export default function OrganizationPage() {
   async function addRow(event) {
     event.preventDefault()
     setError('')
+    setSuccess('')
     const form = new FormData(event.currentTarget)
     let result
 
@@ -138,6 +140,7 @@ export default function OrganizationPage() {
     if (result.error) setError(result.error.message)
     else {
       event.currentTarget.reset()
+      setSuccess(`${tab === 'employees' ? 'Employee' : tab.slice(0, -1)} added successfully.`)
       await loadRelated()
       await loadRows()
     }
@@ -182,6 +185,7 @@ export default function OrganizationPage() {
         </div>
 
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+        {success && <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
@@ -189,30 +193,54 @@ export default function OrganizationPage() {
             <form onSubmit={addRow} className="mt-4 space-y-3">
               {tab === 'employees' ? (
                 <>
-                  <input name="employeeCode" required placeholder="Employee code" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <input name="fullName" required placeholder="Full name" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <input name="email" type="email" placeholder="Email" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <p className="-mt-2 text-xs text-slate-400">Use the employee's verified sign-in email. Their account will link when they sign in.</p>
-                  <input name="phone" placeholder="Phone" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <input name="joiningDate" type="date" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <select name="branchId" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
-                    <option value="">Branch</option>
-                    {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                  </select>
-                  <select name="departmentId" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
-                    <option value="">Department</option>
-                    {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
-                  </select>
-                  <select name="designationId" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
-                    <option value="">Designation</option>
-                    {designations.map((designation) => <option key={designation.id} value={designation.id}>{designation.name}</option>)}
-                  </select>
+                  <label className="block text-sm">Employee code
+                    <input name="employeeCode" required placeholder="e.g. EMP-011" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm">Full name
+                    <input name="fullName" required placeholder="Employee's full name" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm">Sign-in email
+                    <input name="email" type="email" placeholder="employee@example.com" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <p className="-mt-2 text-xs text-slate-400">Use the employee's verified sign-in email. Their account links when they sign in.</p>
+                  <label className="block text-sm">Phone number
+                    <input name="phone" type="tel" placeholder="Employee's phone number" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm">Joining date
+                    <input name="joiningDate" type="date" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm">Branch
+                    <select name="branchId" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                      <option value="">Select a branch</option>
+                      {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-sm">Department
+                    <select name="departmentId" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                      <option value="">Select a department</option>
+                      {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-sm">Designation
+                    <select name="designationId" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                      <option value="">Select a designation</option>
+                      {designations.map((designation) => <option key={designation.id} value={designation.id}>{designation.name}</option>)}
+                    </select>
+                  </label>
                 </>
               ) : (
                 <>
-                  <input name="name" required placeholder="Name" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <input name="code" placeholder="Code" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  {tab === 'branches' && <textarea name="address" placeholder="Address" rows="3" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />}
+                  <label className="block text-sm">Name
+                    <input name="name" required placeholder="Name" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm">Code
+                    <input name="code" placeholder="Code" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  {tab === 'branches' && (
+                    <label className="block text-sm">Address
+                      <textarea name="address" placeholder="Address" rows="3" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    </label>
+                  )}
                 </>
               )}
               <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">Add</button>

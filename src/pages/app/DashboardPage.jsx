@@ -21,6 +21,8 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!user || activeMembership || isSuperAdmin) {
+      // Application status is irrelevant when the membership card is hidden.
+      // oxlint-disable-next-line react/set-state-in-effect
       setApplicationsLoading(false)
       return undefined
     }

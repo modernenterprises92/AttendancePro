@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
 
@@ -19,8 +19,8 @@ export default function LeaveShiftPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  async function loadData() {
-    if (!companyId) return
+  const loadData = useCallback(async () => {
+    if (!companyId || !user) return
     setError('')
     const employee = await supabase
       .from('employees')
@@ -28,6 +28,10 @@ export default function LeaveShiftPage() {
       .eq('company_id', companyId)
       .eq('user_id', user.id)
       .maybeSingle()
+    if (employee.error) {
+      setError(employee.error.message)
+      return
+    }
     setEmployeeId(employee.data?.id ?? null)
 
     const [typeResult, requestResult, shiftResult, holidayResult] = await Promise.all([
@@ -43,32 +47,13 @@ export default function LeaveShiftPage() {
     setRequests(requestResult.data ?? [])
     setShifts(shiftResult.data ?? [])
     setHolidays(holidayResult.data ?? [])
-  }
+    const readErrors = [typeResult.error, requestResult.error, shiftResult.error, holidayResult.error].filter(Boolean)
+    if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
+  }, [companyId, user])
 
   useEffect(() => {
-    if (!companyId) return
-    supabase
-      .from('employees')
-      .select('id')
-      .eq('company_id', companyId)
-      .eq('user_id', user.id)
-      .maybeSingle()
-      .then(async ({ data: employee }) => {
-        setEmployeeId(employee?.id ?? null)
-        const [typeResult, requestResult, shiftResult, holidayResult] = await Promise.all([
-          supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance,is_active').eq('company_id', companyId).order('name'),
-          employee
-            ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.id).order('created_at', { ascending: false })
-            : supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false }),
-          supabase.from('shifts').select('id,name,code,shift_type,start_time,end_time,grace_minutes,break_minutes,overtime_enabled,is_active').eq('company_id', companyId).order('name'),
-          supabase.from('company_holidays').select('id,name,holiday_date,is_optional').eq('company_id', companyId).order('holiday_date'),
-        ])
-        setLeaveTypes(typeResult.data ?? [])
-        setRequests(requestResult.data ?? [])
-        setShifts(shiftResult.data ?? [])
-        setHolidays(holidayResult.data ?? [])
-      })
-  }, [companyId, user])
+    loadData()
+  }, [loadData])
 
   async function submitLeave(event) {
     event.preventDefault()

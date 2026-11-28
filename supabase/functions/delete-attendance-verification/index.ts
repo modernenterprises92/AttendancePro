@@ -44,6 +44,7 @@ Deno.serve(async (request) => {
     const body = await request.json()
     const companyId = body.company_id
     const recordId = body.attendance_record_id
+    const requestedStoragePath = body.storage_path
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
     if (
       typeof companyId !== 'string' ||
@@ -81,18 +82,31 @@ Deno.serve(async (request) => {
       })
     }
 
-    const { data: photos, error: photosError } = await admin
-      .from('attendance_photos')
-      .select('id,storage_path')
-      .eq('company_id', companyId)
-      .eq('attendance_record_id', recordId)
-    if (photosError) throw photosError
-
     const prefix = `${companyId}/${recordId}/`
     const safePathPattern = new RegExp(
       `^${companyId}/${recordId}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jpg$`,
       'i',
     )
+    if (requestedStoragePath !== undefined && (
+      typeof requestedStoragePath !== 'string' ||
+      !requestedStoragePath.startsWith(prefix) ||
+      !safePathPattern.test(requestedStoragePath)
+    )) {
+      return new Response(JSON.stringify({ error: 'Invalid attendance image path' }), {
+        status: 400,
+        headers,
+      })
+    }
+
+    let photoQuery = admin
+      .from('attendance_photos')
+      .select('id,storage_path')
+      .eq('company_id', companyId)
+      .eq('attendance_record_id', recordId)
+    if (requestedStoragePath) photoQuery = photoQuery.eq('storage_path', requestedStoragePath)
+    const { data: photos, error: photosError } = await photoQuery
+    if (photosError) throw photosError
+
     if (photos?.some((photo) => !photo.storage_path.startsWith(prefix) || !safePathPattern.test(photo.storage_path))) {
       return new Response(JSON.stringify({ error: 'Stored image path requires administrator review before deletion' }), {
         status: 409,
@@ -100,12 +114,17 @@ Deno.serve(async (request) => {
       })
     }
 
-    if (photos?.length) {
+    const pathsToRemove = photos?.map((photo) => photo.storage_path) ?? []
+    if (requestedStoragePath && !pathsToRemove.includes(requestedStoragePath)) {
+      pathsToRemove.push(requestedStoragePath)
+    }
+    if (pathsToRemove.length) {
       const { error: storageError } = await admin.storage
         .from('attendance-verifications')
-        .remove(photos.map((photo) => photo.storage_path))
+        .remove(pathsToRemove)
       if (storageError) throw storageError
-
+    }
+    if (photos?.length) {
       const { error: deletePhotosError } = await admin
         .from('attendance_photos')
         .delete()
@@ -113,35 +132,37 @@ Deno.serve(async (request) => {
       if (deletePhotosError) throw deletePhotosError
     }
 
-    const { error: verificationError } = await admin
-      .from('attendance_verifications')
-      .delete()
-      .eq('company_id', companyId)
-      .eq('attendance_record_id', recordId)
-    if (verificationError) throw verificationError
+    if (!requestedStoragePath) {
+      const { error: verificationError } = await admin
+        .from('attendance_verifications')
+        .delete()
+        .eq('company_id', companyId)
+        .eq('attendance_record_id', recordId)
+      if (verificationError) throw verificationError
 
-    const { error: attendanceError } = await admin
-      .from('attendance_records')
-      .update({
-        verified: false,
-        verification_status: 'UNAVAILABLE',
-        updated_at: new Date().toISOString(),
-      })
-      .eq('company_id', companyId)
-      .eq('id', recordId)
-    if (attendanceError) throw attendanceError
+      const { error: attendanceError } = await admin
+        .from('attendance_records')
+        .update({
+          verified: false,
+          verification_status: 'UNAVAILABLE',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('company_id', companyId)
+        .eq('id', recordId)
+      if (attendanceError) throw attendanceError
+    }
 
     const { error: auditError } = await admin.from('audit_logs').insert({
       company_id: companyId,
       actor_id: userData.user.id,
-      action: 'WITHDRAW_BIOMETRIC_CONSENT',
+      action: requestedStoragePath ? 'DELETE_BIOMETRIC_UPLOAD' : 'WITHDRAW_BIOMETRIC_CONSENT',
       entity_type: 'attendance_record',
       entity_id: recordId,
-      after_state: { deleted_photo_count: photos?.length ?? 0 },
+      after_state: { deleted_photo_count: pathsToRemove.length },
     })
     if (auditError) throw auditError
 
-    return new Response(JSON.stringify({ deleted_photo_count: photos?.length ?? 0 }), {
+    return new Response(JSON.stringify({ deleted_photo_count: pathsToRemove.length }), {
       status: 200,
       headers,
     })

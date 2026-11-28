@@ -5,22 +5,39 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
+function hasSecureFaceProvider(providerUrl: string | undefined, providerSecret: string | undefined) {
+  if (!providerUrl || !providerSecret) return false
+  try {
+    return new URL(providerUrl).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
+  }
+  if (request.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
   }
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
     const providerUrl = Deno.env.get('FACE_VERIFICATION_URL')
     const providerSecret = Deno.env.get('FACE_VERIFICATION_SECRET')
+    const providerConfigured = hasSecureFaceProvider(providerUrl, providerSecret)
 
-    if (!supabaseUrl || !serviceRoleKey) {
-      return new Response(
-        JSON.stringify({ verification_status: 'UNAVAILABLE', reason: 'Server configuration missing' }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      )
+    if (!supabaseUrl || !serviceRoleKey || !anonKey) {
+      return new Response(JSON.stringify({ error: 'Server configuration is missing' }), {
+        status: 503,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
     }
 
     const authHeader = request.headers.get('Authorization')
@@ -31,7 +48,7 @@ Deno.serve(async (request) => {
       })
     }
 
-    const userClient = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY')!, {
+    const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
     })
     const { data: userData, error: userError } = await userClient.auth.getUser()
@@ -43,6 +60,19 @@ Deno.serve(async (request) => {
     }
 
     const body = await request.json()
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return new Response(JSON.stringify({ error: 'A JSON request body is required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    if (body.action === 'capability') {
+      return new Response(
+        JSON.stringify({ provider_configured: providerConfigured }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      )
+    }
+
     const companyId = body.company_id
     const recordId = body.attendance_record_id
     const storagePath = body.storage_path
@@ -102,7 +132,7 @@ Deno.serve(async (request) => {
       })
     }
 
-    if (!providerUrl || !providerSecret) {
+    if (!providerConfigured || !providerUrl || !providerSecret) {
       return new Response(
         JSON.stringify({ verification_status: 'UNAVAILABLE', reason: 'No genuine verification provider configured' }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
@@ -136,28 +166,35 @@ Deno.serve(async (request) => {
     }
 
     const providerPayload = await providerResponse.json()
+    if (!providerPayload || typeof providerPayload !== 'object') {
+      return new Response(JSON.stringify({ error: 'Verification provider returned an invalid response' }), {
+        status: 502,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
     const verified = providerPayload?.verified === true
     const livenessVerified = providerPayload?.liveness_verified === true
     const confidence =
-      typeof providerPayload?.confidence === 'number'
+      typeof providerPayload?.confidence === 'number' && Number.isFinite(providerPayload.confidence)
         ? providerPayload.confidence
         : null
     const verificationStatus = verified && livenessVerified ? 'VERIFIED' : 'FAILED'
 
-    await admin
+    const { error: verificationUpdateError } = await admin
       .from('attendance_verifications')
       .update({
         provider: 'CONFIGURED_PROVIDER',
         verification_status: verificationStatus,
         confidence,
         liveness_verified: livenessVerified,
-        provider_payload: providerPayload,
+        provider_payload: { verified, liveness_verified: livenessVerified, confidence },
         verified_at: new Date().toISOString(),
       })
       .eq('attendance_record_id', recordId)
       .eq('company_id', companyId)
+    if (verificationUpdateError) throw verificationUpdateError
 
-    await admin
+    const { error: attendanceUpdateError } = await admin
       .from('attendance_records')
       .update({
         verified: verificationStatus === 'VERIFIED',
@@ -166,6 +203,7 @@ Deno.serve(async (request) => {
       })
       .eq('id', recordId)
       .eq('company_id', companyId)
+    if (attendanceUpdateError) throw attendanceUpdateError
 
     return new Response(
       JSON.stringify({ verification_status: verificationStatus, liveness_verified: livenessVerified, confidence }),

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { BrowserQRCodeReader } from '@zxing/browser'
+import { QRCodeSVG } from 'qrcode.react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
 import OfflineStatus from '../../components/pwa/OfflineStatus'
@@ -26,12 +28,21 @@ export default function AttendancePage() {
   const [location, setLocation] = useState(null)
   const [locationError, setLocationError] = useState('')
   const [qrToken, setQrToken] = useState('')
+  const [qrScannerOpen, setQrScannerOpen] = useState(false)
+  const [qrScannerError, setQrScannerError] = useState('')
+  const [generatedQr, setGeneratedQr] = useState(null)
+  const [qrValidity, setQrValidity] = useState(120)
+  const [qrMaxUses, setQrMaxUses] = useState(500)
+  const [qrSecondsRemaining, setQrSecondsRemaining] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [consent, setConsent] = useState(false)
   const [selfiePreview, setSelfiePreview] = useState('')
   const [selfieBlob, setSelfieBlob] = useState(null)
+  const [selfieProviderConfigured, setSelfieProviderConfigured] = useState(null)
+  const [selfieProviderError, setSelfieProviderError] = useState('')
   const [syncMessage, setSyncMessage] = useState('')
+  const qrVideoRef = useRef(null)
 
   const loadAttendance = useCallback(async () => {
     if (!companyId || !supabase || !user) {
@@ -84,6 +95,77 @@ export default function AttendancePage() {
     // oxlint-disable-next-line react/set-state-in-effect
     loadAttendance()
   }, [loadAttendance])
+
+  useEffect(() => {
+    if (!qrScannerOpen || !qrVideoRef.current) return undefined
+
+    let active = true
+    let controls
+    const reader = new BrowserQRCodeReader()
+    reader.decodeFromConstraints({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    }, qrVideoRef.current, (result) => {
+      if (!active || !result) return
+      const scannedToken = result.getText().trim()
+      if (!/^[a-f0-9]{64}$/i.test(scannedToken)) {
+        setQrScannerError('This QR code is not an Attendance Pro token.')
+        return
+      }
+      setQrToken(scannedToken)
+      setQrScannerError('')
+      setQrScannerOpen(false)
+    }).then((scannerControls) => {
+      if (active) controls = scannerControls
+      else scannerControls.stop()
+    }).catch((scannerError) => {
+      if (active) {
+        setQrScannerError(scannerError.message || 'Unable to start the QR scanner. Check camera permission and HTTPS.')
+        setQrScannerOpen(false)
+      }
+    })
+
+    return () => {
+      active = false
+      controls?.stop()
+    }
+  }, [qrScannerOpen])
+
+  useEffect(() => {
+    if (!generatedQr) return undefined
+    const updateRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((new Date(generatedQr.expiresAt).getTime() - Date.now()) / 1000))
+      setQrSecondsRemaining(remaining)
+      if (remaining === 0) setGeneratedQr(null)
+    }
+    updateRemaining()
+    const timer = window.setInterval(updateRemaining, 1000)
+    return () => window.clearInterval(timer)
+  }, [generatedQr])
+
+  useEffect(() => {
+    if (!supabase || !user) return undefined
+    let active = true
+    setSelfieProviderConfigured(null)
+    setSelfieProviderError('')
+    supabase.functions.invoke('verify-attendance', { body: { action: 'capability' } })
+      .then(({ data, error: capabilityError }) => {
+        if (!active) return
+        if (capabilityError) {
+          setSelfieProviderError(capabilityError.message)
+          setSelfieProviderConfigured(false)
+          return
+        }
+        setSelfieProviderConfigured(data?.provider_configured === true)
+      })
+    return () => {
+      active = false
+    }
+  }, [user])
+
+  useEffect(() => () => {
+    if (selfiePreview) URL.revokeObjectURL(selfiePreview)
+  }, [selfiePreview])
 
   useEffect(() => {
     if (!navigator.onLine || !supabase || !user || !companyId) return undefined
@@ -153,7 +235,7 @@ export default function AttendancePage() {
       p_idempotency_key: idempotencyKey,
       p_latitude: location?.latitude ?? null,
       p_longitude: location?.longitude ?? null,
-      p_qr_token: qrToken.trim() || null,
+      p_qr_token: ['CHECK_IN', 'CHECK_OUT'].includes(eventType) ? qrToken.trim() || null : null,
     }
     if (!navigator.onLine) {
       if (payload.p_qr_token) {
@@ -175,47 +257,99 @@ export default function AttendancePage() {
     }
     const { error: rpcError } = await supabase.rpc('record_attendance_event', payload)
     if (rpcError) setError(rpcError.message)
-    else await loadAttendance()
+    else {
+      if (payload.p_qr_token) setQrToken('')
+      await loadAttendance()
+    }
+    setBusy('')
+  }
+
+  async function createQrToken() {
+    if (!supabase || !companyId) return
+    setBusy('CREATE_QR')
+    setError('')
+    const { data, error: createError } = await supabase.rpc('create_attendance_qr_token', {
+      p_company_id: companyId,
+      p_valid_for_seconds: qrValidity,
+      p_max_uses: qrMaxUses,
+    })
+    const tokenRecord = Array.isArray(data) ? data[0] : data
+    if (createError) {
+      setError(createError.message)
+    } else if (!tokenRecord?.token || !tokenRecord?.expires_at) {
+      setError('The QR token could not be created. Apply the latest Supabase migration and try again.')
+    } else {
+      setGeneratedQr({ token: tokenRecord.token, expiresAt: tokenRecord.expires_at, maxUses: qrMaxUses })
+    }
     setBusy('')
   }
 
   async function captureSelfie() {
     setError('')
+    if (!todayRecord) {
+      setError('Record attendance before capturing a selfie.')
+      return
+    }
     if (!consent) {
       setError('Explicit biometric consent is required.')
+      return
+    }
+    if (selfieProviderConfigured !== true) {
+      setError('Selfie verification is unavailable until your administrator configures a face verification provider.')
       return
     }
     if (!navigator.mediaDevices?.getUserMedia) {
       setError('Camera capture is not supported by this browser.')
       return
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user' },
-      audio: false,
-    })
-    const video = document.createElement('video')
-    video.srcObject = stream
-    video.muted = true
-    video.playsInline = true
-    await video.play()
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    const canvas = document.createElement('canvas')
-    canvas.width = video.videoWidth || 640
-    canvas.height = video.videoHeight || 480
-    canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
-    stream.getTracks().forEach((track) => track.stop())
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
-    if (!blob) {
-      setError('Unable to capture selfie.')
-      return
+    let stream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: false,
+      })
+      const video = document.createElement('video')
+      video.srcObject = stream
+      video.muted = true
+      video.playsInline = true
+      await video.play()
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      const canvas = document.createElement('canvas')
+      canvas.width = video.videoWidth || 640
+      canvas.height = video.videoHeight || 480
+      canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+      if (!blob) {
+        setError('Unable to capture selfie.')
+        return
+      }
+      setSelfieBlob(blob)
+      setSelfiePreview(URL.createObjectURL(blob))
+    } catch (captureError) {
+      setError(captureError.message || 'Unable to access the camera.')
+    } finally {
+      stream?.getTracks().forEach((track) => track.stop())
     }
-    setSelfieBlob(blob)
-    setSelfiePreview(URL.createObjectURL(blob))
+  }
+
+  async function cleanupSelfieUpload(storagePath) {
+    const cleanup = await supabase.functions.invoke('delete-attendance-verification', {
+      body: {
+        company_id: companyId,
+        attendance_record_id: todayRecord.id,
+        storage_path: storagePath,
+      },
+    })
+    return cleanup.error?.message
   }
 
   async function submitSelfieVerification() {
     if (!todayRecord || !companyId || !selfieBlob) {
       setError('Capture a selfie and record attendance first.')
+      return
+    }
+    if (selfieProviderConfigured !== true) {
+      setError('Selfie verification is unavailable until a face verification provider is configured.')
       return
     }
     setBusy('SELFIE')
@@ -236,7 +370,10 @@ export default function AttendancePage() {
       p_consent: consent,
     })
     if (consentRecord.error) {
-      setError(consentRecord.error.message)
+      const cleanupError = await cleanupSelfieUpload(upload.data.path)
+      setError(cleanupError
+        ? `${consentRecord.error.message} The uploaded image could not be cleaned up: ${cleanupError}`
+        : consentRecord.error.message)
       setBusy('')
       return
     }
@@ -247,8 +384,21 @@ export default function AttendancePage() {
         storage_path: upload.data.path,
       },
     })
-    if (verification.error) setError(verification.error.message)
-    else await loadAttendance()
+    if (verification.error) {
+      const cleanupError = await cleanupSelfieUpload(upload.data.path)
+      setError(cleanupError
+        ? `${verification.error.message} The uploaded image could not be cleaned up: ${cleanupError}`
+        : verification.error.message)
+    } else if (verification.data?.verification_status === 'UNAVAILABLE') {
+      const cleanupError = await cleanupSelfieUpload(upload.data.path)
+      setError(cleanupError
+        ? `No face verification provider is available. The uploaded image could not be cleaned up: ${cleanupError}`
+        : 'No face verification provider is available. The uploaded image was deleted.')
+      await loadAttendance()
+    } else {
+      setSyncMessage(`Selfie verification result: ${verification.data?.verification_status ?? 'UNKNOWN'}.`)
+      await loadAttendance()
+    }
     setBusy('')
   }
 
@@ -267,7 +417,6 @@ export default function AttendancePage() {
     if (result.error) {
       setError(result.error.message)
     } else {
-      if (selfiePreview) URL.revokeObjectURL(selfiePreview)
       setSelfiePreview('')
       setSelfieBlob(null)
       setConsent(false)
@@ -288,6 +437,45 @@ export default function AttendancePage() {
 
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {syncMessage && <div role="status" className="mt-5 rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">{syncMessage}</div>}
+
+        {isCompanyAdmin && companyId && (
+          <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
+            <h2 className="text-xl font-semibold">Company attendance QR</h2>
+            <p className="mt-2 text-sm text-slate-400">Create a temporary QR for your team. It expires automatically or after its usage limit is reached.</p>
+            <div className="mt-4 flex flex-wrap items-end gap-3">
+              <label className="text-sm">
+                Token validity
+                <select value={qrValidity} onChange={(event) => setQrValidity(Number(event.target.value))} className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                  <option value={60}>1 minute</option>
+                  <option value={120}>2 minutes</option>
+                  <option value={300}>5 minutes</option>
+                  <option value={900}>15 minutes</option>
+                </select>
+              </label>
+              <label className="text-sm">
+                Maximum scans
+                <select value={qrMaxUses} onChange={(event) => setQrMaxUses(Number(event.target.value))} className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                  <option value={1}>1 scan</option>
+                  <option value={100}>100 scans</option>
+                  <option value={500}>500 scans</option>
+                  <option value={1000}>1,000 scans</option>
+                </select>
+              </label>
+              <button type="button" disabled={busy === 'CREATE_QR'} onClick={createQrToken} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
+                {busy === 'CREATE_QR' ? 'Creating...' : 'Generate QR'}
+              </button>
+            </div>
+            {generatedQr && (
+              <div className="mt-5 flex flex-col items-start gap-3">
+                <div className="rounded-xl bg-white p-3">
+                  <QRCodeSVG value={generatedQr.token} size={220} level="M" includeMargin />
+                </div>
+                <p className="text-sm text-amber-300">Expires in {qrSecondsRemaining} seconds or after {generatedQr.maxUses} attendance submissions. Keep this QR private and show it only to employees marking attendance.</p>
+                <code className="break-all rounded bg-slate-950 p-2 text-xs text-slate-300">{generatedQr.token}</code>
+              </div>
+            )}
+          </section>
+        )}
 
         {attendanceLoading ? (
           <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
@@ -315,8 +503,21 @@ export default function AttendancePage() {
           {locationError && <p role="alert" className="mt-2 text-sm text-red-300">{locationError}</p>}
           <div className="mt-4">
             <label htmlFor="qrToken" className="mb-2 block text-sm">QR token (optional)</label>
-            <input id="qrToken" value={qrToken} onChange={(event) => setQrToken(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" placeholder="Enter scanned QR token" />
-            <p className="mt-2 text-xs text-slate-500">Your signed-in account identifies your employee profile; no employee ID entry is needed. QR scanning is not enabled here; this field accepts a token provided by your company.</p>
+            <input id="qrToken" value={qrToken} onChange={(event) => setQrToken(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" placeholder="Scan or enter the company token" />
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button type="button" onClick={() => {
+                setQrScannerError('')
+                setQrScannerOpen((open) => !open)
+              }} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm">
+                {qrScannerOpen ? 'Close scanner' : 'Scan QR with camera'}
+              </button>
+              {qrToken && <button type="button" onClick={() => setQrToken('')} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Clear token</button>}
+            </div>
+            {qrScannerOpen && (
+              <video ref={qrVideoRef} autoPlay muted playsInline className="mt-3 max-h-80 w-full rounded-lg bg-black object-contain" />
+            )}
+            {qrScannerError && <p role="alert" className="mt-2 text-sm text-red-300">{qrScannerError}</p>}
+            <p className="mt-2 text-xs text-slate-500">Scan a current QR from another screen or enter its token. Camera access requires HTTPS and browser permission; attendance still uses your signed-in employee account.</p>
           </div>
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
@@ -331,7 +532,7 @@ export default function AttendancePage() {
             ))}
           </div>
           <p className="mt-4 text-xs text-slate-500">
-            Verification status: unavailable until a genuine GPS/QR/face provider is configured and validated.
+            Attendance verification status: {todayRecord?.verification_status ?? 'UNAVAILABLE'}.
           </p>
             </section>
 
@@ -341,10 +542,17 @@ export default function AttendancePage() {
             <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-1" />
             <span>I explicitly consent to processing this selfie for attendance verification. It may be deleted according to the company retention policy.</span>
           </label>
+          {selfieProviderConfigured === false && (
+            <p role="status" className="mt-3 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">
+              Face verification is not configured. Selfie capture and upload are disabled so personal images are not stored without a verifier.
+              {selfieProviderError && <span className="block mt-1 text-xs text-amber-300">{selfieProviderError}</span>}
+            </p>
+          )}
+          {selfieProviderConfigured === null && <p className="mt-3 text-sm text-slate-400">Checking face verification availability...</p>}
           {selfiePreview && <img src={selfiePreview} alt="Captured selfie preview" className="mt-4 h-48 w-full rounded-lg object-contain bg-slate-950" />}
           <div className="mt-4 flex flex-wrap gap-3">
-            <button type="button" onClick={captureSelfie} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Capture selfie</button>
-            <button type="button" disabled={busy === 'SELFIE' || !selfieBlob} onClick={submitSelfieVerification} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
+            <button type="button" disabled={!todayRecord || selfieProviderConfigured !== true || Boolean(busy)} onClick={captureSelfie} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Capture selfie</button>
+            <button type="button" disabled={busy === 'SELFIE' || !selfieBlob || selfieProviderConfigured !== true} onClick={submitSelfieVerification} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
               {busy === 'SELFIE' ? 'Submitting...' : 'Submit verification'}
             </button>
             {todayRecord && (
@@ -353,7 +561,7 @@ export default function AttendancePage() {
               </button>
             )}
           </div>
-          <p className="mt-3 text-xs text-slate-500">No image is marked verified until a configured provider returns verified and liveness results.</p>
+          <p className="mt-3 text-xs text-slate-500">A selfie is marked verified only when a configured provider returns both a match and liveness result.</p>
             </section>
 
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">

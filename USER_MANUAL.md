@@ -69,9 +69,15 @@ GPS capture ke liye browser/device location permission aur secure HTTPS connecti
 
 ### QR aur selfie
 
-Attendance screen QR token manually enter karne deti hai. QR scanner aur Admin ke liye token-generator screen current UI mein available nahi hain; valid token ke liye Company Admin se rabta karein. GPS/QR/face provider se verification status tabhi milta hai jab genuine provider configure aur validate ho; current screen par verification `UNAVAILABLE` reh sakti hai.
+QR attendance ke liye Supabase par latest migration apply honi chahiye:
+`supabase/migrations/20261129000500_qr_attendance_and_leave_permissions.sql`.
 
-Selfie capture ke liye explicit consent chahiye. Actual face matching/liveness provider configure aur validate na ho to verification `UNAVAILABLE` rahegi. Selfie capture ko successful face verification na samjhein.
+1. Company Admin **Attendance** page par **Generate QR** select kare, expiry aur maximum scans choose kare.
+2. QR ko employees ke liye screen par dikhayein. QR expiry ya selected scan limit tak kaam karta hai; scan limit har check-in/check-out submission ko count karti hai.
+3. Employee apne device par **Scan QR with camera** select kare, camera permission de, aur QR ko scan kare. Dusre device ka camera na ho to QR ke neeche dikhne wala token manually enter kiya ja sakta hai.
+4. QR attendance ke liye internet aur secure HTTPS connection zaroori hai. Break start/end ke liye QR istemal nahi hota. Scan limit khatam ho ya QR expire ho jaye to admin naya QR generate kare.
+
+Selfie verification tabhi enable hoti hai jab `verify-attendance` Edge Function ke liye `FACE_VERIFICATION_URL` aur `FACE_VERIFICATION_SECRET` Supabase secrets mein configure hon. Provider ko submitted image par face-match aur liveness check karke `verified` aur `liveness_verified` boolean fields return karne honge; optional `confidence` numeric field bhi support hota hai. Provider ko employee ke enrolled reference ke saath match karna chahiye. Provider configure na ho to image capture/upload disabled rahega. Provider result ke bina selfie ko verified na samjhein. Explicit consent ke baad hi selfie bhejein; **Delete stored selfie data** se stored image aur verification details delete ki ja sakti hain.
 
 ## 5. Company Admin – team attendance
 
@@ -88,6 +94,8 @@ Selfie capture ke liye explicit consent chahiye. Actual face matching/liveness p
 - **Leave:** leave type, start date, end date aur reason enter karke request submit karein.
 - **Shifts:** configured shift records dekhne/available shift setup actions ke liye.
 - **Holidays:** company holidays dekhne/available holiday actions ke liye.
+
+Shift/leave/holiday screens par `permission denied` aaye to latest Supabase migration deploy karein; app-side button ya browser refresh se database permission fix nahi hogi.
 
 Current UI mein full shift roster/employee assignment aur comprehensive leave balance administration complete nahi hai. Har organization ke rules ko production use se pehle verify karein.
 

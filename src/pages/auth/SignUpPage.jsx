@@ -18,9 +18,11 @@ const signUpSchema = z.object({
 })
 
 export default function SignUpPage() {
-  const { signUp, signInWithGoogle } = useAuth()
+  const { signUp, signInWithGoogle, resendSignUpConfirmation } = useAuth()
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState('')
+  const [isResendingConfirmation, setIsResendingConfirmation] = useState(false)
   const [isGoogleLoading, setIsGoogleLoading] = useState(false)
   const {
     register,
@@ -33,13 +35,30 @@ export default function SignUpPage() {
     setSuccess('')
     try {
       const data = await signUp(values)
-      setSuccess(
-        data.session
-          ? 'Account created. You can now submit a company application.'
-          : 'Account created. Check your email to confirm your account.',
-      )
+      if (data.session) {
+        setPendingConfirmationEmail('')
+        setSuccess('Account created. You can now submit a company application.')
+      } else {
+        setPendingConfirmationEmail(values.email.trim())
+        setSuccess('Account created. A confirmation email was requested. Check your inbox and spam folder; if it does not arrive, use the resend button below.')
+      }
     } catch (signUpError) {
       setError(signUpError.message || 'Unable to create account.')
+    }
+  }
+
+  async function handleResendConfirmation() {
+    if (!pendingConfirmationEmail) return
+    setError('')
+    setSuccess('')
+    setIsResendingConfirmation(true)
+    try {
+      await resendSignUpConfirmation(pendingConfirmationEmail)
+      setSuccess('A confirmation email was requested again. Check your inbox and spam folder.')
+    } catch (resendError) {
+      setError(resendError.message || 'Unable to resend the confirmation email.')
+    } finally {
+      setIsResendingConfirmation(false)
     }
   }
 
@@ -111,6 +130,17 @@ export default function SignUpPage() {
             {isSubmitting ? 'Creating account...' : 'Create account'}
           </button>
         </form>
+
+        {pendingConfirmationEmail && (
+          <button
+            type="button"
+            onClick={handleResendConfirmation}
+            disabled={isResendingConfirmation || isSubmitting || isGoogleLoading}
+            className="mt-3 w-full rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-semibold hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isResendingConfirmation ? 'Sending confirmation...' : 'Resend confirmation email'}
+          </button>
+        )}
 
         <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
           <span className="h-px flex-1 bg-slate-800" />

@@ -81,7 +81,7 @@ create or replace function public.create_attendance_qr_token(
 returns table (token text, expires_at timestamptz)
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_token text;
@@ -130,3 +130,8 @@ $$;
 
 revoke all on function public.create_attendance_qr_token(uuid, integer, integer) from public, anon;
 grant execute on function public.create_attendance_qr_token(uuid, integer, integer) to authenticated;
+
+alter function public.record_attendance_event(uuid, text, text, double precision, double precision, text)
+  set search_path = public, extensions;
+
+notify pgrst, 'reload schema';

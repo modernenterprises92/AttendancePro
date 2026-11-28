@@ -12,24 +12,45 @@ const loginSchema = z.object({
 })
 
 export default function LoginPage() {
-  const { signIn, signInWithGoogle } = useAuth()
+  const { signIn, signInWithGoogle, resendSignUpConfirmation } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [error, setError] = useState('')
+  const [confirmationMessage, setConfirmationMessage] = useState('')
+  const [isResendingConfirmation, setIsResendingConfirmation] = useState(false)
   const [isGoogleLoading, setIsGoogleLoading] = useState(false)
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(loginSchema) })
+  const emailForResend = watch('email')
 
   async function onSubmit(values) {
     setError('')
+    setConfirmationMessage('')
     try {
       await signIn(values)
       navigate(location.state?.from ?? '/app', { replace: true })
     } catch (signInError) {
       setError(signInError.message || 'Unable to sign in.')
+    }
+  }
+
+  async function handleResendConfirmation() {
+    const email = emailForResend?.trim()
+    if (!email) return
+    setError('')
+    setConfirmationMessage('')
+    setIsResendingConfirmation(true)
+    try {
+      await resendSignUpConfirmation(email)
+      setConfirmationMessage('A confirmation email was requested. Check your inbox and spam folder.')
+    } catch (resendError) {
+      setError(resendError.message || 'Unable to resend the confirmation email.')
+    } finally {
+      setIsResendingConfirmation(false)
     }
   }
 
@@ -94,6 +115,11 @@ export default function LoginPage() {
             {error}
           </div>
         )}
+        {confirmationMessage && (
+          <div role="status" className="mb-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">
+            {confirmationMessage}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
           <div>
@@ -128,6 +154,15 @@ export default function LoginPage() {
             {isSubmitting ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
+
+        <button
+          type="button"
+          onClick={handleResendConfirmation}
+          disabled={!emailForResend?.trim() || isResendingConfirmation || isSubmitting || isGoogleLoading}
+          className="mt-3 w-full rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-semibold hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isResendingConfirmation ? 'Sending confirmation...' : 'Resend confirmation email'}
+        </button>
 
         <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
           <span className="h-px flex-1 bg-slate-800" />

@@ -6,7 +6,7 @@ Yeh guide current project ke available screens aur actions ke mutabiq hai. Jis f
 
 1. Website kholein aur **Continue with Google** ya email/password se sign in karein.
 2. Google sign-in tabhi chalega jab Supabase Authentication mein Google provider configure ho.
-3. Email confirmation enabled hai to email verify karein.
+3. Email confirmation enabled hai to email verify karein. Email na aaye to spam folder check karke signup ya login page ka **Resend confirmation email** button use karein; admin email delivery/SMTP configuration verify kare.
 4. Dashboard par aapka access level aur active company dikhai degi.
 5. `No company role` ka matlab account ko abhi company membership assign nahi hui.
 
@@ -47,6 +47,8 @@ Employee ka work email usi verified email se match hona chahiye jisse woh applic
 3. Email confirmation aaye to pehle email verify karein, phir sign in karein. Account pehle se hai to naya account banane ke bajaye usi se sign in karein.
 4. Sign in ke baad verified email ke zariye employee record link hota hai. Agar Admin ne record aapke sign in hone ke baad add kiya tha, to sign out karke dobara sign in karein.
 
+**Confirmation email nahi milta:** inbox ke saath spam/junk folder check karein aur signup/login screen par **Resend confirmation email** dabayein. Admin Supabase Dashboard mein **Authentication → SMTP Settings** par custom SMTP configure kare, sender email/domain verify kare, aur **Authentication → URL Configuration** mein production Site URL aur `/login` redirect allowlist kare. Supabase ka default email sender testing/low-volume ke liye hai aur recipients/rate limits restricted ho sakte hain. SMTP password ya API key source code/repository mein na rakhein.
+
 ### Rozana attendance
 
 1. Sidebar se **Attendance** page kholein.
@@ -69,8 +71,9 @@ GPS capture ke liye browser/device location permission aur secure HTTPS connecti
 
 ### QR aur selfie
 
-QR attendance ke liye Supabase par latest migration apply honi chahiye:
-`supabase/migrations/20261129000500_qr_attendance_and_leave_permissions.sql`.
+QR attendance ke liye Supabase par dono migrations apply honi chahiye:
+`supabase/migrations/20261129000500_qr_attendance_and_leave_permissions.sql` aur
+`supabase/migrations/20261129000600_qr_token_crypto_search_path.sql`.
 
 1. Company Admin **Attendance** page par **Generate QR** select kare, expiry aur maximum scans choose kare.
 2. QR ko employees ke liye screen par dikhayein. QR expiry ya selected scan limit tak kaam karta hai; scan limit har check-in/check-out submission ko count karti hai.

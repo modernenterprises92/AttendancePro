@@ -122,10 +122,23 @@ export function AuthProvider({ children }) {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { full_name: fullName } },
+      options: {
+        data: { full_name: fullName },
+        emailRedirectTo: `${window.location.origin}/login`,
+      },
     })
     if (error) throw error
     return data
+  }, [])
+
+  const resendSignUpConfirmation = useCallback(async (email) => {
+    if (!supabase) throw new Error('Supabase is not configured.')
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: `${window.location.origin}/login` },
+    })
+    if (error) throw error
   }, [])
 
   const signOut = useCallback(async () => {
@@ -160,6 +173,7 @@ export function AuthProvider({ children }) {
       signIn,
       signInWithGoogle,
       signUp,
+      resendSignUpConfirmation,
       signOut,
     }),
     [
@@ -175,6 +189,7 @@ export function AuthProvider({ children }) {
       signIn,
       signInWithGoogle,
       signUp,
+      resendSignUpConfirmation,
       signOut,
     ],
   )

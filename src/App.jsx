@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { PublicOnlyRoute } from './components/auth/PublicOnlyRoute'
+import AppLayout from './layouts/AppLayout'
 import LoginPage from './pages/auth/LoginPage'
 import SignUpPage from './pages/auth/SignUpPage'
 import DashboardPage from './pages/app/DashboardPage'
@@ -22,22 +23,22 @@ export default function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignUpPage />} />
           </Route>
-
           <Route element={<ProtectedRoute />}>
-            <Route path="/app" element={<DashboardPage />} />
-            <Route path="/app/company/application" element={<CompanyApplicationPage />} />
-            <Route path="/app/attendance" element={<AttendancePage />} />
-            <Route path="/app/leave" element={<LeaveShiftPage />} />
+            <Route path="/app" element={<AppLayout />}>
+              <Route index element={<DashboardPage />} />
+              <Route path="company/application" element={<CompanyApplicationPage />} />
+              <Route path="attendance" element={<AttendancePage />} />
+              <Route path="leave" element={<LeaveShiftPage />} />
+              <Route element={<ProtectedRoute roles={['COMPANY_ADMIN']} />}>
+                <Route path="company/organization" element={<OrganizationPage />} />
+                <Route path="payroll" element={<PayrollPage />} />
+                <Route path="subscription" element={<SubscriptionPage />} />
+              </Route>
+              <Route element={<ProtectedRoute superAdmin />}>
+                <Route path="platform/applications" element={<SuperAdminApplicationsPage />} />
+              </Route>
+            </Route>
           </Route>
-          <Route element={<ProtectedRoute roles={['COMPANY_ADMIN']} />}>
-            <Route path="/app/company/organization" element={<OrganizationPage />} />
-            <Route path="/app/payroll" element={<PayrollPage />} />
-            <Route path="/app/subscription" element={<SubscriptionPage />} />
-          </Route>
-          <Route element={<ProtectedRoute superAdmin />}>
-            <Route path="/app/platform/applications" element={<SuperAdminApplicationsPage />} />
-          </Route>
-
           <Route path="/" element={<Navigate to="/app" replace />} />
           <Route path="*" element={<Navigate to="/app" replace />} />
         </Routes>

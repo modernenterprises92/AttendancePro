@@ -18,3 +18,9 @@ body {
   min-width: 320px;
   min-height: 100vh;
 }
+
+html { color-scheme: dark; }
+body { background: #020617; }
+button, input, select, textarea { font: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
+::selection { background: rgba(34, 211, 238, .25); }

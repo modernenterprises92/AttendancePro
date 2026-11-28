@@ -31,6 +31,8 @@ Sidebar mein **Organization** open karein. Is page mein tabs hain:
 
 Employee ka work email usi verified email se match hona chahiye jisse woh application mein sign in karega. Current UI employee invitation email ya bulk Excel import support nahi karti.
 
+Employee ka access rokne ke liye **Employees** list mein **Deactivate** action use karein. Isse employee status inactive aur us company ki employee membership band hoti hai; Auth login identity, attendance, payroll aur audit history delete nahi hoti. Wapas access dene ke liye **Reactivate** use karein. Historical records refer karte hon to Supabase Dashboard se Auth user permanently delete karne ki koshish na karein; database us deletion ko jaan-boojhkar block kar sakta hai.
+
 ## 4. Employee – attendance record karna
 
 ### Company Admin / project setup

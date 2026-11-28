@@ -128,10 +128,7 @@ export default function OrganizationPage() {
         department_id: form.get('departmentId')?.toString() || null,
         designation_id: form.get('designationId')?.toString() || null,
         joining_date: form.get('joiningDate')?.toString() || null,
-        employment_status: editingRow
-          ? form.get('employmentStatus')?.toString() || 'ACTIVE'
-          : 'ACTIVE',
-        salary_type: 'MONTHLY',
+        ...(!editingRow ? { employment_status: 'ACTIVE', salary_type: 'MONTHLY' } : {}),
       }
     }
 
@@ -197,6 +194,33 @@ export default function OrganizationPage() {
     else await loadRows()
   }
 
+  async function toggleEmployeeAccess(row) {
+    const isActive = row.employment_status === 'ACTIVE'
+    const action = isActive ? 'deactivate' : 'reactivate'
+    const confirmation = isActive
+      ? `Deactivate ${row.full_name}? Their employee access will be disabled. Their login account and attendance/payroll history will be kept.`
+      : `Reactivate ${row.full_name}'s employee access?`
+    if (!window.confirm(confirmation)) return
+
+    setError('')
+    setSuccess('')
+    const { error: statusError } = await supabase.rpc('set_employee_access_status', {
+      p_company_id: companyId,
+      p_employee_id: row.id,
+      p_is_active: !isActive,
+    })
+    if (statusError) {
+      setError(statusError.message)
+      return
+    }
+
+    if (editingRow?.id === row.id) setEditingRow(null)
+    setSuccess(isActive
+      ? 'Employee access deactivated. Account and history were retained.'
+      : 'Employee access reactivated.')
+    await loadRows()
+  }
+
   const filteredRows = rows.filter((row) => {
     const haystack = tab === 'employees'
       ? `${row.employee_code ?? ''} ${row.full_name ?? ''} ${row.email ?? ''}`
@@ -248,15 +272,7 @@ export default function OrganizationPage() {
                   <label className="block text-sm">Joining date
                     <input name="joiningDate" type="date" defaultValue={editingRow?.joining_date ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
-                  {editingRow && (
-                    <label className="block text-sm">Employment status
-                      <select name="employmentStatus" defaultValue={editingRow.employment_status} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
-                        <option value="ACTIVE">Active</option>
-                        <option value="INACTIVE">Inactive</option>
-                        <option value="TERMINATED">Terminated</option>
-                      </select>
-                    </label>
-                  )}
+                  {editingRow && <p className="text-sm text-slate-400">Employee access: {editingRow.employment_status}</p>}
                   <label className="block text-sm">Branch
                     <select name="branchId" defaultValue={editingRow?.branch_id ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                       <option value="">Select a branch</option>
@@ -336,6 +352,9 @@ export default function OrganizationPage() {
                           <td className="p-2">{row.employment_status}</td>
                           <td className="p-2">
                             <div className="flex gap-2">
+                              <button type="button" onClick={() => toggleEmployeeAccess(row)} className={`rounded-md border px-2 py-1 text-xs ${row.employment_status === 'ACTIVE' ? 'border-amber-800 text-amber-300' : 'border-emerald-800 text-emerald-300'}`}>
+                                {row.employment_status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
+                              </button>
                               <button type="button" onClick={() => startEditing(row)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">Edit</button>
                               <button type="button" onClick={() => deleteRow(row)} className="rounded-md border border-red-800 px-2 py-1 text-xs text-red-300">Delete</button>
                             </div>

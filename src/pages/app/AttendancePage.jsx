@@ -146,8 +146,6 @@ export default function AttendancePage() {
   useEffect(() => {
     if (!supabase || !user) return undefined
     let active = true
-    setSelfieProviderConfigured(null)
-    setSelfieProviderError('')
     supabase.functions.invoke('verify-attendance', { body: { action: 'capability' } })
       .then(({ data, error: capabilityError }) => {
         if (!active) return
@@ -156,6 +154,7 @@ export default function AttendancePage() {
           setSelfieProviderConfigured(false)
           return
         }
+        setSelfieProviderError('')
         setSelfieProviderConfigured(data?.provider_configured === true)
       })
     return () => {
@@ -461,7 +460,7 @@ export default function AttendancePage() {
                   <option value={1000}>1,000 scans</option>
                 </select>
               </label>
-              <button type="button" disabled={busy === 'CREATE_QR'} onClick={createQrToken} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
+              <button type="button" disabled={Boolean(busy)} onClick={createQrToken} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
                 {busy === 'CREATE_QR' ? 'Creating...' : 'Generate QR'}
               </button>
             </div>

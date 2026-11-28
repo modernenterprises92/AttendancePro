@@ -52,6 +52,8 @@ export default function LeaveShiftPage() {
   }, [companyId, user])
 
   useEffect(() => {
+    // Load remotely sourced records after the component mounts.
+    // oxlint-disable-next-line react/set-state-in-effect
     loadData()
   }, [loadData])
 

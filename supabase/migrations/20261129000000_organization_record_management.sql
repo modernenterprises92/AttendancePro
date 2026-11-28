@@ -52,6 +52,12 @@ begin
     to_jsonb(v_employee)
   );
 
+  update public.company_members
+  set is_active = false
+  where company_id = p_company_id
+    and user_id = v_employee.user_id
+    and role = 'EMPLOYEE';
+
   delete from public.employees
   where id = p_employee_id and company_id = p_company_id;
 

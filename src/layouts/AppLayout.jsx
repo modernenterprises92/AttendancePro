@@ -27,7 +27,10 @@ export default function AppLayout() {
       { to: '/app/payroll', label: 'Payroll' },
       { to: '/app/subscription', label: 'Subscription' },
     ] : []),
-    ...(isSuperAdmin ? [{ to: '/app/platform/applications', label: 'Applications' }] : []),
+    ...(isSuperAdmin ? [
+      { to: '/app/platform/applications', label: 'Applications' },
+      { to: '/app/platform/plans', label: 'Subscription plans' },
+    ] : []),
   ]
 
   const navClass = ({ isActive }) =>

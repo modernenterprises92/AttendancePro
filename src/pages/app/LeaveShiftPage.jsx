@@ -15,6 +15,7 @@ export default function LeaveShiftPage() {
   const [editingRequest, setEditingRequest] = useState(null)
   const [editingShift, setEditingShift] = useState(null)
   const [editingHoliday, setEditingHoliday] = useState(null)
+  const [editingLeaveType, setEditingLeaveType] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -30,7 +31,7 @@ export default function LeaveShiftPage() {
     setEmployeeId(employee.data?.id ?? null)
 
     const [typeResult, requestResult, shiftResult, holidayResult] = await Promise.all([
-      supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance').eq('company_id', companyId).eq('is_active', true).order('name'),
+      supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance,is_active').eq('company_id', companyId).order('name'),
       employee.data
         ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.data.id).order('created_at', { ascending: false })
         : supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false }),
@@ -55,7 +56,7 @@ export default function LeaveShiftPage() {
       .then(async ({ data: employee }) => {
         setEmployeeId(employee?.id ?? null)
         const [typeResult, requestResult, shiftResult, holidayResult] = await Promise.all([
-          supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance').eq('company_id', companyId).eq('is_active', true).order('name'),
+          supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance,is_active').eq('company_id', companyId).order('name'),
           employee
             ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.id).order('created_at', { ascending: false })
             : supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false }),
@@ -110,6 +111,47 @@ export default function LeaveShiftPage() {
     else {
       setSuccess('Leave request permanently deleted.')
       if (editingRequest?.id === request.id) setEditingRequest(null)
+      await loadData()
+    }
+  }
+
+  async function saveLeaveType(event) {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    setError('')
+    setSuccess('')
+    const values = {
+      name: form.get('name')?.toString().trim(),
+      code: form.get('code')?.toString().trim().toUpperCase(),
+      is_paid: form.get('isPaid') === 'on',
+      annual_allowance: Number(form.get('annualAllowance') || 0),
+      is_active: form.get('active') === 'on',
+    }
+    const { error: saveError } = editingLeaveType
+      ? await supabase.from('leave_types').update(values).eq('id', editingLeaveType.id).eq('company_id', companyId)
+      : await supabase.from('leave_types').insert({ ...values, company_id: companyId })
+    if (saveError) setError(saveError.message)
+    else {
+      setSuccess(editingLeaveType ? 'Leave type updated.' : 'Leave type added.')
+      setEditingLeaveType(null)
+      formElement.reset()
+      await loadData()
+    }
+  }
+
+  async function deleteLeaveType(type) {
+    if (!window.confirm(`Permanently delete leave type "${type.name}"? Types with leave or balance history are protected.`)) return
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase.rpc('delete_leave_type_if_unused', {
+      p_company_id: companyId,
+      p_leave_type_id: type.id,
+    })
+    if (deleteError) setError(deleteError.message)
+    else {
+      setSuccess('Leave type permanently deleted.')
+      if (editingLeaveType?.id === type.id) setEditingLeaveType(null)
       await loadData()
     }
   }
@@ -222,6 +264,7 @@ export default function LeaveShiftPage() {
               setEditingRequest(null)
               setEditingShift(null)
               setEditingHoliday(null)
+              setEditingLeaveType(null)
             }} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === item ? 'bg-cyan-500 text-slate-950' : 'border border-slate-700'}`}>
               {item[0].toUpperCase() + item.slice(1)}
             </button>
@@ -237,7 +280,7 @@ export default function LeaveShiftPage() {
               <form key={editingRequest?.id ?? 'new-leave'} onSubmit={submitLeave} className="mt-4 space-y-3">
                 <select name="leaveType" required defaultValue={editingRequest?.leave_type_id ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                   <option value="">Leave type</option>
-                  {leaveTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
+                  {leaveTypes.filter((type) => type.is_active).map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
                 </select>
                 <input name="startDate" type="date" required defaultValue={editingRequest?.start_date ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                 <input name="endDate" type="date" required defaultValue={editingRequest?.end_date ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
@@ -284,6 +327,35 @@ export default function LeaveShiftPage() {
               )}
             </section>
           </div>
+        )}
+
+        {tab === 'leave' && role === 'COMPANY_ADMIN' && (
+          <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
+            <h2 className="text-xl font-semibold">{editingLeaveType ? 'Edit leave type' : 'Leave types'}</h2>
+            <form key={editingLeaveType?.id ?? 'new-leave-type'} onSubmit={saveLeaveType} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <input name="name" required defaultValue={editingLeaveType?.name ?? ''} placeholder="Leave type name" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <input name="code" required defaultValue={editingLeaveType?.code ?? ''} placeholder="Code" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <input name="annualAllowance" type="number" min="0" step="0.5" required defaultValue={editingLeaveType?.annual_allowance ?? 0} placeholder="Annual allowance" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <label className="flex items-center gap-2 text-sm"><input name="isPaid" type="checkbox" defaultChecked={editingLeaveType?.is_paid ?? false} /> Paid</label>
+              <label className="flex items-center gap-2 text-sm"><input name="active" type="checkbox" defaultChecked={editingLeaveType?.is_active ?? true} /> Active</label>
+              <button type="submit" className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950">{editingLeaveType ? 'Save changes' : 'Add leave type'}</button>
+              {editingLeaveType && <button type="button" onClick={() => setEditingLeaveType(null)} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Cancel</button>}
+            </form>
+            <div className="mt-4 space-y-2">
+              {leaveTypes.map((type) => (
+                <article key={type.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 p-3">
+                  <div>
+                    <p className="font-medium">{type.name} <span className="text-xs text-slate-400">({type.code})</span></p>
+                    <p className="text-xs text-slate-400">{type.is_paid ? 'Paid' : 'Unpaid'} · {type.annual_allowance} days · {type.is_active ? 'Active' : 'Inactive'}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setEditingLeaveType(type)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">Edit</button>
+                    <button type="button" onClick={() => deleteLeaveType(type)} className="rounded-md border border-red-800 px-2 py-1 text-xs text-red-300">Delete</button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
         )}
 
         {tab === 'shifts' && (

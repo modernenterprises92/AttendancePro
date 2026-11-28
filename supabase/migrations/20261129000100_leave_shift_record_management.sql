@@ -162,9 +162,55 @@ begin
 end;
 $$;
 
+create or replace function public.delete_leave_type_if_unused(
+  p_company_id uuid,
+  p_leave_type_id uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_leave_type public.leave_types%rowtype;
+begin
+  if auth.uid() is null or not public.has_company_role(
+    p_company_id, array['COMPANY_ADMIN']::public.company_role[]
+  ) then
+    raise exception 'Company admin permission required';
+  end if;
+  select * into v_leave_type
+  from public.leave_types
+  where id = p_leave_type_id and company_id = p_company_id
+  for update;
+  if not found then
+    raise exception 'Leave type not found';
+  end if;
+  if exists (
+    select 1 from public.leave_requests where leave_type_id = p_leave_type_id
+  ) or exists (
+    select 1 from public.leave_balances where leave_type_id = p_leave_type_id
+  ) then
+    raise exception 'Leave type has request or balance history and cannot be permanently deleted';
+  end if;
+
+  insert into public.audit_logs (
+    company_id, actor_id, action, entity_type, entity_id, before_state
+  ) values (
+    p_company_id, auth.uid(), 'DELETE_LEAVE_TYPE', 'leave_type',
+    p_leave_type_id, to_jsonb(v_leave_type)
+  );
+  delete from public.leave_types
+  where id = p_leave_type_id and company_id = p_company_id;
+  return true;
+end;
+$$;
+
 revoke all on function public.update_leave_request(uuid, uuid, date, date, text) from public, anon;
 grant execute on function public.update_leave_request(uuid, uuid, date, date, text) to authenticated;
 revoke all on function public.delete_leave_request(uuid) from public, anon;
 grant execute on function public.delete_leave_request(uuid) to authenticated;
 revoke all on function public.delete_shift_if_unassigned(uuid, uuid) from public, anon;
 grant execute on function public.delete_shift_if_unassigned(uuid, uuid) to authenticated;
+revoke all on function public.delete_leave_type_if_unused(uuid, uuid) from public, anon;
+grant execute on function public.delete_leave_type_if_unused(uuid, uuid) to authenticated;

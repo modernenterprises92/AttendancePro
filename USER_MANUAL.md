@@ -33,6 +33,13 @@ Employee ka work email usi verified email se match hona chahiye jisse woh applic
 
 ## 4. Employee – attendance record karna
 
+### Company Admin / project setup
+
+1. Supabase project configured ho aur is repository ki migrations target database par apply hon. App ke environment mein `VITE_SUPABASE_URL` aur `VITE_SUPABASE_ANON_KEY` sahi set hon.
+2. Company active ho aur employee record **Organization → Employees** mein `ACTIVE` status ke saath maujood ho.
+3. Employee record ka email us employee ke verified sign-in email se match kare. Ek hi email ko multiple active employee records mein use na karein.
+4. GPS geofence/remote-attendance policy database configuration se manage hoti hai; current app UI mein geofence setup screen nahi hai. Active geofence ho aur remote attendance disabled ho to check-in/check-out geofence ke andar GPS ya valid QR token se hi accept hoga.
+
 ### Pehli baar account access
 
 1. Company Admin se confirm karein ke aapka employee record active hai aur usmein aapka sahi work email diya gaya hai.
@@ -49,7 +56,7 @@ Employee ka work email usi verified email se match hona chahiye jisse woh applic
 5. Duty khatam hone par **Check out** dabayein.
 6. **Recent events** section mein apne attendance events aur unka sync status check karein.
 
-Company mein active geofence ho aur remote attendance allowed na ho, to check-in/check-out ke liye geofence ke andar GPS location ya valid QR token zaroori hai. GPS location capture na ho sake to Company Admin se attendance policy ke mutabiq madad lein.
+GPS capture ke liye browser/device location permission aur secure HTTPS connection zaroori hai. Company mein active geofence ho aur remote attendance allowed na ho, to check-in/check-out ke liye geofence ke andar GPS location ya valid QR token zaroori hai. GPS location capture na ho sake to Company Admin se attendance policy ke mutabiq madad lein.
 
 **Profile link na hone par:** apne account ka verified email employee record se bilkul match karwayein aur Company Admin se employee ka active status check karne ko kahein.
 
@@ -62,7 +69,7 @@ Company mein active geofence ho aur remote attendance allowed na ho, to check-in
 
 ### QR aur selfie
 
-Attendance screen QR token manually enter karne deti hai. QR scanner aur Admin ke liye token-generator screen current UI mein available nahi hain; valid token ke liye Company Admin se rabta karein.
+Attendance screen QR token manually enter karne deti hai. QR scanner aur Admin ke liye token-generator screen current UI mein available nahi hain; valid token ke liye Company Admin se rabta karein. GPS/QR/face provider se verification status tabhi milta hai jab genuine provider configure aur validate ho; current screen par verification `UNAVAILABLE` reh sakti hai.
 
 Selfie capture ke liye explicit consent chahiye. Actual face matching/liveness provider configure aur validate na ho to verification `UNAVAILABLE` rahegi. Selfie capture ko successful face verification na samjhein.
 

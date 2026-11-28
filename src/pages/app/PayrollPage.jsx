@@ -7,20 +7,25 @@ export default function PayrollPage() {
   const companyId = activeMembership?.company_id
   const [periods, setPeriods] = useState([])
   const [employees, setEmployees] = useState([])
+  const [salaryStructures, setSalaryStructures] = useState([])
   const [selectedPeriod, setSelectedPeriod] = useState('')
   const [records, setRecords] = useState([])
+  const [editingSalary, setEditingSalary] = useState(null)
+  const [editingRecord, setEditingRecord] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
   async function loadData() {
     if (!companyId) return
     setError('')
-    const [periodResult, employeeResult] = await Promise.all([
+    const [periodResult, employeeResult, salaryResult] = await Promise.all([
       supabase.from('payroll_periods').select('id,period_start,period_end,status,locked_at').eq('company_id', companyId).order('period_start', { ascending: false }),
       supabase.from('employees').select('id,employee_code,full_name,email,employment_status').eq('company_id', companyId).eq('employment_status', 'ACTIVE').order('full_name'),
+      supabase.from('salary_structures').select('id,employee_id,base_amount_minor,effective_from,effective_to,is_locked').eq('company_id', companyId).order('effective_from', { ascending: false }),
     ])
     setPeriods(periodResult.data ?? [])
     setEmployees(employeeResult.data ?? [])
+    setSalaryStructures(salaryResult.data ?? [])
   }
 
   async function loadRecords(periodId) {
@@ -43,9 +48,11 @@ export default function PayrollPage() {
     Promise.all([
       supabase.from('payroll_periods').select('id,period_start,period_end,status,locked_at').eq('company_id', companyId).order('period_start', { ascending: false }),
       supabase.from('employees').select('id,employee_code,full_name,email,employment_status').eq('company_id', companyId).eq('employment_status', 'ACTIVE').order('full_name'),
-    ]).then(([periodResult, employeeResult]) => {
+      supabase.from('salary_structures').select('id,employee_id,base_amount_minor,effective_from,effective_to,is_locked').eq('company_id', companyId).order('effective_from', { ascending: false }),
+    ]).then(([periodResult, employeeResult, salaryResult]) => {
       setPeriods(periodResult.data ?? [])
       setEmployees(employeeResult.data ?? [])
+      setSalaryStructures(salaryResult.data ?? [])
     })
   }, [companyId])
 
@@ -115,22 +122,83 @@ export default function PayrollPage() {
 
   async function addSalary(event) {
     event.preventDefault()
+    const formElement = event.currentTarget
     setError('')
+    setSuccess('')
     const form = new FormData(event.currentTarget)
     const amount = Number(form.get('baseAmount') || 0)
-    const { error: insertError } = await supabase.from('salary_structures').insert({
-      company_id: companyId,
-      employee_id: form.get('employeeId'),
-      base_amount_minor: Math.round(amount * 100),
-      currency: 'INR',
-      effective_from: form.get('effectiveFrom'),
-      effective_to: null,
-      is_locked: false,
+    const { error: saveError } = await supabase.rpc('save_salary_structure', {
+      p_company_id: companyId,
+      p_structure_id: editingSalary?.id ?? null,
+      p_employee_id: form.get('employeeId') || editingSalary?.employee_id,
+      p_base_amount_minor: Math.round(amount * 100),
+      p_effective_from: form.get('effectiveFrom'),
+      p_effective_to: form.get('effectiveTo') || null,
     })
-    if (insertError) setError(insertError.message)
+    if (saveError) setError(saveError.message)
     else {
-      setSuccess('Salary structure saved.')
-      event.currentTarget.reset()
+      setSuccess(editingSalary ? 'Salary structure updated.' : 'Salary structure saved.')
+      setEditingSalary(null)
+      formElement.reset()
+      await loadData()
+    }
+  }
+
+  async function deleteSalary(structure) {
+    const name = employeeName(structure.employee_id)
+    if (!window.confirm(`Permanently delete the salary structure for ${name}? Linked payroll history will be protected.`)) return
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase.rpc('delete_salary_structure_if_unused', {
+      p_company_id: companyId,
+      p_structure_id: structure.id,
+    })
+    if (deleteError) setError(deleteError.message)
+    else {
+      setSuccess('Salary structure permanently deleted.')
+      if (editingSalary?.id === structure.id) setEditingSalary(null)
+      await loadData()
+    }
+  }
+
+  async function correctPayrollRecord(event) {
+    event.preventDefault()
+    if (!editingRecord) return
+    const form = new FormData(event.currentTarget)
+    setError('')
+    setSuccess('')
+    const { error: correctionError } = await supabase.rpc('correct_payroll_record', {
+      p_company_id: companyId,
+      p_payroll_record_id: editingRecord.id,
+      p_gross_amount_minor: Math.round(Number(form.get('grossAmount')) * 100),
+      p_deductions_minor: Math.round(Number(form.get('deductions')) * 100),
+      p_overtime_amount_minor: Math.round(Number(form.get('overtime')) * 100),
+      p_reason: form.get('reason')?.toString().trim(),
+    })
+    if (correctionError) setError(correctionError.message)
+    else {
+      setSuccess('Payroll correction saved and audit logged.')
+      setEditingRecord(null)
+      await loadRecords(selectedPeriod)
+    }
+  }
+
+  async function deleteEmptyPeriod(period) {
+    if (!window.confirm(`Permanently delete the empty draft period ${period.period_start} to ${period.period_end}?`)) return
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase.rpc('delete_payroll_period_if_empty', {
+      p_company_id: companyId,
+      p_payroll_period_id: period.id,
+    })
+    if (deleteError) setError(deleteError.message)
+    else {
+      setSuccess('Empty draft payroll period deleted.')
+      if (selectedPeriod === period.id) {
+        setSelectedPeriod('')
+        setRecords([])
+      }
+      await loadData()
     }
   }
 
@@ -186,15 +254,33 @@ export default function PayrollPage() {
             </form>
 
             <h2 className="mt-7 text-xl font-semibold">Configure salary</h2>
-            <form onSubmit={addSalary} className="mt-4 space-y-3">
-              <select name="employeeId" required className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+            <form key={editingSalary?.id ?? 'new-salary'} onSubmit={addSalary} className="mt-4 space-y-3">
+              <select name="employeeId" required disabled={Boolean(editingSalary)} defaultValue={editingSalary?.employee_id ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 disabled:opacity-70">
                 <option value="">Employee</option>
                 {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name}</option>)}
               </select>
-              <input name="baseAmount" type="number" min="0" step="0.01" required placeholder="Monthly base amount" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-              <input name="effectiveFrom" type="date" required className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-              <button type="submit" className="w-full rounded-lg border border-cyan-700 px-4 py-2.5 font-semibold text-cyan-300">Save salary</button>
+              <input name="baseAmount" type="number" min="0" step="0.01" required defaultValue={editingSalary ? (editingSalary.base_amount_minor / 100).toFixed(2) : ''} placeholder="Monthly base amount" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <input name="effectiveFrom" type="date" required defaultValue={editingSalary?.effective_from ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <input name="effectiveTo" type="date" defaultValue={editingSalary?.effective_to ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <button type="submit" className="w-full rounded-lg border border-cyan-700 px-4 py-2.5 font-semibold text-cyan-300">{editingSalary ? 'Save salary changes' : 'Save salary'}</button>
+              {editingSalary && <button type="button" onClick={() => setEditingSalary(null)} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel edit</button>}
             </form>
+
+            {salaryStructures.length > 0 && (
+              <div className="mt-5 space-y-2 border-t border-slate-800 pt-4">
+                <h3 className="text-sm font-semibold">Salary structures</h3>
+                {salaryStructures.map((structure) => (
+                  <article key={structure.id} className="rounded-lg border border-slate-800 p-3 text-sm">
+                    <p className="font-medium">{employeeName(structure.employee_id)} · {formatMinor(structure.base_amount_minor)}</p>
+                    <p className="mt-1 text-xs text-slate-400">{structure.effective_from} to {structure.effective_to || 'ongoing'}</p>
+                    <div className="mt-2 flex gap-2">
+                      <button type="button" disabled={structure.is_locked} onClick={() => setEditingSalary(structure)} className="rounded-md border border-slate-700 px-2 py-1 text-xs disabled:opacity-50">Edit</button>
+                      <button type="button" disabled={structure.is_locked} onClick={() => deleteSalary(structure)} className="rounded-md border border-red-800 px-2 py-1 text-xs text-red-300 disabled:opacity-50">Delete</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
@@ -210,6 +296,11 @@ export default function PayrollPage() {
                 ))}
               </select>
             </div>
+            {periods.filter((period) => period.id === selectedPeriod && period.status === 'DRAFT').map((period) => (
+              <button key={period.id} type="button" onClick={() => deleteEmptyPeriod(period)} className="mt-3 rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300">
+                Delete empty draft period
+              </button>
+            ))}
             {selectedPeriod && (
               <div className="mt-4 flex gap-2">
                 <button type="button" onClick={calculate} className="rounded-lg bg-cyan-500 px-3 py-2 text-sm font-semibold text-slate-950">Calculate</button>
@@ -220,7 +311,7 @@ export default function PayrollPage() {
               <div className="mt-5 overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="text-slate-400">
-                    <tr><th className="p-2">Employee</th><th className="p-2">Gross</th><th className="p-2">Deductions</th><th className="p-2">Net</th><th className="p-2">Payslip</th></tr>
+                    <tr><th className="p-2">Employee</th><th className="p-2">Gross</th><th className="p-2">Deductions</th><th className="p-2">Net</th><th className="p-2">Payslip</th><th className="p-2">Actions</th></tr>
                   </thead>
                   <tbody>
                     {records.map((record) => (
@@ -232,11 +323,45 @@ export default function PayrollPage() {
                         <td className="p-2">
                           <button type="button" onClick={() => downloadPayslip(record)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">PDF</button>
                         </td>
+                        <td className="p-2">
+                          <button
+                            type="button"
+                            disabled={periods.find((period) => period.id === selectedPeriod)?.status === 'LOCKED'}
+                            onClick={() => setEditingRecord(record)}
+                            className="rounded-md border border-slate-700 px-2 py-1 text-xs disabled:opacity-50"
+                          >
+                            Correct
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+            )}
+            {editingRecord && (
+              <form onSubmit={correctPayrollRecord} className="mt-5 rounded-xl border border-amber-700 p-4">
+                <h3 className="font-semibold">Correct payroll record — {employeeName(editingRecord.employee_id)}</h3>
+                <p className="mt-1 text-xs text-slate-400">Financial corrections are audit logged. Records with a payment or issued payslip are locked.</p>
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  <label className="text-sm">Gross
+                    <input name="grossAmount" type="number" min="0" step="0.01" required defaultValue={(editingRecord.gross_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                  </label>
+                  <label className="text-sm">Deductions
+                    <input name="deductions" type="number" min="0" step="0.01" required defaultValue={(editingRecord.deductions_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                  </label>
+                  <label className="text-sm">Overtime
+                    <input name="overtime" type="number" min="0" step="0.01" required defaultValue={(editingRecord.overtime_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                  </label>
+                </div>
+                <label className="mt-3 block text-sm">Correction reason
+                  <textarea name="reason" required minLength="5" maxLength="500" rows="2" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                </label>
+                <div className="mt-3 flex gap-2">
+                  <button type="submit" className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">Save correction</button>
+                  <button type="button" onClick={() => setEditingRecord(null)} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button>
+                </div>
+              </form>
             )}
           </section>
         </div>

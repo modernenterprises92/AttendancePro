@@ -9,6 +9,7 @@ import SignUpPage from './pages/auth/SignUpPage'
 import DashboardPage from './pages/app/DashboardPage'
 import CompanyApplicationPage from './pages/app/CompanyApplicationPage'
 import SuperAdminApplicationsPage from './pages/app/SuperAdminApplicationsPage'
+import PlatformPlansPage from './pages/app/PlatformPlansPage'
 import OrganizationPage from './pages/app/OrganizationPage'
 import AttendancePage from './pages/app/AttendancePage'
 import LeaveShiftPage from './pages/app/LeaveShiftPage'
@@ -38,6 +39,7 @@ export default function App() {
               </Route>
               <Route element={<ProtectedRoute superAdmin />}>
                 <Route path="platform/applications" element={<SuperAdminApplicationsPage />} />
+                <Route path="platform/plans" element={<PlatformPlansPage />} />
               </Route>
             </Route>
           </Route>

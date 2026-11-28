@@ -11,6 +11,10 @@ export default function LeaveShiftPage() {
   const [requests, setRequests] = useState([])
   const [shifts, setShifts] = useState([])
   const [holidays, setHolidays] = useState([])
+  const [employeeId, setEmployeeId] = useState(null)
+  const [editingRequest, setEditingRequest] = useState(null)
+  const [editingShift, setEditingShift] = useState(null)
+  const [editingHoliday, setEditingHoliday] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -23,12 +27,13 @@ export default function LeaveShiftPage() {
       .eq('company_id', companyId)
       .eq('user_id', user.id)
       .maybeSingle()
+    setEmployeeId(employee.data?.id ?? null)
 
     const [typeResult, requestResult, shiftResult, holidayResult] = await Promise.all([
       supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance').eq('company_id', companyId).eq('is_active', true).order('name'),
       employee.data
-        ? supabase.from('leave_requests').select('id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.data.id).order('created_at', { ascending: false })
-        : supabase.from('leave_requests').select('id,employee_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false }),
+        ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.data.id).order('created_at', { ascending: false })
+        : supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false }),
       supabase.from('shifts').select('id,name,code,shift_type,start_time,end_time,grace_minutes,break_minutes,overtime_enabled,is_active').eq('company_id', companyId).order('name'),
       supabase.from('company_holidays').select('id,name,holiday_date,is_optional').eq('company_id', companyId).order('holiday_date'),
     ])
@@ -48,11 +53,12 @@ export default function LeaveShiftPage() {
       .eq('user_id', user.id)
       .maybeSingle()
       .then(async ({ data: employee }) => {
+        setEmployeeId(employee?.id ?? null)
         const [typeResult, requestResult, shiftResult, holidayResult] = await Promise.all([
           supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance').eq('company_id', companyId).eq('is_active', true).order('name'),
           employee
-            ? supabase.from('leave_requests').select('id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.id).order('created_at', { ascending: false })
-            : supabase.from('leave_requests').select('id,employee_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false }),
+            ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.id).order('created_at', { ascending: false })
+            : supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false }),
           supabase.from('shifts').select('id,name,code,shift_type,start_time,end_time,grace_minutes,break_minutes,overtime_enabled,is_active').eq('company_id', companyId).order('name'),
           supabase.from('company_holidays').select('id,name,holiday_date,is_optional').eq('company_id', companyId).order('holiday_date'),
         ])
@@ -65,20 +71,45 @@ export default function LeaveShiftPage() {
 
   async function submitLeave(event) {
     event.preventDefault()
+    const formElement = event.currentTarget
     setError('')
     setSuccess('')
     const form = new FormData(event.currentTarget)
-    const { error: rpcError } = await supabase.rpc('submit_leave_request', {
-      p_company_id: companyId,
+    const args = {
       p_leave_type_id: form.get('leaveType'),
       p_start_date: form.get('startDate'),
       p_end_date: form.get('endDate'),
       p_reason: form.get('reason')?.toString() || null,
-    })
+    }
+    const { error: rpcError } = editingRequest
+      ? await supabase.rpc('update_leave_request', {
+          p_leave_request_id: editingRequest.id,
+          ...args,
+        })
+      : await supabase.rpc('submit_leave_request', {
+          p_company_id: companyId,
+          ...args,
+        })
     if (rpcError) setError(rpcError.message)
     else {
-      setSuccess('Leave request submitted.')
-      event.currentTarget.reset()
+      setSuccess(editingRequest ? 'Leave request updated.' : 'Leave request submitted.')
+      setEditingRequest(null)
+      formElement.reset()
+      await loadData()
+    }
+  }
+
+  async function deleteLeaveRequest(request) {
+    if (!window.confirm('Permanently delete this pending leave request? This cannot be undone.')) return
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase.rpc('delete_leave_request', {
+      p_leave_request_id: request.id,
+    })
+    if (deleteError) setError(deleteError.message)
+    else {
+      setSuccess('Leave request permanently deleted.')
+      if (editingRequest?.id === request.id) setEditingRequest(null)
       await loadData()
     }
   }
@@ -97,10 +128,11 @@ export default function LeaveShiftPage() {
 
   async function addShift(event) {
     event.preventDefault()
+    const formElement = event.currentTarget
     setError('')
+    setSuccess('')
     const form = new FormData(event.currentTarget)
-    const { error: insertError } = await supabase.from('shifts').insert({
-      company_id: companyId,
+    const values = {
       name: form.get('name')?.toString().trim(),
       code: form.get('code')?.toString().trim() || null,
       shift_type: form.get('shiftType'),
@@ -109,28 +141,71 @@ export default function LeaveShiftPage() {
       grace_minutes: Number(form.get('graceMinutes') || 0),
       break_minutes: Number(form.get('breakMinutes') || 0),
       overtime_enabled: form.get('overtime') === 'on',
-      is_active: true,
-    })
-    if (insertError) setError(insertError.message)
+    }
+    const { error: saveError } = editingShift
+      ? await supabase.from('shifts').update(values).eq('id', editingShift.id).eq('company_id', companyId)
+      : await supabase.from('shifts').insert({ ...values, company_id: companyId, is_active: true })
+    if (saveError) setError(saveError.message)
     else {
-      event.currentTarget.reset()
+      setSuccess(editingShift ? 'Shift updated.' : 'Shift created.')
+      setEditingShift(null)
+      formElement.reset()
+      await loadData()
+    }
+  }
+
+  async function deleteShift(shift) {
+    if (!window.confirm(`Permanently delete shift "${shift.name}"? This action cannot be undone.`)) return
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase.rpc('delete_shift_if_unassigned', {
+      p_company_id: companyId,
+      p_shift_id: shift.id,
+    })
+    if (deleteError) setError(deleteError.message)
+    else {
+      setSuccess('Shift permanently deleted.')
+      if (editingShift?.id === shift.id) setEditingShift(null)
       await loadData()
     }
   }
 
   async function addHoliday(event) {
     event.preventDefault()
+    const formElement = event.currentTarget
     setError('')
+    setSuccess('')
     const form = new FormData(event.currentTarget)
-    const { error: insertError } = await supabase.from('company_holidays').insert({
-      company_id: companyId,
+    const values = {
       name: form.get('name')?.toString().trim(),
       holiday_date: form.get('holidayDate'),
       is_optional: form.get('optional') === 'on',
-    })
-    if (insertError) setError(insertError.message)
+    }
+    const { error: saveError } = editingHoliday
+      ? await supabase.from('company_holidays').update(values).eq('id', editingHoliday.id).eq('company_id', companyId)
+      : await supabase.from('company_holidays').insert({ ...values, company_id: companyId })
+    if (saveError) setError(saveError.message)
     else {
-      event.currentTarget.reset()
+      setSuccess(editingHoliday ? 'Holiday updated.' : 'Holiday added.')
+      setEditingHoliday(null)
+      formElement.reset()
+      await loadData()
+    }
+  }
+
+  async function deleteHoliday(holiday) {
+    if (!window.confirm(`Permanently delete holiday "${holiday.name}"? This action cannot be undone.`)) return
+    setError('')
+    setSuccess('')
+    const { error: deleteError } = await supabase
+      .from('company_holidays')
+      .delete()
+      .eq('id', holiday.id)
+      .eq('company_id', companyId)
+    if (deleteError) setError(deleteError.message)
+    else {
+      setSuccess('Holiday permanently deleted.')
+      if (editingHoliday?.id === holiday.id) setEditingHoliday(null)
       await loadData()
     }
   }
@@ -142,7 +217,12 @@ export default function LeaveShiftPage() {
         <h1 className="mt-2 text-3xl font-bold">Shifts and leave</h1>
         <div className="mt-6 flex gap-2">
           {['leave', 'shifts', 'holidays'].map((item) => (
-            <button key={item} type="button" onClick={() => setTab(item)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === item ? 'bg-cyan-500 text-slate-950' : 'border border-slate-700'}`}>
+            <button key={item} type="button" onClick={() => {
+              setTab(item)
+              setEditingRequest(null)
+              setEditingShift(null)
+              setEditingHoliday(null)
+            }} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === item ? 'bg-cyan-500 text-slate-950' : 'border border-slate-700'}`}>
               {item[0].toUpperCase() + item.slice(1)}
             </button>
           ))}
@@ -153,16 +233,21 @@ export default function LeaveShiftPage() {
         {tab === 'leave' && (
           <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
             <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-              <h2 className="text-xl font-semibold">Apply for leave</h2>
-              <form onSubmit={submitLeave} className="mt-4 space-y-3">
-                <select name="leaveType" required className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+              <h2 className="text-xl font-semibold">{editingRequest ? 'Edit leave request' : 'Apply for leave'}</h2>
+              <form key={editingRequest?.id ?? 'new-leave'} onSubmit={submitLeave} className="mt-4 space-y-3">
+                <select name="leaveType" required defaultValue={editingRequest?.leave_type_id ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                   <option value="">Leave type</option>
                   {leaveTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
                 </select>
-                <input name="startDate" type="date" required className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                <input name="endDate" type="date" required className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                <textarea name="reason" rows="3" placeholder="Reason" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">Submit request</button>
+                <input name="startDate" type="date" required defaultValue={editingRequest?.start_date ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                <input name="endDate" type="date" required defaultValue={editingRequest?.end_date ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                <textarea name="reason" rows="3" defaultValue={editingRequest?.reason ?? ''} placeholder="Reason" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">{editingRequest ? 'Save changes' : 'Submit request'}</button>
+                {editingRequest && (
+                  <button type="button" onClick={() => setEditingRequest(null)} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">
+                    Cancel edit
+                  </button>
+                )}
               </form>
             </section>
             <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
@@ -181,10 +266,17 @@ export default function LeaveShiftPage() {
                       {role === 'COMPANY_ADMIN' || role === 'MANAGER' ? (
                         request.status === 'PENDING' && (
                           <div className="mt-3 flex gap-2">
+                            <button type="button" onClick={() => setEditingRequest(request)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>
+                            <button type="button" onClick={() => deleteLeaveRequest(request)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300">Delete</button>
                             <button type="button" onClick={() => decide(request.id, 'APPROVED')} className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950">Approve</button>
                             <button type="button" onClick={() => decide(request.id, 'REJECTED')} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-200">Reject</button>
                           </div>
                         )
+                      ) : request.status === 'PENDING' && request.employee_id === employeeId ? (
+                        <div className="mt-3 flex gap-2">
+                          <button type="button" onClick={() => setEditingRequest(request)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>
+                          <button type="button" onClick={() => deleteLeaveRequest(request)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300">Delete</button>
+                        </div>
                       ) : null}
                     </article>
                   ))}
@@ -198,24 +290,25 @@ export default function LeaveShiftPage() {
           <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
             {role === 'COMPANY_ADMIN' && (
               <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-                <h2 className="text-xl font-semibold">Create shift</h2>
-                <form onSubmit={addShift} className="mt-4 space-y-3">
-                  <input name="name" required placeholder="Shift name" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <input name="code" placeholder="Code" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <select name="shiftType" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                <h2 className="text-xl font-semibold">{editingShift ? 'Edit shift' : 'Create shift'}</h2>
+                <form key={editingShift?.id ?? 'new-shift'} onSubmit={addShift} className="mt-4 space-y-3">
+                  <input name="name" required defaultValue={editingShift?.name ?? ''} placeholder="Shift name" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  <input name="code" defaultValue={editingShift?.code ?? ''} placeholder="Code" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  <select name="shiftType" defaultValue={editingShift?.shift_type ?? 'FIXED'} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                     <option value="FIXED">Fixed</option>
                     <option value="FLEXIBLE">Flexible</option>
                     <option value="ROTATING">Rotating</option>
                     <option value="NIGHT">Night</option>
                   </select>
                   <div className="grid grid-cols-2 gap-3">
-                    <input name="startTime" type="time" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                    <input name="endTime" type="time" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="startTime" type="time" defaultValue={editingShift?.start_time ?? ''} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="endTime" type="time" defaultValue={editingShift?.end_time ?? ''} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </div>
-                  <input name="graceMinutes" type="number" min="0" defaultValue="0" placeholder="Grace minutes" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <input name="breakMinutes" type="number" min="0" defaultValue="0" placeholder="Break minutes" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <label className="flex items-center gap-2 text-sm"><input name="overtime" type="checkbox" /> Overtime enabled</label>
-                  <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">Create shift</button>
+                  <input name="graceMinutes" type="number" min="0" defaultValue={editingShift?.grace_minutes ?? 0} placeholder="Grace minutes" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  <input name="breakMinutes" type="number" min="0" defaultValue={editingShift?.break_minutes ?? 0} placeholder="Break minutes" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  <label className="flex items-center gap-2 text-sm"><input name="overtime" type="checkbox" defaultChecked={editingShift?.overtime_enabled ?? false} /> Overtime enabled</label>
+                  <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">{editingShift ? 'Save changes' : 'Create shift'}</button>
+                  {editingShift && <button type="button" onClick={() => setEditingShift(null)} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel edit</button>}
                 </form>
               </section>
             )}
@@ -228,6 +321,12 @@ export default function LeaveShiftPage() {
                       <p className="font-semibold">{shift.name}</p>
                       <p className="mt-1 text-sm text-slate-400">{shift.shift_type} · {shift.start_time || '--'} to {shift.end_time || '--'}</p>
                       <p className="mt-1 text-xs text-slate-500">Grace {shift.grace_minutes}m · Break {shift.break_minutes}m</p>
+                      {role === 'COMPANY_ADMIN' && (
+                        <div className="mt-3 flex gap-2">
+                          <button type="button" onClick={() => setEditingShift(shift)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>
+                          <button type="button" onClick={() => deleteShift(shift)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300">Delete</button>
+                        </div>
+                      )}
                     </article>
                   ))}
                 </div>
@@ -240,12 +339,13 @@ export default function LeaveShiftPage() {
           <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
             {role === 'COMPANY_ADMIN' && (
               <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-                <h2 className="text-xl font-semibold">Add holiday</h2>
-                <form onSubmit={addHoliday} className="mt-4 space-y-3">
-                  <input name="name" required placeholder="Holiday name" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <input name="holidayDate" type="date" required className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <label className="flex items-center gap-2 text-sm"><input name="optional" type="checkbox" /> Optional holiday</label>
-                  <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">Add holiday</button>
+                <h2 className="text-xl font-semibold">{editingHoliday ? 'Edit holiday' : 'Add holiday'}</h2>
+                <form key={editingHoliday?.id ?? 'new-holiday'} onSubmit={addHoliday} className="mt-4 space-y-3">
+                  <input name="name" required defaultValue={editingHoliday?.name ?? ''} placeholder="Holiday name" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  <input name="holidayDate" type="date" required defaultValue={editingHoliday?.holiday_date ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  <label className="flex items-center gap-2 text-sm"><input name="optional" type="checkbox" defaultChecked={editingHoliday?.is_optional ?? false} /> Optional holiday</label>
+                  <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">{editingHoliday ? 'Save changes' : 'Add holiday'}</button>
+                  {editingHoliday && <button type="button" onClick={() => setEditingHoliday(null)} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel edit</button>}
                 </form>
               </section>
             )}
@@ -257,6 +357,12 @@ export default function LeaveShiftPage() {
                     <article key={holiday.id} className="rounded-lg border border-slate-800 p-4">
                       <p className="font-semibold">{holiday.name}</p>
                       <p className="mt-1 text-sm text-slate-400">{holiday.holiday_date}</p>
+                      {role === 'COMPANY_ADMIN' && (
+                        <div className="mt-3 flex gap-2">
+                          <button type="button" onClick={() => setEditingHoliday(holiday)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>
+                          <button type="button" onClick={() => deleteHoliday(holiday)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300">Delete</button>
+                        </div>
+                      )}
                     </article>
                   ))}
                 </div>

@@ -2,7 +2,18 @@
 
 Yeh attendance aur HR app hai. Website Vercel par chalegi; login aur database Supabase se aayenge.
 
-[User manual](./USER_MANUAL.md)
+[User manual](./USER_MANUAL.md)  
+[UI and feature audit (Hindi)](./AUDIT_REPORT_HI.md)
+
+## Latest UI revision
+
+- Authenticated app pages now share a responsive sidebar and top navigation.
+- Dashboard has been reorganized into a role-aware workspace overview.
+- Mobile navigation and active-company selector are included.
+- Company application page now uses the shared app header instead of a duplicate sign-out header.
+- See `AUDIT_REPORT_HI.md` for the files changed and the remaining feature gaps.
+
+**Verification note:** In the revision environment, dependency installation timed out and the offline npm cache did not contain every locked package. Therefore this revision has not been independently verified with `npm run build` or `npm run lint`. Install dependencies and run both checks locally before deploying.
 
 ## Abhi kya taiyar hai?
 

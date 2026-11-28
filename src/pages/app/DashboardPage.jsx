@@ -13,7 +13,6 @@ export default function DashboardPage() {
     employeeLinkStatus,
     authorizationError,
     user,
-    signOut,
   } = useAuth()
   const [applications, setApplications] = useState([])
   const [applicationError, setApplicationError] = useState('')
@@ -77,29 +76,20 @@ export default function DashboardPage() {
     })
   }
 
-  async function handleSignOut() {
-    await signOut()
-  }
-
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
+    <main className="min-h-full bg-slate-950 text-slate-100">
+      <div className="mx-auto max-w-6xl px-5 py-7 md:px-8 md:py-9">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">Attendance Pro</p>
-            <p className="mt-1 text-sm text-slate-400">{profile?.full_name || user?.email}</p>
+            <p className="text-sm font-semibold uppercase tracking-[0.16em] text-cyan-400">
+              {activeMembership?.companies?.name || (isSuperAdmin ? 'Platform' : 'Workspace')}
+            </p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              {profile?.full_name ? `Welcome back, ${profile.full_name.split(' ')[0]}` : 'Workspace'}
+            </h1>
+            <p className="mt-2 text-sm text-slate-400">Here is an overview of your workspace.</p>
           </div>
-          <button type="button" onClick={handleSignOut} className="rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800">
-            Sign out
-          </button>
         </div>
-      </header>
-
-      <div className="mx-auto max-w-6xl px-4 py-8">
-        <h1 className="text-3xl font-bold">
-          {profile?.full_name ? `Welcome, ${profile.full_name}` : 'Workspace'}
-        </h1>
-        <p className="mt-2 text-sm text-slate-400">Your workspace overview and quick links.</p>
         {authorizationError && (
           <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">
             Access details could not be loaded: {authorizationError}

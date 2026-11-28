@@ -55,9 +55,32 @@ export default function SignUpPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-slate-100">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-8">
-        <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Attendance Pro</p>
+    <main className="grid min-h-screen bg-slate-950 text-slate-100 lg:grid-cols-[minmax(0,1.1fr)_minmax(420px,0.9fr)]">
+      <section className="relative hidden overflow-hidden bg-slate-900 px-12 py-10 lg:flex lg:flex-col lg:justify-between">
+        <div className="absolute inset-0" style={{ background: 'linear-gradient(145deg, #eff6ff 0%, #ffffff 58%, #eaf2ff 100%)' }} />
+        <div className="relative">
+          <div className="flex items-center gap-3">
+            <div className="grid h-11 w-11 place-items-center rounded-xl bg-cyan-500 text-base font-bold">AP</div>
+            <div>
+              <p className="font-bold text-slate-100">Attendance Pro</p>
+              <p className="text-xs text-slate-400">Enterprise workspace</p>
+            </div>
+          </div>
+          <div className="mt-28 max-w-xl">
+            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">Get started</p>
+            <h1 className="mt-5 text-5xl font-bold leading-tight tracking-tight text-slate-100">Create your secure account.</h1>
+            <p className="mt-6 max-w-lg text-lg leading-8 text-slate-400">Join your company workspace or submit a company application for platform review.</p>
+          </div>
+        </div>
+        <p className="relative text-xs text-slate-400">Enterprise-ready workforce management</p>
+      </section>
+      <section className="flex min-h-screen items-center justify-center px-5 py-10">
+      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl sm:p-8">
+        <div className="mb-6 flex items-center gap-3 lg:hidden">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-500 text-sm font-bold">AP</div>
+          <p className="font-bold">Attendance Pro</p>
+        </div>
+        <p className="text-sm font-semibold uppercase tracking-[0.16em] text-cyan-400">New account</p>
         <h1 className="mt-2 text-3xl font-bold">Create account</h1>
 
         {!isSupabaseConfigured && (
@@ -110,6 +133,7 @@ export default function SignUpPage() {
           Already have an account? <Link className="font-semibold text-cyan-400" to="/login">Sign in</Link>
         </p>
       </div>
+      </section>
     </main>
   )
 }

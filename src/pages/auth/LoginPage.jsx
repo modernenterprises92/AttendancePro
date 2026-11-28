@@ -45,21 +45,47 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-slate-100">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-8">
-        <div className="mb-8">
-          <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">
-            Attendance Pro
-          </p>
-          <h1 className="mt-2 text-3xl font-bold">Sign in</h1>
-          <p className="mt-2 text-sm text-slate-400">
-            Access your company workspace securely.
-          </p>
+    <main className="grid min-h-screen bg-slate-950 text-slate-100 lg:grid-cols-[minmax(0,1.1fr)_minmax(420px,0.9fr)]">
+      <section className="relative hidden overflow-hidden bg-slate-900 px-12 py-10 lg:flex lg:flex-col lg:justify-between">
+        <div className="absolute inset-0" style={{ background: 'linear-gradient(145deg, #eff6ff 0%, #ffffff 58%, #eaf2ff 100%)' }} />
+        <div className="relative">
+          <div className="flex items-center gap-3">
+            <div className="grid h-11 w-11 place-items-center rounded-xl bg-cyan-500 text-base font-bold">AP</div>
+            <div>
+              <p className="font-bold tracking-tight text-slate-100">Attendance Pro</p>
+              <p className="text-xs text-slate-400">Enterprise workspace</p>
+            </div>
+          </div>
+          <div className="mt-28 max-w-xl">
+            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">One connected workspace</p>
+            <h1 className="mt-5 text-5xl font-bold leading-tight tracking-tight text-slate-100">
+              Workforce operations, simplified.
+            </h1>
+            <p className="mt-6 max-w-lg text-lg leading-8 text-slate-400">
+              Manage attendance, shifts, leave, payroll, and company administration from one secure platform.
+            </p>
+          </div>
         </div>
+        <p className="relative text-xs text-slate-400">Secure access for employees and administrators</p>
+      </section>
+
+      <section className="flex min-h-screen items-center justify-center px-5 py-10">
+        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl sm:p-8">
+          <div className="mb-8">
+            <div className="mb-6 flex items-center gap-3 lg:hidden">
+              <div className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-500 text-sm font-bold">AP</div>
+              <p className="font-bold">Attendance Pro</p>
+            </div>
+            <p className="text-sm font-semibold uppercase tracking-[0.16em] text-cyan-400">Welcome back</p>
+            <h1 className="mt-2 text-3xl font-bold">Sign in</h1>
+            <p className="mt-2 text-sm text-slate-400">
+              Access your company workspace securely.
+            </p>
+          </div>
 
         {!isSupabaseConfigured && (
           <div role="alert" className="mb-5 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-200">
-            Supabase is not configured. Copy `.env.example` to `` and set the public URL and anon key.
+            Supabase is not configured. Add the public URL and anon key to your environment settings.
           </div>
         )}
 
@@ -123,7 +149,8 @@ export default function LoginPage() {
             Create an account
           </Link>
         </p>
-      </div>
+        </div>
+      </section>
     </main>
   )
 }

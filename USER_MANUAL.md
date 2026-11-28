@@ -27,20 +27,31 @@ Sidebar mein **Organization** open karein. Is page mein tabs hain:
 - **Branches:** branch ka name, optional code aur address add karein.
 - **Departments:** department ka name aur optional code add karein.
 - **Designations:** designation ka name aur optional code add karein.
-- **Employees:** employee code, full name, email, phone, branch, department, designation aur joining date enter karein.
+- **Employees:** employee code, full name, verified sign-in email, phone, branch, department, designation aur joining date enter karein.
 
-Employee ka email usi verified sign-in email se match hona chahiye jisse employee login karega. Employee invitation email aur bulk Excel import current UI mein available nahi hain.
+Employee ka work email usi verified email se match hona chahiye jisse woh application mein sign in karega. Current UI employee invitation email ya bulk Excel import support nahi karti.
 
-## 4. Employee – attendance kaise mark karein
+## 4. Employee – attendance record karna
 
-1. Sidebar se **Attendance** open karein.
-2. **Capture GPS** dabayein aur browser location permission allow karein (agar company policy ke mutabiq zaroori ho).
-3. **Check in** duty start karte waqt dabayein.
-4. Break ke liye **Break start** aur **Break end** use karein.
+### Pehli baar account access
+
+1. Company Admin se confirm karein ke aapka employee record active hai aur usmein aapka sahi work email diya gaya hai.
+2. Agar aapka account nahi hai, **Sign up** karke wahi email use karein. Password khud set karein, ya configured hone par **Continue with Google** use karein.
+3. Email confirmation aaye to pehle email verify karein, phir sign in karein. Account pehle se hai to naya account banane ke bajaye usi se sign in karein.
+4. Sign in ke baad verified email ke zariye employee record link hota hai. Agar Admin ne record aapke sign in hone ke baad add kiya tha, to sign out karke dobara sign in karein.
+
+### Rozana attendance
+
+1. Sidebar se **Attendance** page kholein.
+2. Company ki location policy ke mutabiq **Capture GPS** dabayein aur browser location permission allow karein.
+3. Duty shuru karte waqt **Check in** dabayein.
+4. Break shuru aur khatam karte waqt **Break start** aur **Break end** dabayein.
 5. Duty khatam hone par **Check out** dabayein.
-6. Recent events mein apne attendance events dekhein.
+6. **Recent events** section mein apne attendance events aur unka sync status check karein.
 
-Aapka verified login account employees table ke active record se match hona chahiye. Match na hone par Company Admin se email aur employee active status check karwayein.
+Company mein active geofence ho aur remote attendance allowed na ho, to check-in/check-out ke liye geofence ke andar GPS location ya valid QR token zaroori hai. GPS location capture na ho sake to Company Admin se attendance policy ke mutabiq madad lein.
+
+**Profile link na hone par:** apne account ka verified email employee record se bilkul match karwayein aur Company Admin se employee ka active status check karne ko kahein.
 
 ### Offline attendance
 
@@ -51,7 +62,7 @@ Aapka verified login account employees table ke active record se match hona chah
 
 ### QR aur selfie
 
-Current attendance screen QR token input support karti hai; admin QR token generator screen abhi nahi hai.
+Attendance screen QR token manually enter karne deti hai. QR scanner aur Admin ke liye token-generator screen current UI mein available nahi hain; valid token ke liye Company Admin se rabta karein.
 
 Selfie capture ke liye explicit consent chahiye. Actual face matching/liveness provider configure aur validate na ho to verification `UNAVAILABLE` rahegi. Selfie capture ko successful face verification na samjhein.
 

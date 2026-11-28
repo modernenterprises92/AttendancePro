@@ -21,6 +21,7 @@ export default function OrganizationPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [query, setQuery] = useState('')
+  const [editingRow, setEditingRow] = useState(null)
 
   async function loadRelated() {
     if (!companyId) return
@@ -43,7 +44,9 @@ export default function OrganizationPage() {
       : nextTab
     const select = nextTab === 'employees'
       ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id'
-      : 'id,name,code,is_active'
+      : nextTab === 'branches'
+        ? 'id,name,code,address,is_active'
+        : 'id,name,code,is_active'
 
     const { data, error: loadError } = await supabase
       .from(table)
@@ -72,7 +75,9 @@ export default function OrganizationPage() {
     const table = tab === 'branches' ? 'company_branches' : tab
     const select = tab === 'employees'
       ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id'
-      : 'id,name,code,is_active'
+      : tab === 'branches'
+        ? 'id,name,code,address,is_active'
+        : 'id,name,code,is_active'
 
     supabase
       .from(table)
@@ -88,33 +93,25 @@ export default function OrganizationPage() {
 
   async function addRow(event) {
     event.preventDefault()
+    const formElement = event.currentTarget
     setError('')
     setSuccess('')
     const form = new FormData(event.currentTarget)
-    let result
+    let table = tab
+    let values
 
     if (tab === 'branches') {
-      result = await supabase.from('company_branches').insert({
-        company_id: companyId,
+      table = 'company_branches'
+      values = {
         name: form.get('name')?.toString().trim(),
         code: form.get('code')?.toString().trim() || null,
         address: form.get('address')?.toString().trim() || null,
-        is_active: true,
-      })
-    } else if (tab === 'departments') {
-      result = await supabase.from('departments').insert({
-        company_id: companyId,
+      }
+    } else if (tab === 'departments' || tab === 'designations') {
+      values = {
         name: form.get('name')?.toString().trim(),
         code: form.get('code')?.toString().trim() || null,
-        is_active: true,
-      })
-    } else if (tab === 'designations') {
-      result = await supabase.from('designations').insert({
-        company_id: companyId,
-        name: form.get('name')?.toString().trim(),
-        code: form.get('code')?.toString().trim() || null,
-        is_active: true,
-      })
+      }
     } else {
       const employeeCode = form.get('employeeCode')?.toString().trim()
       const fullName = form.get('fullName')?.toString().trim()
@@ -122,8 +119,7 @@ export default function OrganizationPage() {
         setError('Employee code and full name are required.')
         return
       }
-      result = await supabase.from('employees').insert({
-        company_id: companyId,
+      values = {
         employee_code: employeeCode,
         full_name: fullName,
         email: form.get('email')?.toString().trim() || null,
@@ -132,18 +128,61 @@ export default function OrganizationPage() {
         department_id: form.get('departmentId')?.toString() || null,
         designation_id: form.get('designationId')?.toString() || null,
         joining_date: form.get('joiningDate')?.toString() || null,
-        employment_status: 'ACTIVE',
+        employment_status: editingRow
+          ? form.get('employmentStatus')?.toString() || 'ACTIVE'
+          : 'ACTIVE',
         salary_type: 'MONTHLY',
-      })
+      }
     }
+
+    const insertValues = { ...values, company_id: companyId }
+    if (tab !== 'employees') insertValues.is_active = true
+    const result = editingRow
+      ? await supabase.from(table).update(values).eq('id', editingRow.id).eq('company_id', companyId)
+      : await supabase.from(table).insert(insertValues)
 
     if (result.error) setError(result.error.message)
     else {
-      event.currentTarget.reset()
-      setSuccess(`${tab === 'employees' ? 'Employee' : tab.slice(0, -1)} added successfully.`)
+      formElement.reset()
+      setSuccess(`${tab === 'employees' ? 'Employee' : tab.slice(0, -1)} ${editingRow ? 'updated' : 'added'} successfully.`)
+      setEditingRow(null)
       await loadRelated()
       await loadRows()
     }
+  }
+
+  function startEditing(row) {
+    setEditingRow(row)
+    setError('')
+    setSuccess('')
+  }
+
+  async function deleteRow(row) {
+    const label = tab === 'employees' ? row.full_name : row.name
+    if (!window.confirm(`Permanently delete "${label}"? This action cannot be undone.`)) return
+
+    setError('')
+    setSuccess('')
+    const result = tab === 'employees'
+      ? await supabase.rpc('delete_employee_if_unreferenced', {
+          p_company_id: companyId,
+          p_employee_id: row.id,
+        })
+      : await supabase
+        .from(tab === 'branches' ? 'company_branches' : tab)
+        .delete()
+        .eq('id', row.id)
+        .eq('company_id', companyId)
+
+    if (result.error) {
+      setError(result.error.message)
+      return
+    }
+
+    setEditingRow(null)
+    setSuccess(`${tab === 'employees' ? 'Employee' : tab.slice(0, -1)} permanently deleted.`)
+    await loadRelated()
+    await loadRows()
   }
 
   async function toggleActive(row) {
@@ -176,7 +215,7 @@ export default function OrganizationPage() {
             <button
               key={item.id}
               type="button"
-              onClick={() => { setTab(item.id); setQuery('') }}
+              onClick={() => { setTab(item.id); setQuery(''); setEditingRow(null) }}
               className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === item.id ? 'bg-cyan-500 text-slate-950' : 'border border-slate-700 text-slate-300'}`}
             >
               {item.label}
@@ -189,40 +228,49 @@ export default function OrganizationPage() {
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <h2 className="text-xl font-semibold">Add {tab === 'employees' ? 'employee' : tab.slice(0, -1)}</h2>
-            <form onSubmit={addRow} className="mt-4 space-y-3">
+            <h2 className="text-xl font-semibold">{editingRow ? 'Edit' : 'Add'} {tab === 'employees' ? 'employee' : tab.slice(0, -1)}</h2>
+            <form key={`${tab}-${editingRow?.id ?? 'new'}`} onSubmit={addRow} className="mt-4 space-y-3">
               {tab === 'employees' ? (
                 <>
                   <label className="block text-sm">Employee code
-                    <input name="employeeCode" required placeholder="e.g. EMP-011" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="employeeCode" required defaultValue={editingRow?.employee_code ?? ''} placeholder="e.g. EMP-011" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
                   <label className="block text-sm">Full name
-                    <input name="fullName" required placeholder="Employee's full name" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="fullName" required defaultValue={editingRow?.full_name ?? ''} placeholder="Employee's full name" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
                   <label className="block text-sm">Sign-in email
-                    <input name="email" type="email" placeholder="employee@example.com" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="email" type="email" defaultValue={editingRow?.email ?? ''} placeholder="employee@example.com" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
                   <p className="-mt-2 text-xs text-slate-400">Use the employee's verified sign-in email. Their account links when they sign in.</p>
                   <label className="block text-sm">Phone number
-                    <input name="phone" type="tel" placeholder="Employee's phone number" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="phone" type="tel" defaultValue={editingRow?.phone ?? ''} placeholder="Employee's phone number" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
                   <label className="block text-sm">Joining date
-                    <input name="joiningDate" type="date" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="joiningDate" type="date" defaultValue={editingRow?.joining_date ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
+                  {editingRow && (
+                    <label className="block text-sm">Employment status
+                      <select name="employmentStatus" defaultValue={editingRow.employment_status} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                        <option value="TERMINATED">Terminated</option>
+                      </select>
+                    </label>
+                  )}
                   <label className="block text-sm">Branch
-                    <select name="branchId" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                    <select name="branchId" defaultValue={editingRow?.branch_id ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                       <option value="">Select a branch</option>
                       {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                     </select>
                   </label>
                   <label className="block text-sm">Department
-                    <select name="departmentId" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                    <select name="departmentId" defaultValue={editingRow?.department_id ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                       <option value="">Select a department</option>
                       {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
                     </select>
                   </label>
                   <label className="block text-sm">Designation
-                    <select name="designationId" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                    <select name="designationId" defaultValue={editingRow?.designation_id ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                       <option value="">Select a designation</option>
                       {designations.map((designation) => <option key={designation.id} value={designation.id}>{designation.name}</option>)}
                     </select>
@@ -231,19 +279,24 @@ export default function OrganizationPage() {
               ) : (
                 <>
                   <label className="block text-sm">Name
-                    <input name="name" required placeholder="Name" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="name" required defaultValue={editingRow?.name ?? ''} placeholder="Name" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
                   <label className="block text-sm">Code
-                    <input name="code" placeholder="Code" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="code" defaultValue={editingRow?.code ?? ''} placeholder="Code" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
                   {tab === 'branches' && (
                     <label className="block text-sm">Address
-                      <textarea name="address" placeholder="Address" rows="3" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                      <textarea name="address" defaultValue={editingRow?.address ?? ''} placeholder="Address" rows="3" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                     </label>
                   )}
                 </>
               )}
-              <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">Add</button>
+              <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">{editingRow ? 'Save changes' : 'Add'}</button>
+              {editingRow && (
+                <button type="button" onClick={() => setEditingRow(null)} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">
+                  Cancel edit
+                </button>
+              )}
             </form>
           </section>
 
@@ -264,11 +317,11 @@ export default function OrganizationPage() {
                     <tr>
                       {tab === 'employees' ? (
                         <>
-                          <th className="p-2">Code</th><th className="p-2">Name</th><th className="p-2">Email</th><th className="p-2">Status</th>
+                          <th className="p-2">Code</th><th className="p-2">Name</th><th className="p-2">Email</th><th className="p-2">Status</th><th className="p-2">Actions</th>
                         </>
                       ) : (
                         <>
-                          <th className="p-2">Name</th><th className="p-2">Code</th><th className="p-2">Status</th>
+                          <th className="p-2">Name</th><th className="p-2">Code</th><th className="p-2">Status</th><th className="p-2">Actions</th>
                         </>
                       )}
                     </tr>
@@ -281,6 +334,12 @@ export default function OrganizationPage() {
                           <td className="p-2 font-medium">{row.full_name}</td>
                           <td className="p-2 text-slate-400">{row.email || '-'}</td>
                           <td className="p-2">{row.employment_status}</td>
+                          <td className="p-2">
+                            <div className="flex gap-2">
+                              <button type="button" onClick={() => startEditing(row)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">Edit</button>
+                              <button type="button" onClick={() => deleteRow(row)} className="rounded-md border border-red-800 px-2 py-1 text-xs text-red-300">Delete</button>
+                            </div>
+                          </td>
                         </tr>
                       ) : (
                         <tr key={row.id} className="border-t border-slate-800">
@@ -290,6 +349,12 @@ export default function OrganizationPage() {
                             <button type="button" onClick={() => toggleActive(row)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">
                               {row.is_active ? 'Active' : 'Inactive'}
                             </button>
+                          </td>
+                          <td className="p-2">
+                            <div className="flex gap-2">
+                              <button type="button" onClick={() => startEditing(row)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">Edit</button>
+                              <button type="button" onClick={() => deleteRow(row)} className="rounded-md border border-red-800 px-2 py-1 text-xs text-red-300">Delete</button>
+                            </div>
                           </td>
                         </tr>
                       )

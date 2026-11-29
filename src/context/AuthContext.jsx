@@ -104,9 +104,10 @@ export function AuthProvider({ children }) {
 
   const signIn = useCallback(async ({ email, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.')
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
-  }, [])
+    if (data.user) await loadAuthorization(data.user)
+  }, [loadAuthorization])
 
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) throw new Error('Supabase is not configured.')

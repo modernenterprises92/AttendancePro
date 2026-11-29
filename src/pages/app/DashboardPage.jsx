@@ -136,6 +136,23 @@ export default function DashboardPage() {
             Access details could not be loaded: {authorizationError}
           </div>
         )}
+        {!isSuperAdmin && !activeMembership && employeeLinkStatus && employeeLinkStatus !== 'LINKED' && (
+          <div role="alert" className="mt-5 rounded-lg border border-amber-700 bg-amber-950/40 p-4 text-sm text-amber-200">
+            <p className="font-semibold">Employee account is not linked to a company yet.</p>
+            {employeeLinkStatus === 'EMAIL_NOT_VERIFIED' && (
+              <p className="mt-1">Verify this login email first. Open the confirmation email, then sign out and sign in again.</p>
+            )}
+            {employeeLinkStatus === 'NO_MATCH' && (
+              <p className="mt-1">Your verified login email must exactly match the employee Sign-in email in Organization → Employees. Ask the Company Admin to verify or correct the employee email.</p>
+            )}
+            {employeeLinkStatus.startsWith('ERROR:') && (
+              <p className="mt-1">Employee linking could not complete: {employeeLinkStatus.replace(/^ERROR:\s*/, '')}</p>
+            )}
+            {employeeLinkStatus === 'ALREADY_LINKED' && (
+              <p className="mt-1">The employee record is linked, but no active company role is available. Contact the Company Admin to reactivate employee access.</p>
+            )}
+          </div>
+        )}
         {memberships.length > 1 && (
           <label className="mt-5 block max-w-md text-sm text-slate-300">
             Active company

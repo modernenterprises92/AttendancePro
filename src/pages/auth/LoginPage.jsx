@@ -43,7 +43,17 @@ export default function LoginPage() {
       await signIn(values)
       navigate(location.state?.from ?? '/app', { replace: true })
     } catch (signInError) {
-      setError(signInError.message || 'Unable to sign in.')
+      const code = signInError?.code || ''
+      const message = signInError?.message || ''
+      if (code === 'email_not_confirmed' || /email not confirmed|email.*confirm/i.test(message)) {
+        setError('Email verify nahi hui. Signup confirmation email inbox/spam mein check karein, phir resend confirmation use karein.')
+      } else if (code === 'invalid_credentials' || /invalid login credentials/i.test(message)) {
+        setError('Email ya password ghalat hai. Email exactly wahi use karein jo company employee record mein hai.')
+      } else if (/too many requests|rate limit/i.test(message)) {
+        setError('Zyada login attempts ho gaye. Kuch der baad dobara koshish karein.')
+      } else {
+        setError(message || 'Unable to sign in.')
+      }
     }
   }
 

@@ -12,6 +12,16 @@ import {
   queueOfflineAttendance,
 } from '../../lib/offlineAttendanceQueue'
 
+const MAX_QR_SECONDS = 2592000 // 30 days
+const MIN_QR_SECONDS = 30
+
+const UNIT_MULTIPLIERS = {
+  seconds: 1,
+  minutes: 60,
+  hours: 3600,
+  days: 86400,
+}
+
 function createIdempotencyKey() {
   return typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
@@ -33,7 +43,8 @@ export default function AttendancePage() {
   const [qrScannerError, setQrScannerError] = useState('')
   const [generatedQr, setGeneratedQr] = useState(null)
   const [qrValidityMode, setQrValidityMode] = useState('120')
-  const [customQrSeconds, setCustomQrSeconds] = useState('180')
+  const [customQrValue, setCustomQrValue] = useState('180')
+  const [customQrUnit, setCustomQrUnit] = useState('seconds')
   const [qrMaxUses, setQrMaxUses] = useState(500)
   const [qrSecondsRemaining, setQrSecondsRemaining] = useState(0)
   const [error, setError] = useState('')
@@ -306,20 +317,26 @@ export default function AttendancePage() {
     if (qrValidityMode !== 'custom') {
       return Number(qrValidityMode)
     }
-    const trimmed = String(customQrSeconds).trim()
+    const trimmed = String(customQrValue).trim()
     if (!/^\d+$/.test(trimmed)) return null
     const parsed = Number(trimmed)
-    if (!Number.isSafeInteger(parsed) || parsed < 30 || parsed > 900) {
+    const multiplier = UNIT_MULTIPLIERS[customQrUnit] ?? 1
+    const totalSeconds = parsed * multiplier
+    if (
+      !Number.isSafeInteger(totalSeconds)
+      || totalSeconds < MIN_QR_SECONDS
+      || totalSeconds > MAX_QR_SECONDS
+    ) {
       return null
     }
-    return parsed
+    return totalSeconds
   }
 
   async function createQrToken() {
     if (!supabase || !companyId) return
     const validSeconds = resolveQrValiditySeconds()
     if (!validSeconds) {
-      setError('Custom token validity must be a whole number between 30 and 900 seconds.')
+      setError('Custom QR validity must be between 30 seconds and 30 days (max 2,592,000 seconds).')
       return
     }
 
@@ -498,7 +515,7 @@ export default function AttendancePage() {
         {isCompanyAdmin && companyId && (
           <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
             <h2 className="text-xl font-semibold">Company attendance QR</h2>
-            <p className="mt-2 text-sm text-slate-400">Create a temporary QR for your team. It expires automatically or after its usage limit is reached.</p>
+            <p className="mt-2 text-sm text-slate-400">Create a QR token for your team. It expires automatically when time runs out or after its usage limit is reached.</p>
             <div className="mt-4 flex flex-wrap items-end gap-3">
               <label className="text-sm">
                 Token validity
@@ -514,24 +531,43 @@ export default function AttendancePage() {
                   <option value="120">2 minutes</option>
                   <option value="300">5 minutes</option>
                   <option value="900">15 minutes</option>
-                  <option value="custom">Custom (seconds)</option>
+                  <option value="1296000">15 days</option>
+                  <option value="2592000">30 days</option>
+                  <option value="custom">Custom</option>
                 </select>
               </label>
+
               {qrValidityMode === 'custom' && (
-                <label className="text-sm">
-                  Custom seconds (30–900)
-                  <input
-                    type="number"
-                    min={30}
-                    max={900}
-                    step={1}
-                    value={customQrSeconds}
-                    onChange={(event) => setCustomQrSeconds(event.target.value)}
-                    placeholder="e.g. 180"
-                    className="mt-1 block w-36 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
-                  />
-                </label>
+                <>
+                  <label className="text-sm">
+                    Custom duration
+                    <input
+                      type="number"
+                      min={1}
+                      max={MAX_QR_SECONDS}
+                      step={1}
+                      value={customQrValue}
+                      onChange={(event) => setCustomQrValue(event.target.value)}
+                      placeholder="e.g. 7"
+                      className="mt-1 block w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+                    />
+                  </label>
+                  <label className="text-sm">
+                    Unit
+                    <select
+                      value={customQrUnit}
+                      onChange={(event) => setCustomQrUnit(event.target.value)}
+                      className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+                    >
+                      <option value="seconds">Seconds</option>
+                      <option value="minutes">Minutes</option>
+                      <option value="hours">Hours</option>
+                      <option value="days">Days (max 30)</option>
+                    </select>
+                  </label>
+                </>
               )}
+
               <label className="text-sm">
                 Maximum scans
                 <select value={qrMaxUses} onChange={(event) => setQrMaxUses(Number(event.target.value))} className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">

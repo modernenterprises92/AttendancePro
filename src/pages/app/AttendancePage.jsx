@@ -378,6 +378,23 @@ export default function AttendancePage() {
     return presets[preset] ?? null
   }
 
+  function captureQrLocation() {
+    setLocationError('')
+    if (!navigator.geolocation) {
+      setError('GPS location is not available in this browser.')
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setQrLocationLat(position.coords.latitude.toFixed(7))
+        setQrLocationLng(position.coords.longitude.toFixed(7))
+        setSyncMessage('QR attendance latitude and longitude captured from this device.')
+      },
+      () => setError('Unable to capture QR attendance location. Allow location permission and try again.'),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    )
+  }
+
   async function createQrToken() {
     if (!supabase || !companyId) return
     const validity = resolveQrValiditySeconds()
@@ -718,6 +735,11 @@ export default function AttendancePage() {
               <label className="text-sm">Longitude
                 <input type="number" step="any" value={qrLocationLng} onChange={(event) => setQrLocationLng(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               </label>
+              <div className="flex items-end">
+                <button type="button" onClick={captureQrLocation} className="w-full rounded-lg border border-slate-700 px-3 py-2.5 text-sm">
+                  Use current latitude and longitude
+                </button>
+              </div>
               <label className="text-sm">Valid from
                 <input type="datetime-local" value={qrValidFrom} onChange={(event) => setQrValidFrom(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               </label>

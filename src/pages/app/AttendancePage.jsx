@@ -18,18 +18,6 @@ function createIdempotencyKey() {
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
-function addCalendarDuration(start, days, months, years) {
-  const result = new Date(start)
-  const originalDay = result.getDate()
-  const totalMonths = result.getMonth() + months + (years * 12)
-  result.setDate(1)
-  result.setMonth(totalMonths)
-  const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate()
-  result.setDate(Math.min(originalDay, lastDay))
-  result.setTime(result.getTime() + (days * 86400000))
-  return result
-}
-
 export default function AttendancePage() {
   const { activeMembership, employeeLinkStatus, user, memberships, selectCompany } = useAuth()
   const companyId = activeMembership?.company_id
@@ -51,7 +39,13 @@ export default function AttendancePage() {
   const [qrLocationName, setQrLocationName] = useState('')
   const [qrLocationLat, setQrLocationLat] = useState('')
   const [qrLocationLng, setQrLocationLng] = useState('')
-  const [qrValidFrom, setQrValidFrom] = useState('')
+  const [qrValidFrom, setQrValidFrom] = useState(() => {
+    const now = new Date()
+    now.setSeconds(0, 0)
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16)
+  })
   const [qrValidityPreset, setQrValidityPreset] = useState('1_DAY')
   const [customQrDays, setCustomQrDays] = useState('')
   const [customQrMonths, setCustomQrMonths] = useState('')
@@ -149,16 +143,8 @@ export default function AttendancePage() {
   }, [loadAttendance])
 
   useEffect(() => {
-    if (!qrValidFrom) {
-      const now = new Date()
-      now.setSeconds(0, 0)
-      const localValue = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-        .toISOString()
-        .slice(0, 16)
-      setQrValidFrom(localValue)
-    }
     loadQrManagement()
-  }, [loadQrManagement, qrValidFrom])
+  }, [loadQrManagement])
 
   useEffect(() => {
     if (!qrScannerOpen || !qrVideoRef.current) return undefined

@@ -71,21 +71,27 @@ Project folder ke terminal mein:
 
 ```powershell
 npx supabase functions deploy verify-attendance
+npx supabase functions deploy manage-biometric-enrollment
 npx supabase functions deploy delete-attendance-verification
 npx supabase functions deploy cleanup-attendance-verifications
 ```
 
-Face verification ke liye alag provider chahiye. Provider use karne ka faisla ho tabhi uske secrets Supabase mein set karein. Provider set na ho to face verification `UNAVAILABLE` rahegi.
+Face enrollment/matching ke liye provider adapter required hai. Provider configure na ho to face enrollment/verification unavailable rahegi; attendance is explicitly optional for selfie and remains unverified unless a trusted provider confirms it.
 
-Supabase secrets mein approved browser origins bhi set karein:
+Supabase Edge Function secrets mein allowlisted browser origins aur provider URL/secret set karein. `FACE_VERIFICATION_MIN_CONFIDENCE` optional hai; default `0.8`, valid range `0..1`.
 
 ```text
 ALLOWED_APP_ORIGINS=https://your-production-domain.example,http://localhost:5173
-FACE_VERIFICATION_URL=https://your-verified-provider.example/verify
+FACE_VERIFICATION_URL=https://your-verified-provider.example/adapter
 FACE_VERIFICATION_SECRET=YOUR_FACE_PROVIDER_SECRET
+FACE_VERIFICATION_MIN_CONFIDENCE=0.8
 ```
 
-Face provider ko `image_url`, `employee_id`, `attendance_record_id` aur `company_id` receive karne chahiye. Employee ki enrolled biometric subject ko `employees.biometric_subject_id` mein save karein. Provider response mein `identity_verified=true`, `subject_id` enrolled subject ke equal, `liveness_verified=true`, aur optional `request_id`, `model`/`confidence` fields honi chahiye. Subject match bina selfie ko verified nahi maana jayega.
+The adapter contract and exact request/response signatures are documented in [BIOMETRIC_PROVIDER_SETUP.md](./BIOMETRIC_PROVIDER_SETUP.md). Do not manually populate `employees.biometric_subject_id`; employees enroll with explicit consent in Attendance. The backend accepts provider responses only when the raw response body has a valid HMAC signature, matching request challenge, fresh `issued_at`, unique `request_id`, subject match, liveness success, and confidence at or above the configured threshold.
+
+Company Admins manage Company QR/Site QR and active geofences in the app. A QR is never a geofence bypass: QR check-in/out also requires a GPS point inside a company-wide or matching site geofence. The server validates company membership, employee branch, QR validity/use limit, event sequence and idempotency. Optional selfies happen after attendance is recorded; a failed, unavailable or unconfigured provider never marks the record verified.
+
+Apply migrations only after reviewing the target project and migration history. The QR/biometric remediation migration adds a forward-only schema change; no migration is deployed automatically by this repository.
 
 Expired selfie cleanup ke liye roz chalne wala trusted scheduler bhi set karna hoga. Scheduler ko yeh endpoint call karna hai:
 

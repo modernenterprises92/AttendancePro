@@ -62,12 +62,18 @@ Deno.serve(async (request) => {
 
     const admin = createClient(supabaseUrl, serviceRoleKey)
     const providerConfig = getFaceProviderConfig()
-    const { data: employee, error: employeeError } = await admin
+    const retryDelete = body.action === 'retry_delete'
+    if (retryDelete && (typeof body.employee_id !== 'string' || !uuidPattern.test(body.employee_id))) {
+      return jsonResponse({ error: 'A valid employee ID is required for provider deletion retry' }, 400, corsHeaders)
+    }
+    let employeeQuery = admin
       .from('employees')
       .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_consent_at,biometric_consent_revoked_at,biometric_enrollment_status,biometric_deletion_pending')
       .eq('company_id', companyId)
-      .eq('user_id', userData.user.id)
-      .maybeSingle()
+    employeeQuery = retryDelete
+      ? employeeQuery.eq('id', body.employee_id)
+      : employeeQuery.eq('user_id', userData.user.id)
+    const { data: employee, error: employeeError } = await employeeQuery.maybeSingle()
     if (employeeError) throw employeeError
     if (!employee) return jsonResponse({ error: 'No employee profile is linked to this account' }, 404, corsHeaders)
 
@@ -81,6 +87,84 @@ Deno.serve(async (request) => {
           && employee.biometric_deletion_pending === false,
         deletion_pending: employee.biometric_deletion_pending,
       }, 200, corsHeaders)
+    }
+
+    if (retryDelete) {
+      const { data: adminMembership, error: adminMembershipError } = await admin
+        .from('company_members')
+        .select('id')
+        .eq('company_id', companyId)
+        .eq('user_id', userData.user.id)
+        .eq('role', 'COMPANY_ADMIN')
+        .eq('is_active', true)
+        .maybeSingle()
+      if (adminMembershipError) throw adminMembershipError
+      if (employee.user_id !== userData.user.id && !adminMembership) {
+        return jsonResponse({ error: 'Only the employee or a Company Admin can retry provider deletion' }, 403, corsHeaders)
+      }
+      if (!employee.biometric_deletion_pending || !employee.biometric_subject_id) {
+        return jsonResponse({ enrollment_status: employee.biometric_enrollment_status, deletion_pending: false }, 200, corsHeaders)
+      }
+      if (!providerConfig) {
+        return jsonResponse({
+          error: 'Provider deletion remains pending because the provider is unavailable',
+          enrollment_status: 'REVOKED',
+          deletion_pending: true,
+        }, 503, corsHeaders)
+      }
+
+      const challengeId = crypto.randomUUID()
+      let providerResult: Record<string, unknown>
+      try {
+        providerResult = await callFaceProvider(
+          providerConfig,
+          {
+            action: 'delete',
+            challenge_id: challengeId,
+            employee_id: employee.id,
+            company_id: companyId,
+            subject_id: employee.biometric_subject_id,
+          },
+          challengeId,
+        )
+      } catch (providerError) {
+        const message = providerError instanceof Error ? providerError.message : 'Provider deletion failed'
+        return jsonResponse({
+          error: `Provider deletion remains pending: ${message}`,
+          enrollment_status: 'REVOKED',
+          deletion_pending: true,
+        }, providerError instanceof FaceProviderError ? providerError.status : 502, corsHeaders)
+      }
+      if (providerResult.deleted !== true) {
+        throw new FaceProviderError('Provider did not confirm biometric template deletion')
+      }
+      const { data: clearedEmployee, error: clearError } = await admin
+        .from('employees')
+        .update({
+          biometric_subject_id: null,
+          biometric_enrollment_status: 'NOT_ENROLLED',
+          biometric_deletion_pending: false,
+        })
+        .eq('id', employee.id)
+        .eq('company_id', companyId)
+        .eq('biometric_subject_id', employee.biometric_subject_id)
+        .select('id')
+        .maybeSingle()
+      if (clearError) throw clearError
+      if (!clearedEmployee) {
+        return jsonResponse({ error: 'Provider deleted the template, but the employee record changed; administrator reconciliation is required' }, 409, corsHeaders)
+      }
+
+      const { error: auditError } = await admin.from('audit_logs').insert({
+        company_id: companyId,
+        actor_id: userData.user.id,
+        action: 'RETRY_DELETE_PROVIDER_BIOMETRIC_TEMPLATE',
+        entity_type: 'employee',
+        entity_id: employee.id,
+        after_state: { provider_request_id: providerResult.request_id, provider_deleted: true },
+      })
+      if (auditError) throw auditError
+      return jsonResponse({ enrollment_status: 'NOT_ENROLLED', provider_deleted: true, deletion_pending: false }, 200, corsHeaders)
     }
 
     if (body.action === 'enroll') {
@@ -227,7 +311,7 @@ Deno.serve(async (request) => {
     }
 
     if (body.action === 'withdraw') {
-      const revokedAt = employee.biometric_consent_revoked_at ?? new Date().toISOString()
+      const revokedAt = new Date().toISOString()
       const { error: revokeError } = await admin
         .from('employees')
         .update({

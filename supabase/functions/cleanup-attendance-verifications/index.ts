@@ -59,20 +59,30 @@ Deno.serve(async (request) => {
           .gt('retained_until', new Date().toISOString())
           .limit(1)
         if (remainingError) throw remainingError
-        if (remainingPhotos?.length) continue
+        if (!remainingPhotos?.length) {
+          const { error: verificationError } = await admin
+            .from('attendance_verifications')
+            .delete()
+            .eq('company_id', companyId)
+            .eq('attendance_record_id', recordId)
+          if (verificationError) throw verificationError
+        }
 
-        const { error: verificationError } = await admin
+        const { data: latestVerification, error: latestVerificationError } = await admin
           .from('attendance_verifications')
-          .delete()
+          .select('verification_status')
           .eq('company_id', companyId)
           .eq('attendance_record_id', recordId)
-        if (verificationError) throw verificationError
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+        if (latestVerificationError) throw latestVerificationError
 
         const { error: recordError } = await admin
           .from('attendance_records')
           .update({
-            verified: false,
-            verification_status: 'UNAVAILABLE',
+            verified: latestVerification?.verification_status === 'VERIFIED',
+            verification_status: latestVerification?.verification_status ?? 'UNAVAILABLE',
             updated_at: new Date().toISOString(),
           })
           .eq('company_id', companyId)

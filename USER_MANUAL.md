@@ -40,7 +40,7 @@ Employee ka access rokne ke liye **Employees** list mein **Deactivate** action u
 1. Supabase project configured ho aur is repository ki migrations target database par apply hon. App ke environment mein `VITE_SUPABASE_URL` aur `VITE_SUPABASE_ANON_KEY` sahi set hon.
 2. Company active ho aur employee record **Organization → Employees** mein `ACTIVE` status ke saath maujood ho.
 3. Employee record ka email us employee ke verified sign-in email se match kare. Ek hi email ko multiple active employee records mein use na karein.
-4. GPS geofence/remote-attendance policy database configuration se manage hoti hai; current app UI mein geofence setup screen nahi hai. Active geofence ho aur remote attendance disabled ho to check-in/check-out geofence ke andar GPS ya valid QR token se hi accept hoga.
+4. Company Admin **Organization → Geofences** mein company-wide ya branch-specific geofence manage kar sakta hai. QR attendance ke liye QR ke saath GPS bhi chahiye; QR geofence ko bypass nahi karta.
 
 ### Pehli baar account access
 
@@ -60,7 +60,7 @@ Employee ka access rokne ke liye **Employees** list mein **Deactivate** action u
 5. Duty khatam hone par **Check out** dabayein.
 6. **Recent events** section mein apne attendance events aur unka sync status check karein.
 
-GPS capture ke liye browser/device location permission aur secure HTTPS connection zaroori hai. Company mein active geofence ho aur remote attendance allowed na ho, to check-in/check-out ke liye geofence ke andar GPS location ya valid QR token zaroori hai. GPS location capture na ho sake to Company Admin se attendance policy ke mutabiq madad lein.
+GPS capture ke liye browser/device location permission aur secure HTTPS connection zaroori hai. Active geofence ho to ordinary attendance policy ke mutabiq check-in/check-out geofence ke andar GPS se accept hota hai. QR diya ho to QR valid hona aur GPS allowed geofence ke andar hona dono zaroori hain. Site QR ke liye employee ko usi branch se linked hona chahiye aur us site ka geofence match hona chahiye.
 
 **Profile link na hone par:** apne account ka verified email employee record se bilkul match karwayein aur Company Admin se employee ka active status check karne ko kahein.
 
@@ -73,16 +73,15 @@ GPS capture ke liye browser/device location permission aur secure HTTPS connecti
 
 ### QR aur selfie
 
-QR attendance ke liye Supabase par dono migrations apply honi chahiye:
-`supabase/migrations/20261129000500_qr_attendance_and_leave_permissions.sql` aur
-`supabase/migrations/20261129000600_qr_token_crypto_search_path.sql`.
+1. Company Admin **Attendance → Company attendance QR** mein `Company QR` ya `Site QR` choose kare. Site QR ke liye branch select kare. Company timezone, valid-from aur expiry preview verify kare.
+2. Preset ya custom calendar duration choose kare; maximum scan limit optional hai. Server-generated QR ka token database mein hash hota hai. Naya code replace karne par purana code atomically revoke hota hai.
+3. Admin QR download/print/share kar sakta hai. Management list mein scope, site, owner ID, expiry, usage aur status dekhein; scan history se attendance events inspect karein.
+4. Employee **Scan QR with camera** use kare ya token manually enter kare, phir GPS capture karke check-in/check-out kare. Server QR, employee/company/site, usage, idempotency, sequence aur geofence enforce karta hai. QR attendance online-only hai; Break events QR use nahi karte.
+5. Selfie optional hai. Provider configured aur employee consent/enrollment hone par employee **Optional face enrollment and selfie verification** section se enroll ho sakta hai. Capture, liveness, face match aur provider threshold alag checks hain. Upload success verification nahi hai.
+6. Consent withdraw karne par local enrollment turant revoke hoti hai aur provider template deletion request hoti hai. Provider unavailable ho to deletion `pending` dikhegi; employee ya Company Admin retry kar sakta hai.
+7. Admin **Attendance → Team attendance** mein face verification attempts, status, confidence, liveness aur provider request ID dekh sakta hai. Provider unavailable/failed ho to attendance unverified rahegi; provider failure attendance event ko verified nahi banata.
 
-1. Company Admin **Attendance** page par **Generate QR** select kare, expiry aur maximum scans choose kare.
-2. QR ko employees ke liye screen par dikhayein. QR expiry ya selected scan limit tak kaam karta hai; scan limit har check-in/check-out submission ko count karti hai.
-3. Employee apne device par **Scan QR with camera** select kare, camera permission de, aur QR ko scan kare. Dusre device ka camera na ho to QR ke neeche dikhne wala token manually enter kiya ja sakta hai.
-4. QR attendance ke liye internet aur secure HTTPS connection zaroori hai. Break start/end ke liye QR istemal nahi hota. Scan limit khatam ho ya QR expire ho jaye to admin naya QR generate kare.
-
-Selfie verification tabhi enable hoti hai jab `verify-attendance` Edge Function ke liye HTTPS `FACE_VERIFICATION_URL`, `FACE_VERIFICATION_SECRET` aur `ALLOWED_APP_ORIGINS` Supabase secrets mein configure hon aur updated `verify-attendance`/`delete-attendance-verification` functions deploy hon. Provider ko submitted image aur employee/record identifiers milenge. Employee ke enrolled subject ko `employees.biometric_subject_id` mein set karna mandatory hai. Provider ko identity match aur liveness check karke `identity_verified=true`, enrolled subject ke barabar `subject_id`, aur `liveness_verified=true` return karna hoga; optional `confidence`, `request_id` aur `model` fields bhi support hain. Subject match bina selfie ko verified nahi maana jayega. Provider configure na ho ya employee enrolled na ho to image capture/upload disabled ya rejected rahega. Explicit consent ke baad hi selfie bhejein; **Delete stored selfie data** se stored image aur verification details delete ki ja sakti hain.
+Provider ko implement/configure karne ke liye [BIOMETRIC_PROVIDER_SETUP.md](./BIOMETRIC_PROVIDER_SETUP.md) dekhein. Frontend mein provider secret ya service-role key kabhi na rakhein. Face matching internet ke bina nahi hoti.
 
 ## 5. Company Admin – team attendance
 

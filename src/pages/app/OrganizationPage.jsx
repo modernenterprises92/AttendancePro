@@ -45,7 +45,7 @@ export default function OrganizationPage() {
       ? 'company_branches'
       : nextTab
     const select = nextTab === 'employees'
-      ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id'
+      ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id,biometric_enrollment_status,biometric_deletion_pending'
       : nextTab === 'branches'
         ? 'id,name,code,address,is_active'
         : nextTab === 'geofences'
@@ -78,7 +78,7 @@ export default function OrganizationPage() {
 
     const table = tab === 'branches' ? 'company_branches' : tab
     const select = tab === 'employees'
-      ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id'
+      ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id,biometric_enrollment_status,biometric_deletion_pending'
       : tab === 'branches'
         ? 'id,name,code,address,is_active'
         : tab === 'geofences'
@@ -257,6 +257,24 @@ export default function OrganizationPage() {
     await loadRows()
   }
 
+  async function retryBiometricDeletion(row) {
+    setError('')
+    setSuccess('')
+    const result = await supabase.functions.invoke('manage-biometric-enrollment', {
+      body: {
+        action: 'retry_delete',
+        company_id: companyId,
+        employee_id: row.id,
+      },
+    })
+    if (result.error) {
+      setError(result.data?.error || result.error.message)
+      return
+    }
+    setSuccess(`Provider biometric deletion confirmed for ${row.full_name}.`)
+    await loadRows()
+  }
+
   const filteredRows = rows.filter((row) => {
     const haystack = tab === 'employees'
       ? `${row.employee_code ?? ''} ${row.full_name ?? ''} ${row.email ?? ''}`
@@ -394,7 +412,7 @@ export default function OrganizationPage() {
                     <tr>
                       {tab === 'employees' ? (
                         <>
-                          <th className="p-2">Code</th><th className="p-2">Name</th><th className="p-2">Email</th><th className="p-2">Status</th><th className="p-2">Actions</th>
+                          <th className="p-2">Code</th><th className="p-2">Name</th><th className="p-2">Email</th><th className="p-2">Status</th><th className="p-2">Face enrollment</th><th className="p-2">Actions</th>
                         </>
                       ) : tab === 'geofences' ? (
                         <>
@@ -415,6 +433,13 @@ export default function OrganizationPage() {
                           <td className="p-2 font-medium">{row.full_name}</td>
                           <td className="p-2 text-slate-400">{row.email || '-'}</td>
                           <td className="p-2">{row.employment_status}</td>
+                          <td className="p-2">
+                            {row.biometric_deletion_pending ? (
+                              <button type="button" onClick={() => retryBiometricDeletion(row)} className="rounded-md border border-amber-800 px-2 py-1 text-xs text-amber-300">
+                                Deletion pending · Retry
+                              </button>
+                            ) : row.biometric_enrollment_status ?? 'NOT_ENROLLED'}
+                          </td>
                           <td className="p-2">
                             <div className="flex gap-2">
                               <button type="button" onClick={() => toggleEmployeeAccess(row)} className={`rounded-md border px-2 py-1 text-xs ${row.employment_status === 'ACTIVE' ? 'border-amber-800 text-amber-300' : 'border-emerald-800 text-emerald-300'}`}>

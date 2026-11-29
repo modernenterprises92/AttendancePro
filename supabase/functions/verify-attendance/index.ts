@@ -277,6 +277,22 @@ Deno.serve(async (request) => {
         .eq('id', recordId)
         .eq('company_id', companyId)
       if (attendanceUpdateError) throw attendanceUpdateError
+
+      const { error: auditError } = await admin.from('audit_logs').insert({
+        company_id: companyId,
+        actor_id: userData.user.id,
+        action: `FACE_VERIFICATION_${status}`,
+        entity_type: 'attendance_record',
+        entity_id: recordId,
+        after_state: {
+          verification_id: verification.id,
+          verification_status: status,
+          provider_request_id: fields.provider_request_id ?? null,
+          confidence: fields.confidence ?? null,
+          liveness_verified: fields.liveness_verified ?? false,
+        },
+      })
+      if (auditError) throw auditError
     }
 
     if (!providerConfig) {
@@ -370,22 +386,6 @@ Deno.serve(async (request) => {
         issued_at: providerPayload.issued_at,
       },
     })
-
-    const { error: auditError } = await admin.from('audit_logs').insert({
-      company_id: companyId,
-      actor_id: userData.user.id,
-      action: `FACE_VERIFICATION_${verificationStatus}`,
-      entity_type: 'attendance_record',
-      entity_id: recordId,
-      after_state: {
-        verification_id: verification.id,
-        provider_request_id: providerPayload.request_id,
-        verification_status: verificationStatus,
-        confidence,
-        liveness_verified: livenessVerified,
-      },
-    })
-    if (auditError) throw auditError
 
     return new Response(
       JSON.stringify({

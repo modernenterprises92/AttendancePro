@@ -63,6 +63,25 @@ async function verifyResponseSignature(secret: string, rawBody: string, signatur
   }
 }
 
+async function readBoundedBody(response: Response, maxBytes: number) {
+  if (!response.body) throw new FaceProviderError('Face provider response body is missing')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let totalBytes = 0
+  let body = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    totalBytes += value.byteLength
+    if (totalBytes > maxBytes) {
+      await reader.cancel()
+      throw new FaceProviderError('Face provider response exceeds the allowed size')
+    }
+    body += decoder.decode(value, { stream: true })
+  }
+  return body + decoder.decode()
+}
+
 export async function callFaceProvider(
   config: FaceProviderConfig,
   requestBody: Record<string, unknown>,
@@ -72,6 +91,7 @@ export async function callFaceProvider(
   const timeout = setTimeout(() => controller.abort(), 15_000)
 
   let response: Response
+  let rawBody: string
   try {
     response = await fetch(config.url, {
       method: 'POST',
@@ -82,20 +102,24 @@ export async function callFaceProvider(
       body: JSON.stringify(requestBody),
       signal: controller.signal,
     })
+    if (!response.ok) {
+      throw new FaceProviderError(`Face verification provider returned HTTP ${response.status}`)
+    }
+    const declaredLength = Number(response.headers.get('Content-Length') ?? 0)
+    if (declaredLength > 32_768) {
+      throw new FaceProviderError('Face provider response exceeds the allowed size')
+    }
+    rawBody = await readBoundedBody(response, 32_768)
   } catch (error) {
     if (controller.signal.aborted) {
       throw new FaceProviderError('Face verification provider timed out', 504)
     }
+    if (error instanceof FaceProviderError) throw error
     throw new FaceProviderError('Unable to connect to the face verification provider', 502)
   } finally {
     clearTimeout(timeout)
   }
 
-  if (!response.ok) {
-    throw new FaceProviderError(`Face verification provider returned HTTP ${response.status}`)
-  }
-
-  const rawBody = await response.text()
   await verifyResponseSignature(
     config.secret,
     rawBody,

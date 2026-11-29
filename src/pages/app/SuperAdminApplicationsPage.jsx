@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 
 export default function SuperAdminApplicationsPage() {
@@ -60,7 +61,15 @@ export default function SuperAdminApplicationsPage() {
     <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100">
       <div className="mx-auto max-w-6xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Platform administration</p>
-        <h1 className="mt-2 text-3xl font-bold">Company applications</h1>
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-3xl font-bold">Company applications</h1>
+            <p className="mt-2 text-sm text-slate-400">Review applications or create a company directly.</p>
+          </div>
+          <Link to="/app/platform/companies" className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950">
+            Create company
+          </Link>
+        </div>
 
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {loading ? (

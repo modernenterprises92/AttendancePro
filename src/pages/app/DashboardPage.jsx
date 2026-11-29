@@ -17,6 +17,8 @@ export default function DashboardPage() {
   const [applications, setApplications] = useState([])
   const [applicationError, setApplicationError] = useState('')
   const [applicationsLoading, setApplicationsLoading] = useState(true)
+  const [platformStats, setPlatformStats] = useState(null)
+  const [platformStatsError, setPlatformStatsError] = useState('')
 
   useEffect(() => {
     if (!user || activeMembership || isSuperAdmin) {
@@ -51,6 +53,31 @@ export default function DashboardPage() {
     }
   }, [activeMembership, isSuperAdmin, user])
 
+  useEffect(() => {
+    if (!isSuperAdmin || !supabase) return undefined
+
+    let active = true
+    Promise.all([
+      supabase.from('companies').select('id', { count: 'exact', head: true }).eq('status', 'ACTIVE'),
+      supabase.from('company_applications').select('id', { count: 'exact', head: true }).eq('status', 'PENDING'),
+    ]).then(([companiesResult, applicationsResult]) => {
+      if (!active) return
+      const readErrors = [companiesResult.error, applicationsResult.error].filter(Boolean)
+      if (readErrors.length) {
+        setPlatformStatsError(readErrors.map((readError) => readError.message).join(' '))
+        return
+      }
+      setPlatformStats({
+        activeCompanies: companiesResult.count ?? 0,
+        pendingApplications: applicationsResult.count ?? 0,
+      })
+    })
+
+    return () => {
+      active = false
+    }
+  }, [isSuperAdmin])
+
   const hasApprovedApplication = applications.some((application) => application.status === 'APPROVED')
   const hasPendingApplication = applications.some((application) => application.status === 'PENDING')
 
@@ -69,6 +96,11 @@ export default function DashboardPage() {
     )
   }
   if (isSuperAdmin) {
+    quickLinks.push({
+      to: '/app/platform/companies',
+      title: 'Companies',
+      description: 'Create a company and assign its verified Company Admin',
+    })
     quickLinks.push({
       to: '/app/platform/applications',
       title: 'Company applications',
@@ -119,14 +151,23 @@ export default function DashboardPage() {
             </p>
           </section>
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <p className="text-sm text-slate-400">Company</p>
-            <p className="mt-2 text-xl font-semibold">{activeMembership?.companies?.name ?? 'Not assigned'}</p>
+            <p className="text-sm text-slate-400">{isSuperAdmin ? 'Platform scope' : 'Company'}</p>
+            <p className="mt-2 text-xl font-semibold">{isSuperAdmin ? 'All companies' : activeMembership?.companies?.name ?? 'Not assigned'}</p>
           </section>
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <p className="text-sm text-slate-400">Session</p>
-            <p className="mt-2 text-xl font-semibold text-emerald-400">Authenticated</p>
+            <p className="text-sm text-slate-400">{isSuperAdmin ? 'Pending applications' : 'Session'}</p>
+            <p className={`mt-2 text-xl font-semibold ${isSuperAdmin ? 'text-amber-300' : 'text-emerald-400'}`}>
+              {isSuperAdmin ? platformStats?.pendingApplications ?? (platformStatsError ? 'Unavailable' : 'Loading...') : 'Authenticated'}
+            </p>
           </section>
         </div>
+        {isSuperAdmin && (
+          <section className="mt-4 rounded-xl border border-slate-800 bg-slate-900 px-5 py-4">
+            <p className="text-sm text-slate-400">Active companies</p>
+            <p className="mt-1 text-2xl font-semibold">{platformStats?.activeCompanies ?? (platformStatsError ? 'Unavailable' : 'Loading...')}</p>
+            {platformStatsError && <p role="alert" className="mt-2 text-sm text-red-300">Platform summary could not be loaded: {platformStatsError}</p>}
+          </section>
+        )}
 
         {quickLinks.length > 0 && (
           <section className="mt-8">
@@ -150,7 +191,7 @@ export default function DashboardPage() {
         {isSuperAdmin && (
           <section className="mt-6 rounded-xl border border-cyan-900 bg-cyan-950/20 p-5">
             <h2 className="text-lg font-semibold">Platform administration</h2>
-            <p className="mt-2 text-sm text-slate-300">Review pending company applications from Quick access above.</p>
+            <p className="mt-2 text-sm text-slate-300">Create and manage companies, review applications, and manage subscription plans from Quick access.</p>
           </section>
         )}
         {!isSuperAdmin && !activeMembership && (

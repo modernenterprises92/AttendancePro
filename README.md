@@ -40,15 +40,24 @@ Deploy ke liye 3 cheezein chahiye: **GitHub** (code rakhne ke liye), **Supabase*
 
 Supabase Dashboard mein apna project kholein aur Project Reference copy karein. Production database ka backup lein.
 
-VS Code terminal mein project folder kholkar commands **isi order mein** chalayein:
+Migrations ko SQL Editor mein alag-alag file ya statement ke roop mein na chalayein. Jaise, `20261126000200_company_application_hardening.sql` `subscription_plans` mein data insert karti hai, lekin table usse pehle `20261126000000_multi_tenant_foundation.sql` banati hai. Agar seed ko base schema se pehle chalaya to `relation "public.subscription_plans" does not exist` error aayega.
+
+VS Code terminal mein project folder kholkar pehle remote project link karein aur migration history check karein:
 
 ```powershell
 npx supabase login
 npx supabase link --project-ref YOUR_PROJECT_REF
+npx supabase migration list --remote
+npx supabase db push --dry-run
+```
+
+Dry-run mein target project aur pending migrations verify karein. Pehla migration `20261126000000_multi_tenant_foundation.sql` hona chahiye; Company Admin deactivation aur Super Admin direct company creation ke latest migrations `20261129000700` aur `20261129000800` hain. Phir actual migrations apply karein:
+
+```powershell
 npx supabase db push
 ```
 
-`YOUR_PROJECT_REF` ko apne project reference se badlein. `db push` database migrations apply karega. Link karne ke baad project sahi hai ye check karein. Agar doubt ho to `db push` na chalayein—ye production database ko badalta hai.
+`YOUR_PROJECT_REF` ko apne project reference se badlein. `db push` sirf migration history ke mutabiq pending migrations chalata hai; yeh production database ko badalta hai. Agar SQL Editor se schema pehle hi manually banaya/modify kiya ho, ya dry-run unexpected migrations dikhaye, to push rok kar schema aur migration history reconcile karwayein. `--include-all` ya `migration repair` bina verify kiye na chalayein.
 
 **Production par `npx supabase db reset` kabhi na chalayein.** Woh database reset karke data mita sakta hai; use sirf local development ke liye hai.
 

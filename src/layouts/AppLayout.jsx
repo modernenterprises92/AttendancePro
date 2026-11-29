@@ -28,6 +28,7 @@ export default function AppLayout() {
       { to: '/app/subscription', label: 'Subscription' },
     ] : []),
     ...(isSuperAdmin ? [
+      { to: '/app/platform/companies', label: 'Companies' },
       { to: '/app/platform/applications', label: 'Applications' },
       { to: '/app/platform/plans', label: 'Subscription plans' },
     ] : []),

@@ -127,12 +127,13 @@ Payment provider configured aur server-side verified hone tak plan request ko pa
 
 ## 9. Super Admin
 
-1. **Company Approvals** open karein.
-2. Pending applications review karein.
-3. Company information check karke Approve ya Reject karein.
-4. Review notes add karein agar screen par available hon.
+1. Dashboard par **Companies** se current company directory dekhein ya **Create company** form kholein.
+2. Company Admin ke liye Supabase Auth ka pehle se maujood, verified email enter karein. Yeh form user account ya email invitation create nahi karta.
+3. Company create karne par admin membership, company settings aur active trial subscription transaction ke andar create hote hain.
+4. **Applications** se pending registrations review karein; approved application ka applicant Company Admin ban jata hai.
+5. **Subscription plans** se platform plans manage karein.
 
-Current Super Admin UI primarily company application review ke liye hai. Full platform analytics, subscription operations aur audit-log viewer abhi available nahi hain.
+Direct company creation ke liye migration `20261129000800_super_admin_company_creation.sql` bhi apply honi chahiye. Naye admin ko sign in karke verified account banana hoga; agar woh already signed in ho, to access list refresh karne ke liye dobara sign in kare.
 
 ## 10. Navigation aur account controls
 

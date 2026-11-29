@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserQRCodeReader } from '@zxing/browser'
-import { QRCodeSVG } from 'qrcode.react'
+import { QRCodeCanvas } from 'qrcode.react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
 import OfflineStatus from '../../components/pwa/OfflineStatus'
@@ -12,24 +12,26 @@ import {
   queueOfflineAttendance,
 } from '../../lib/offlineAttendanceQueue'
 
-const MAX_QR_SECONDS = 2592000 // 30 days
-const MIN_QR_SECONDS = 30
-
-const UNIT_MULTIPLIERS = {
-  seconds: 1,
-  minutes: 60,
-  hours: 3600,
-  days: 86400,
-}
-
 function createIdempotencyKey() {
   return typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
+function addCalendarDuration(start, days, months, years) {
+  const result = new Date(start)
+  const originalDay = result.getDate()
+  const totalMonths = result.getMonth() + months + (years * 12)
+  result.setDate(1)
+  result.setMonth(totalMonths)
+  const lastDay = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate()
+  result.setDate(Math.min(originalDay, lastDay))
+  result.setTime(result.getTime() + (days * 86400000))
+  return result
+}
+
 export default function AttendancePage() {
-  const { activeMembership, employeeLinkStatus, user } = useAuth()
+  const { activeMembership, employeeLinkStatus, user, memberships, selectCompany } = useAuth()
   const companyId = activeMembership?.company_id
   const isCompanyAdmin = activeMembership?.role === 'COMPANY_ADMIN'
   const [attendanceLoading, setAttendanceLoading] = useState(true)
@@ -42,11 +44,25 @@ export default function AttendancePage() {
   const [qrScannerOpen, setQrScannerOpen] = useState(false)
   const [qrScannerError, setQrScannerError] = useState('')
   const [generatedQr, setGeneratedQr] = useState(null)
-  const [qrValidityMode, setQrValidityMode] = useState('120')
-  const [customQrValue, setCustomQrValue] = useState('180')
-  const [customQrUnit, setCustomQrUnit] = useState('seconds')
+  const [qrRecords, setQrRecords] = useState([])
+  const [qrBranches, setQrBranches] = useState([])
+  const [qrName, setQrName] = useState('Company Attendance QR')
+  const [selectedQrBranch, setSelectedQrBranch] = useState('')
+  const [qrLocationName, setQrLocationName] = useState('')
+  const [qrLocationLat, setQrLocationLat] = useState('')
+  const [qrLocationLng, setQrLocationLng] = useState('')
+  const [qrValidFrom, setQrValidFrom] = useState('')
+  const [qrValidityPreset, setQrValidityPreset] = useState('1_DAY')
+  const [customQrDays, setCustomQrDays] = useState('')
+  const [customQrMonths, setCustomQrMonths] = useState('')
+  const [customQrYears, setCustomQrYears] = useState('')
+  const [qrAttendanceMode, setQrAttendanceMode] = useState('BOTH')
+  const [preventDuplicateQr, setPreventDuplicateQr] = useState(true)
+  const [qrSearch, setQrSearch] = useState('')
+  const [qrStatusFilter, setQrStatusFilter] = useState('ALL')
+  const [qrMonthFilter, setQrMonthFilter] = useState('')
+  const [qrYearFilter, setQrYearFilter] = useState('')
   const [qrMaxUses, setQrMaxUses] = useState(500)
-  const [qrSecondsRemaining, setQrSecondsRemaining] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [consent, setConsent] = useState(false)
@@ -56,6 +72,7 @@ export default function AttendancePage() {
   const [selfieProviderError, setSelfieProviderError] = useState('')
   const [syncMessage, setSyncMessage] = useState('')
   const qrVideoRef = useRef(null)
+  const qrCanvasRef = useRef(null)
 
   const loadAttendance = useCallback(async () => {
     if (!companyId || !supabase || !user) {
@@ -103,11 +120,45 @@ export default function AttendancePage() {
     setAttendanceLoading(false)
   }, [companyId, user])
 
+  const loadQrManagement = useCallback(async () => {
+    if (!isCompanyAdmin || !companyId || !supabase) return
+    const [branchesResult, qrResult] = await Promise.all([
+      supabase
+        .from('company_branches')
+        .select('id,name,code,is_active')
+        .eq('company_id', companyId)
+        .eq('is_active', true)
+        .order('name'),
+      supabase
+        .from('qr_tokens')
+        .select('id,name,branch_id,valid_from,expires_at,max_uses,use_count,status,attendance_mode,location_name,location_lat,location_lng,revoked_at,created_at,validity_days,validity_months,validity_years')
+        .eq('company_id', companyId)
+        .order('created_at', { ascending: false })
+        .limit(200),
+    ])
+    if (branchesResult.error) setError(branchesResult.error.message)
+    else setQrBranches(branchesResult.data ?? [])
+    if (qrResult.error) setError(qrResult.error.message)
+    else setQrRecords(qrResult.data ?? [])
+  }, [companyId, isCompanyAdmin])
+
   useEffect(() => {
     // Load the employee profile and attendance records from Supabase.
     // oxlint-disable-next-line react/set-state-in-effect
     loadAttendance()
   }, [loadAttendance])
+
+  useEffect(() => {
+    if (!qrValidFrom) {
+      const now = new Date()
+      now.setSeconds(0, 0)
+      const localValue = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16)
+      setQrValidFrom(localValue)
+    }
+    loadQrManagement()
+  }, [loadQrManagement, qrValidFrom])
 
   useEffect(() => {
     if (!qrScannerOpen || !qrVideoRef.current) return undefined
@@ -143,18 +194,6 @@ export default function AttendancePage() {
       controls?.stop()
     }
   }, [qrScannerOpen])
-
-  useEffect(() => {
-    if (!generatedQr) return undefined
-    const updateRemaining = () => {
-      const remaining = Math.max(0, Math.ceil((new Date(generatedQr.expiresAt).getTime() - Date.now()) / 1000))
-      setQrSecondsRemaining(remaining)
-      if (remaining === 0) setGeneratedQr(null)
-    }
-    updateRemaining()
-    const timer = window.setInterval(updateRemaining, 1000)
-    return () => window.clearInterval(timer)
-  }, [generatedQr])
 
   useEffect(() => {
     if (!supabase || !user) return undefined
@@ -314,38 +353,74 @@ export default function AttendancePage() {
   }
 
   function resolveQrValiditySeconds() {
-    if (qrValidityMode !== 'custom') {
-      return Number(qrValidityMode)
+    const preset = qrValidityPreset
+    if (preset === 'CUSTOM') {
+      const days = customQrDays.trim() ? Number(customQrDays) : 0
+      const months = customQrMonths.trim() ? Number(customQrMonths) : 0
+      const years = customQrYears.trim() ? Number(customQrYears) : 0
+      if (![days, months, years].every((value) => Number.isInteger(value) && value >= 0)) return null
+      if (days + months + years < 1) return null
+      return { days, months, years }
     }
-    const trimmed = String(customQrValue).trim()
-    if (!/^\d+$/.test(trimmed)) return null
-    const parsed = Number(trimmed)
-    const multiplier = UNIT_MULTIPLIERS[customQrUnit] ?? 1
-    const totalSeconds = parsed * multiplier
-    if (
-      !Number.isSafeInteger(totalSeconds)
-      || totalSeconds < MIN_QR_SECONDS
-      || totalSeconds > MAX_QR_SECONDS
-    ) {
-      return null
+    const presets = {
+      '1_DAY': { days: 1, months: 0, years: 0 },
+      '7_DAYS': { days: 7, months: 0, years: 0 },
+      '15_DAYS': { days: 15, months: 0, years: 0 },
+      '30_DAYS': { days: 30, months: 0, years: 0 },
+      '1_MONTH': { days: 0, months: 1, years: 0 },
+      '2_MONTHS': { days: 0, months: 2, years: 0 },
+      '3_MONTHS': { days: 0, months: 3, years: 0 },
+      '6_MONTHS': { days: 0, months: 6, years: 0 },
+      '9_MONTHS': { days: 0, months: 9, years: 0 },
+      '1_YEAR': { days: 0, months: 0, years: 1 },
+      '2_YEARS': { days: 0, months: 0, years: 2 },
     }
-    return totalSeconds
+    return presets[preset] ?? null
   }
 
   async function createQrToken() {
     if (!supabase || !companyId) return
-    const validSeconds = resolveQrValiditySeconds()
-    if (!validSeconds) {
-      setError('Custom QR validity must be between 30 seconds and 30 days (max 2,592,000 seconds).')
+    const validity = resolveQrValiditySeconds()
+    if (!validity) {
+      setError('Configure at least one positive custom validity value.')
+      return
+    }
+    if (!qrName.trim()) {
+      setError('QR name is required.')
+      return
+    }
+    if (!qrValidFrom) {
+      setError('Valid-from date and time are required.')
+      return
+    }
+    const validFrom = new Date(qrValidFrom)
+    if (Number.isNaN(validFrom.getTime())) {
+      setError('Valid-from date and time are invalid.')
+      return
+    }
+    const lat = qrLocationLat.trim() ? Number(qrLocationLat) : null
+    const lng = qrLocationLng.trim() ? Number(qrLocationLng) : null
+    if ((lat === null) !== (lng === null)) {
+      setError('Provide both latitude and longitude for a location.')
       return
     }
 
     setBusy('CREATE_QR')
     setError('')
-    const { data, error: createError } = await supabase.rpc('create_attendance_qr_token', {
+    const { data, error: createError } = await supabase.rpc('create_enterprise_attendance_qr', {
       p_company_id: companyId,
-      p_valid_for_seconds: validSeconds,
+      p_name: qrName.trim(),
+      p_branch_id: selectedQrBranch || null,
+      p_location_name: qrLocationName.trim() || null,
+      p_location_lat: lat,
+      p_location_lng: lng,
+      p_valid_from: validFrom.toISOString(),
+      p_valid_days: validity.days,
+      p_valid_months: validity.months,
+      p_valid_years: validity.years,
       p_max_uses: qrMaxUses,
+      p_attendance_mode: qrAttendanceMode,
+      p_prevent_duplicate: preventDuplicateQr,
     })
     const tokenRecord = Array.isArray(data) ? data[0] : data
     if (createError) {
@@ -353,9 +428,97 @@ export default function AttendancePage() {
     } else if (!tokenRecord?.token || !tokenRecord?.expires_at) {
       setError('The QR token could not be created. Apply the latest Supabase migration and try again.')
     } else {
-      setGeneratedQr({ token: tokenRecord.token, expiresAt: tokenRecord.expires_at, maxUses: qrMaxUses })
+      setGeneratedQr({
+        id: tokenRecord.qr_id,
+        token: tokenRecord.token,
+        expiresAt: tokenRecord.expires_at,
+        validFrom: tokenRecord.valid_from,
+        maxUses: qrMaxUses,
+        name: qrName.trim(),
+      })
+      await loadQrManagement()
     }
     setBusy('')
+  }
+
+  async function revokeQr(qrId) {
+    if (!window.confirm('Revoke this attendance QR? Existing scans will stop working immediately.')) return
+    setBusy(`REVOKE_${qrId}`)
+    setError('')
+    const { error: revokeError } = await supabase.rpc('revoke_attendance_qr', { p_qr_id: qrId })
+    if (revokeError) setError(revokeError.message)
+    else {
+      setSyncMessage('Attendance QR revoked.')
+      await loadQrManagement()
+    }
+    setBusy('')
+  }
+
+  async function regenerateQr(record) {
+    setQrName(record.name || 'Company Attendance QR')
+    setSelectedQrBranch(record.branch_id || '')
+    setQrLocationName(record.location_name || '')
+    setQrLocationLat(record.location_lat?.toString() || '')
+    setQrLocationLng(record.location_lng?.toString() || '')
+    setQrValidFrom(new Date().toISOString().slice(0, 16))
+    setQrValidityPreset(record.validity_years
+      ? 'CUSTOM'
+      : record.validity_months
+        ? 'CUSTOM'
+        : record.validity_days === 1
+          ? '1_DAY'
+          : record.validity_days === 7
+            ? '7_DAYS'
+            : record.validity_days === 15
+              ? '15_DAYS'
+              : record.validity_days === 30
+                ? '30_DAYS'
+                : 'CUSTOM')
+    setCustomQrDays(record.validity_days?.toString() || '')
+    setCustomQrMonths(record.validity_months?.toString() || '')
+    setCustomQrYears(record.validity_years?.toString() || '')
+    setQrMaxUses(record.max_uses || 500)
+    setQrAttendanceMode(record.attendance_mode || 'BOTH')
+    setError('')
+    setSyncMessage('QR configuration loaded. Review the settings, then generate a replacement QR.')
+  }
+
+  function downloadGeneratedQr() {
+    if (!qrCanvasRef.current) return
+    const link = document.createElement('a')
+    link.download = `${(generatedQr?.name || 'attendance-qr').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`
+    link.href = qrCanvasRef.current.toDataURL('image/png')
+    link.click()
+  }
+
+  function printGeneratedQr() {
+    if (!qrCanvasRef.current) return
+    const popup = window.open('', '_blank', 'noopener,noreferrer')
+    if (!popup) return
+    popup.document.write(`
+      <html><head><title>${generatedQr?.name || 'Attendance QR'}</title></head>
+      <body style="font-family:Arial;text-align:center;padding:32px">
+        <h1>${generatedQr?.name || 'Attendance QR'}</h1>
+        <img src="${qrCanvasRef.current.toDataURL('image/png')}" style="width:320px;height:320px" />
+        <p>Valid: ${generatedQr?.validFrom ? new Date(generatedQr.validFrom).toLocaleString() : ''}</p>
+        <p>Expires: ${generatedQr?.expiresAt ? new Date(generatedQr.expiresAt).toLocaleString() : ''}</p>
+      </body></html>
+    `)
+    popup.document.close()
+    popup.focus()
+    popup.print()
+  }
+
+  async function shareGeneratedQr() {
+    if (!navigator.share || !qrCanvasRef.current) return
+    const blob = await new Promise((resolve) => qrCanvasRef.current.toBlob(resolve, 'image/png'))
+    if (!blob) return
+    const file = new File([blob], 'attendance-qr.png', { type: 'image/png' })
+    await navigator.share({
+      title: generatedQr?.name || 'Attendance QR',
+      text: `Attendance QR valid until ${generatedQr?.expiresAt ? new Date(generatedQr.expiresAt).toLocaleString() : ''}`,
+      files: [file],
+    })
   }
 
   async function captureSelfie() {
@@ -514,82 +677,171 @@ export default function AttendancePage() {
 
         {isCompanyAdmin && companyId && (
           <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <h2 className="text-xl font-semibold">Company attendance QR</h2>
-            <p className="mt-2 text-sm text-slate-400">Create a QR token for your team. It expires automatically when time runs out or after its usage limit is reached.</p>
-            <div className="mt-4 flex flex-wrap items-end gap-3">
-              <label className="text-sm">
-                Token validity
-                <select
-                  value={qrValidityMode}
-                  onChange={(event) => {
-                    setError('')
-                    setQrValidityMode(event.target.value)
-                  }}
-                  className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
-                >
-                  <option value="60">1 minute</option>
-                  <option value="120">2 minutes</option>
-                  <option value="300">5 minutes</option>
-                  <option value="900">15 minutes</option>
-                  <option value="1296000">15 days</option>
-                  <option value="2592000">30 days</option>
-                  <option value="custom">Custom</option>
-                </select>
-              </label>
-
-              {qrValidityMode === 'custom' && (
-                <>
-                  <label className="text-sm">
-                    Custom duration
-                    <input
-                      type="number"
-                      min={1}
-                      max={MAX_QR_SECONDS}
-                      step={1}
-                      value={customQrValue}
-                      onChange={(event) => setCustomQrValue(event.target.value)}
-                      placeholder="e.g. 7"
-                      className="mt-1 block w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
-                    />
-                  </label>
-                  <label className="text-sm">
-                    Unit
-                    <select
-                      value={customQrUnit}
-                      onChange={(event) => setCustomQrUnit(event.target.value)}
-                      className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
-                    >
-                      <option value="seconds">Seconds</option>
-                      <option value="minutes">Minutes</option>
-                      <option value="hours">Hours</option>
-                      <option value="days">Days (max 30)</option>
-                    </select>
-                  </label>
-                </>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-semibold">Company attendance QR</h2>
+                <p className="mt-1 text-sm text-slate-400">Create, download, print, revoke and regenerate authorized attendance QR codes.</p>
+              </div>
+              {memberships.length > 1 && (
+                <label className="text-sm">Company
+                  <select
+                    value={companyId}
+                    onChange={(event) => selectCompany(event.target.value)}
+                    className="mt-1 block min-w-48 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+                  >
+                    {memberships.filter((membership) => membership.role === 'COMPANY_ADMIN').map((membership) => (
+                      <option key={membership.company_id} value={membership.company_id}>
+                        {membership.companies?.name || membership.company_id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               )}
+            </div>
 
-              <label className="text-sm">
-                Maximum scans
-                <select value={qrMaxUses} onChange={(event) => setQrMaxUses(Number(event.target.value))} className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
-                  <option value={1}>1 scan</option>
-                  <option value={100}>100 scans</option>
-                  <option value={500}>500 scans</option>
-                  <option value={1000}>1,000 scans</option>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="text-sm">QR name
+                <input value={qrName} onChange={(event) => setQrName(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              </label>
+              <label className="text-sm">Site / branch
+                <select value={selectedQrBranch} onChange={(event) => setSelectedQrBranch(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                  <option value="">Company-wide</option>
+                  {qrBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                 </select>
               </label>
-              <button type="button" disabled={Boolean(busy)} onClick={createQrToken} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
-                {busy === 'CREATE_QR' ? 'Creating...' : 'Generate QR'}
-              </button>
-            </div>
-            {generatedQr && (
-              <div className="mt-5 flex flex-col items-start gap-3">
-                <div className="rounded-xl bg-white p-3">
-                  <QRCodeSVG value={generatedQr.token} size={220} level="M" includeMargin />
+              <label className="text-sm">Attendance location
+                <input value={qrLocationName} onChange={(event) => setQrLocationName(event.target.value)} placeholder="Office / gate / site" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              </label>
+              <label className="text-sm">Latitude
+                <input type="number" step="any" value={qrLocationLat} onChange={(event) => setQrLocationLat(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              </label>
+              <label className="text-sm">Longitude
+                <input type="number" step="any" value={qrLocationLng} onChange={(event) => setQrLocationLng(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              </label>
+              <label className="text-sm">Valid from
+                <input type="datetime-local" value={qrValidFrom} onChange={(event) => setQrValidFrom(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              </label>
+              <label className="text-sm">Validity period
+                <select value={qrValidityPreset} onChange={(event) => setQrValidityPreset(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                  <option value="1_DAY">1 day</option>
+                  <option value="7_DAYS">7 days</option>
+                  <option value="15_DAYS">15 days</option>
+                  <option value="30_DAYS">30 days</option>
+                  <option value="1_MONTH">1 month</option>
+                  <option value="2_MONTHS">2 months</option>
+                  <option value="3_MONTHS">3 months</option>
+                  <option value="6_MONTHS">6 months</option>
+                  <option value="9_MONTHS">9 months</option>
+                  <option value="1_YEAR">1 year</option>
+                  <option value="2_YEARS">2 years</option>
+                  <option value="CUSTOM">Custom</option>
+                </select>
+              </label>
+              {qrValidityPreset === 'CUSTOM' && (
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="text-sm">Days
+                    <input type="number" min="0" value={customQrDays} onChange={(event) => setCustomQrDays(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2.5" />
+                  </label>
+                  <label className="text-sm">Months
+                    <input type="number" min="0" value={customQrMonths} onChange={(event) => setCustomQrMonths(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2.5" />
+                  </label>
+                  <label className="text-sm">Years
+                    <input type="number" min="0" value={customQrYears} onChange={(event) => setCustomQrYears(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2.5" />
+                  </label>
                 </div>
-                <p className="text-sm text-amber-300">Expires in {qrSecondsRemaining} seconds or after {generatedQr.maxUses} attendance submissions. Keep this QR private and show it only to employees marking attendance.</p>
-                <code className="break-all rounded bg-slate-950 p-2 text-xs text-slate-300">{generatedQr.token}</code>
+              )}
+              <label className="text-sm">Maximum uses
+                <input type="number" min="1" max="1000000" value={qrMaxUses} onChange={(event) => setQrMaxUses(Number(event.target.value) || 1)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              </label>
+              <label className="text-sm">Attendance mode
+                <select value={qrAttendanceMode} onChange={(event) => setQrAttendanceMode(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                  <option value="CHECK_IN">Check-in only</option>
+                  <option value="CHECK_OUT">Check-out only</option>
+                  <option value="BOTH">Check-in and check-out</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2 self-end py-2 text-sm">
+                <input type="checkbox" checked={preventDuplicateQr} onChange={(event) => setPreventDuplicateQr(event.target.checked)} />
+                Prevent duplicate active branch QR
+              </label>
+            </div>
+            <button type="button" disabled={Boolean(busy)} onClick={createQrToken} className="mt-4 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
+              {busy === 'CREATE_QR' ? 'Creating...' : 'Generate secure QR'}
+            </button>
+
+            {generatedQr && (
+              <div className="mt-5 flex flex-wrap items-start gap-5">
+                <div className="rounded-xl bg-white p-3">
+                  <QRCodeCanvas ref={qrCanvasRef} value={generatedQr.token} size={220} level="M" includeMargin />
+                </div>
+                <div className="max-w-md">
+                  <p className="font-semibold">{generatedQr.name}</p>
+                  <p className="mt-2 text-sm text-slate-400">Valid from: {new Date(generatedQr.validFrom).toLocaleString()}</p>
+                  <p className="mt-1 text-sm text-amber-300">Expires: {new Date(generatedQr.expiresAt).toLocaleString()}</p>
+                  <p className="mt-1 text-sm text-slate-400">Maximum uses: {generatedQr.maxUses}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={downloadGeneratedQr} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Download PNG</button>
+                    <button type="button" onClick={printGeneratedQr} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Print</button>
+                    {navigator.share && <button type="button" onClick={shareGeneratedQr} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Share</button>}
+                  </div>
+                  <code className="mt-3 block break-all rounded bg-slate-950 p-2 text-xs text-slate-300">{generatedQr.token}</code>
+                </div>
               </div>
             )}
+
+            <div className="mt-7 border-t border-slate-800 pt-5">
+              <h3 className="text-lg font-semibold">QR management</h3>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <input value={qrSearch} onChange={(event) => setQrSearch(event.target.value)} placeholder="Search QR name or location" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm" />
+                <select value={qrStatusFilter} onChange={(event) => setQrStatusFilter(event.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm">
+                  <option value="ALL">All statuses</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="EXPIRED">Expired</option>
+                  <option value="REVOKED">Revoked</option>
+                </select>
+                <input type="month" value={qrMonthFilter} onChange={(event) => setQrMonthFilter(event.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm" />
+                <input type="number" value={qrYearFilter} onChange={(event) => setQrYearFilter(event.target.value)} placeholder="Year" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm" />
+              </div>
+              <div className="mt-4 space-y-3">
+                {qrRecords
+                  .filter((record) => {
+                    const search = qrSearch.toLowerCase()
+                    const matchesSearch = !search || `${record.name} ${record.location_name || ''}`.toLowerCase().includes(search)
+                    const matchesStatus = qrStatusFilter === 'ALL' || record.status === qrStatusFilter
+                    const created = record.created_at ? new Date(record.created_at) : null
+                    const matchesMonth = !qrMonthFilter || (created && `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, '0')}` === qrMonthFilter)
+                    const matchesYear = !qrYearFilter || (created && created.getFullYear() === Number(qrYearFilter))
+                    return matchesSearch && matchesStatus && matchesMonth && matchesYear
+                  })
+                  .map((record) => {
+                    const branch = qrBranches.find((item) => item.id === record.branch_id)
+                    const status = record.status === 'ACTIVE' && new Date(record.expires_at) <= new Date() ? 'EXPIRED' : record.status
+                    return (
+                      <article key={record.id} className="grid gap-3 rounded-lg border border-slate-800 p-4 lg:grid-cols-[1fr_auto]">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold">{record.name}</p>
+                            <span className={`rounded-full px-2 py-1 text-xs ${status === 'ACTIVE' ? 'bg-emerald-950 text-emerald-300' : status === 'REVOKED' ? 'bg-red-950 text-red-300' : 'bg-slate-800 text-slate-300'}`}>{status}</span>
+                          </div>
+                          <p className="mt-1 text-xs text-slate-400">Site: {branch?.name || 'Company-wide'} · {record.location_name || 'No location name'} · {record.attendance_mode}</p>
+                          <p className="mt-1 text-xs text-slate-400">Created: {record.created_at ? new Date(record.created_at).toLocaleString() : '-'}</p>
+                          <p className="mt-1 text-xs text-slate-400">Valid: {new Date(record.valid_from).toLocaleString()} → {new Date(record.expires_at).toLocaleString()}</p>
+                          <p className="mt-1 text-xs text-slate-400">Uses: {record.use_count}/{record.max_uses} · Remaining: {Math.max(0, record.max_uses - record.use_count)}</p>
+                        </div>
+                        <div className="flex flex-wrap items-start gap-2 lg:justify-end">
+                          <button type="button" onClick={() => regenerateQr(record)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Regenerate</button>
+                          {status === 'ACTIVE' && (
+                            <button type="button" disabled={busy === `REVOKE_${record.id}`} onClick={() => revokeQr(record.id)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300 disabled:opacity-50">
+                              {busy === `REVOKE_${record.id}` ? 'Revoking...' : 'Revoke'}
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    )
+                  })}
+                {qrRecords.length === 0 && <p className="text-sm text-slate-400">No attendance QR codes created yet.</p>}
+              </div>
+            </div>
           </section>
         )}
 

@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 import { useTheme } from '../context/ThemeContext'
+import AppIcon from '../components/AppIcon'
 
 export default function AppLayout() {
   const {
@@ -14,28 +15,28 @@ export default function AppLayout() {
   } = useAuth()
   const { theme, toggleTheme } = useTheme()
   const navigation = [
-    { to: '/app', label: 'Overview', end: true },
+    { to: '/app', label: 'Overview', end: true, icon: 'overview' },
     ...(activeMembership ? [
-      { to: '/app/attendance', label: 'Attendance' },
-      { to: '/app/leave', label: 'Leave & shifts' },
+      { to: '/app/attendance', label: 'Attendance', icon: 'attendance' },
+      { to: '/app/leave', label: 'Leave & shifts', icon: 'leave' },
     ] : []),
     ...(!activeMembership && !isSuperAdmin
-      ? [{ to: '/app/company/application', label: 'Company application' }]
+      ? [{ to: '/app/company/application', label: 'Company application', icon: 'application' }]
       : []),
     ...(activeMembership?.role === 'COMPANY_ADMIN' ? [
-      { to: '/app/company/organization', label: 'Organization' },
-      { to: '/app/payroll', label: 'Payroll' },
-      { to: '/app/subscription', label: 'Subscription' },
+      { to: '/app/company/organization', label: 'Organization', icon: 'organization' },
+      { to: '/app/payroll', label: 'Payroll', icon: 'payroll' },
+      { to: '/app/subscription', label: 'Subscription', icon: 'subscription' },
     ] : []),
     ...(isSuperAdmin ? [
-      { to: '/app/platform/companies', label: 'Companies' },
-      { to: '/app/platform/applications', label: 'Applications' },
-      { to: '/app/platform/plans', label: 'Subscription plans' },
+      { to: '/app/platform/companies', label: 'Companies', icon: 'company' },
+      { to: '/app/platform/applications', label: 'Applications', icon: 'application' },
+      { to: '/app/platform/plans', label: 'Subscription plans', icon: 'plan' },
     ] : []),
   ]
 
   const navClass = ({ isActive }) =>
-    `block shrink-0 rounded-lg px-3 py-2.5 text-sm font-medium ${
+    `flex shrink-0 items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium ${
       isActive
         ? 'bg-blue-50 text-blue-700 dark:bg-slate-800 dark:text-cyan-300'
         : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
@@ -70,7 +71,8 @@ export default function AppLayout() {
         <nav className="mt-8 space-y-1" aria-label="Primary navigation">
           {navigation.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} className={navClass}>
-              {item.label}
+              <AppIcon name={item.icon} className="h-4 w-4" />
+              <span>{item.label}</span>
             </NavLink>
           ))}
         </nav>
@@ -126,7 +128,8 @@ export default function AppLayout() {
           <nav className="mt-3 flex gap-1 overflow-x-auto pb-1" aria-label="Primary navigation">
             {navigation.map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end} className={navClass}>
-                {item.label}
+                <AppIcon name={item.icon} className="h-4 w-4" />
+                <span>{item.label}</span>
               </NavLink>
             ))}
           </nav>

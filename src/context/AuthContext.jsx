@@ -133,12 +133,23 @@ export function AuthProvider({ children }) {
 
   const resendSignUpConfirmation = useCallback(async (email) => {
     if (!supabase) throw new Error('Supabase is not configured.')
+    const normalizedEmail = email?.trim().toLowerCase()
+    if (!normalizedEmail) throw new Error('Enter a valid email address.')
     const { error } = await supabase.auth.resend({
       type: 'signup',
-      email,
+      email: normalizedEmail,
       options: { emailRedirectTo: `${window.location.origin}/login` },
     })
-    if (error) throw error
+    if (!error) return
+    const code = error.code || ''
+    const message = error.message || ''
+    if (code === 'over_email_send_rate_limit' || /rate limit|too many/i.test(message)) {
+      throw new Error('Please wait a minute before requesting another confirmation email.')
+    }
+    if (/already confirmed|email.*confirmed/i.test(message)) {
+      throw new Error('This email is already confirmed. You can sign in now.')
+    }
+    throw new Error(message || 'Unable to resend the confirmation email.')
   }, [])
 
   const signOut = useCallback(async () => {

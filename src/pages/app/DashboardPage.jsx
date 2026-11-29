@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../context/useAuth'
 import { supabase } from '../../lib/supabase'
+import AppIcon from '../../components/AppIcon'
 
 export default function DashboardPage() {
   const {
@@ -84,15 +85,15 @@ export default function DashboardPage() {
   const quickLinks = []
   if (activeMembership) {
     quickLinks.push(
-      { to: '/app/attendance', title: 'Attendance', description: 'Check in, check out, and view recent activity' },
-      { to: '/app/leave', title: 'Shifts and leave', description: 'View shifts and manage leave requests' },
+      { to: '/app/attendance', title: 'Attendance', description: 'Check in, check out, and view recent activity', icon: 'attendance' },
+      { to: '/app/leave', title: 'Shifts and leave', description: 'View shifts and manage leave requests', icon: 'leave' },
     )
   }
   if (activeMembership?.role === 'COMPANY_ADMIN') {
     quickLinks.push(
-      { to: '/app/company/organization', title: 'Employees', description: 'Manage employees, branches, and departments' },
-      { to: '/app/payroll', title: 'Payroll', description: 'Manage payroll and payslips' },
-      { to: '/app/subscription', title: 'Subscription', description: 'Manage billing and company branding' },
+      { to: '/app/company/organization', title: 'Employees', description: 'Manage employees, branches, and departments', icon: 'users' },
+      { to: '/app/payroll', title: 'Payroll', description: 'Manage payroll and payslips', icon: 'payroll' },
+      { to: '/app/subscription', title: 'Subscription', description: 'Manage billing and company branding', icon: 'subscription' },
     )
   }
   if (isSuperAdmin) {
@@ -100,11 +101,19 @@ export default function DashboardPage() {
       to: '/app/platform/companies',
       title: 'Companies',
       description: 'Create a company and assign its verified Company Admin',
+      icon: 'company',
     })
     quickLinks.push({
       to: '/app/platform/applications',
       title: 'Company applications',
       description: 'Review and approve company registrations',
+      icon: 'application',
+    })
+    quickLinks.push({
+      to: '/app/platform/plans',
+      title: 'Subscription plans',
+      description: 'Configure plans and subscription features',
+      icon: 'plan',
     })
   }
 
@@ -145,20 +154,41 @@ export default function DashboardPage() {
         )}
         <div className="mt-6 grid gap-4 md:grid-cols-3">
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <p className="text-sm text-slate-400">Access level</p>
-            <p className="mt-2 text-xl font-semibold">
-              {isSuperAdmin ? 'SUPER ADMIN' : activeMembership?.role ?? 'NO COMPANY ROLE'}
-            </p>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm text-slate-400">Access level</p>
+                <p className="mt-2 text-xl font-semibold">
+                  {isSuperAdmin ? 'SUPER ADMIN' : activeMembership?.role ?? 'NO COMPANY ROLE'}
+                </p>
+              </div>
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-cyan-950/40 text-cyan-400">
+                <AppIcon name="shield" className="h-5 w-5" />
+              </span>
+            </div>
           </section>
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <p className="text-sm text-slate-400">{isSuperAdmin ? 'Platform scope' : 'Company'}</p>
-            <p className="mt-2 text-xl font-semibold">{isSuperAdmin ? 'All companies' : activeMembership?.companies?.name ?? 'Not assigned'}</p>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm text-slate-400">{isSuperAdmin ? 'Platform scope' : 'Company'}</p>
+                <p className="mt-2 text-xl font-semibold">{isSuperAdmin ? 'All companies' : activeMembership?.companies?.name ?? 'Not assigned'}</p>
+              </div>
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-cyan-950/40 text-cyan-400">
+                <AppIcon name={isSuperAdmin ? 'company' : 'organization'} className="h-5 w-5" />
+              </span>
+            </div>
           </section>
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <p className="text-sm text-slate-400">{isSuperAdmin ? 'Pending applications' : 'Session'}</p>
-            <p className={`mt-2 text-xl font-semibold ${isSuperAdmin ? 'text-amber-300' : 'text-emerald-400'}`}>
-              {isSuperAdmin ? platformStats?.pendingApplications ?? (platformStatsError ? 'Unavailable' : 'Loading...') : 'Authenticated'}
-            </p>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm text-slate-400">{isSuperAdmin ? 'Pending applications' : 'Session'}</p>
+                <p className={`mt-2 text-xl font-semibold ${isSuperAdmin ? 'text-amber-300' : 'text-emerald-400'}`}>
+                  {isSuperAdmin ? platformStats?.pendingApplications ?? (platformStatsError ? 'Unavailable' : 'Loading...') : 'Authenticated'}
+                </p>
+              </div>
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-cyan-950/40 text-cyan-400">
+                <AppIcon name={isSuperAdmin ? 'application' : 'attendance'} className="h-5 w-5" />
+              </span>
+            </div>
           </section>
         </div>
         {isSuperAdmin && (
@@ -179,7 +209,13 @@ export default function DashboardPage() {
                   to={item.to}
                   className="group rounded-xl border border-slate-800 bg-slate-900 p-5 transition hover:border-cyan-700 hover:bg-slate-800"
                 >
-                  <h3 className="text-lg font-semibold group-hover:text-cyan-300">{item.title}</h3>
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-cyan-900/60 bg-cyan-950/20 text-cyan-400 transition group-hover:border-cyan-700">
+                      <AppIcon name={item.icon} className="h-5 w-5" />
+                    </div>
+                    <span className="mt-1 text-slate-500 transition group-hover:translate-x-1 group-hover:text-cyan-400">→</span>
+                  </div>
+                  <h3 className="mt-4 text-lg font-semibold group-hover:text-cyan-300">{item.title}</h3>
                   <p className="mt-2 text-sm text-slate-400">{item.description}</p>
                   <span className="mt-4 inline-block text-sm font-semibold text-cyan-400">Open</span>
                 </Link>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -23,12 +23,21 @@ export default function SignUpPage() {
   const [success, setSuccess] = useState('')
   const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState('')
   const [isResendingConfirmation, setIsResendingConfirmation] = useState(false)
+  const [resendCooldown, setResendCooldown] = useState(0)
   const [isGoogleLoading, setIsGoogleLoading] = useState(false)
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(signUpSchema) })
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined
+    const timer = window.setInterval(() => {
+      setResendCooldown((current) => Math.max(0, current - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [resendCooldown])
 
   async function onSubmit(values) {
     setError('')
@@ -40,6 +49,7 @@ export default function SignUpPage() {
         setSuccess('Account created. You can now submit a company application.')
       } else {
         setPendingConfirmationEmail(values.email.trim())
+        setResendCooldown(60)
         setSuccess('Account created. A confirmation email was requested. Check your inbox and spam folder; if it does not arrive, use the resend button below.')
       }
     } catch (signUpError) {
@@ -55,6 +65,7 @@ export default function SignUpPage() {
     try {
       await resendSignUpConfirmation(pendingConfirmationEmail)
       setSuccess('A confirmation email was requested again. Check your inbox and spam folder.')
+      setResendCooldown(60)
     } catch (resendError) {
       setError(resendError.message || 'Unable to resend the confirmation email.')
     } finally {
@@ -135,10 +146,14 @@ export default function SignUpPage() {
           <button
             type="button"
             onClick={handleResendConfirmation}
-            disabled={isResendingConfirmation || isSubmitting || isGoogleLoading}
+            disabled={isResendingConfirmation || resendCooldown > 0 || isSubmitting || isGoogleLoading}
             className="mt-3 w-full rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-semibold hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isResendingConfirmation ? 'Sending confirmation...' : 'Resend confirmation email'}
+            {isResendingConfirmation
+              ? 'Sending confirmation...'
+              : resendCooldown > 0
+                ? `Resend available in ${resendCooldown}s`
+                : 'Resend confirmation email'}
           </button>
         )}
 

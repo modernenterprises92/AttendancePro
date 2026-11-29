@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -18,6 +18,7 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [confirmationMessage, setConfirmationMessage] = useState('')
   const [isResendingConfirmation, setIsResendingConfirmation] = useState(false)
+  const [resendCooldown, setResendCooldown] = useState(0)
   const [isGoogleLoading, setIsGoogleLoading] = useState(false)
   const {
     register,
@@ -26,6 +27,14 @@ export default function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(loginSchema) })
   const emailForResend = watch('email')
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined
+    const timer = window.setInterval(() => {
+      setResendCooldown((current) => Math.max(0, current - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [resendCooldown])
 
   async function onSubmit(values) {
     setError('')
@@ -41,12 +50,18 @@ export default function LoginPage() {
   async function handleResendConfirmation() {
     const email = emailForResend?.trim()
     if (!email) return
+    const emailResult = z.string().trim().email().safeParse(email)
+    if (!emailResult.success) {
+      setError('Enter a valid email address.')
+      return
+    }
     setError('')
     setConfirmationMessage('')
     setIsResendingConfirmation(true)
     try {
       await resendSignUpConfirmation(email)
       setConfirmationMessage('A confirmation email was requested. Check your inbox and spam folder.')
+      setResendCooldown(60)
     } catch (resendError) {
       setError(resendError.message || 'Unable to resend the confirmation email.')
     } finally {
@@ -158,10 +173,14 @@ export default function LoginPage() {
         <button
           type="button"
           onClick={handleResendConfirmation}
-          disabled={!emailForResend?.trim() || isResendingConfirmation || isSubmitting || isGoogleLoading}
+          disabled={!emailForResend?.trim() || isResendingConfirmation || resendCooldown > 0 || isSubmitting || isGoogleLoading}
           className="mt-3 w-full rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-semibold hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {isResendingConfirmation ? 'Sending confirmation...' : 'Resend confirmation email'}
+          {isResendingConfirmation
+            ? 'Sending confirmation...'
+            : resendCooldown > 0
+              ? `Resend available in ${resendCooldown}s`
+              : 'Resend confirmation email'}
         </button>
 
         <div className="my-5 flex items-center gap-3 text-xs text-slate-500">

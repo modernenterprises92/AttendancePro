@@ -1,8 +1,16 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+function getCorsHeaders(request: Request) {
+  const allowedOrigins = (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+  const origin = request.headers.get('Origin') ?? ''
+  const allowedOrigin = allowedOrigins.includes(origin) ? origin : ''
+  return {
+    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  }
 }
 
 function hasSecureFaceProvider(providerUrl: string | undefined, providerSecret: string | undefined) {
@@ -15,6 +23,17 @@ function hasSecureFaceProvider(providerUrl: string | undefined, providerSecret: 
 }
 
 Deno.serve(async (request) => {
+  const corsHeaders = getCorsHeaders(request)
+  if (
+    (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '').trim() &&
+    request.headers.get('Origin') &&
+    !corsHeaders['Access-Control-Allow-Origin']
+  ) {
+    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
+      status: 403,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
   if (request.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }
@@ -155,7 +174,12 @@ Deno.serve(async (request) => {
         'Authorization': `Bearer ${providerSecret}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ image_url: signed.data.signedUrl }),
+      body: JSON.stringify({
+        image_url: signed.data.signedUrl,
+        employee_id: employee.id,
+        attendance_record_id: recordId,
+        company_id: companyId,
+      }),
     })
 
     if (!providerResponse.ok) {
@@ -172,13 +196,39 @@ Deno.serve(async (request) => {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
-    const verified = providerPayload?.verified === true
+    const identityVerified = providerPayload?.identity_verified === true
+    const subjectId =
+      typeof providerPayload?.subject_id === 'string' && providerPayload.subject_id.trim()
+        ? providerPayload.subject_id.trim()
+        : null
+    const employeeSubjectId = await admin
+      .from('employees')
+      .select('biometric_subject_id')
+      .eq('id', record.employee_id)
+      .eq('company_id', companyId)
+      .maybeSingle()
+    const enrolledSubjectId = employeeSubjectId.data?.biometric_subject_id ?? null
+    const verified =
+      providerPayload?.verified === true &&
+      identityVerified &&
+      subjectId !== null &&
+      enrolledSubjectId !== null &&
+      subjectId === enrolledSubjectId
     const livenessVerified = providerPayload?.liveness_verified === true
     const confidence =
       typeof providerPayload?.confidence === 'number' && Number.isFinite(providerPayload.confidence)
         ? providerPayload.confidence
         : null
     const verificationStatus = verified && livenessVerified ? 'VERIFIED' : 'FAILED'
+
+    const requestId =
+      typeof providerPayload?.request_id === 'string'
+        ? providerPayload.request_id
+        : null
+    const providerModel =
+      typeof providerPayload?.model === 'string'
+        ? providerPayload.model
+        : null
 
     const { error: verificationUpdateError } = await admin
       .from('attendance_verifications')
@@ -187,7 +237,18 @@ Deno.serve(async (request) => {
         verification_status: verificationStatus,
         confidence,
         liveness_verified: livenessVerified,
-        provider_payload: { verified, liveness_verified: livenessVerified, confidence },
+        provider_request_id: requestId,
+        provider_subject_id: subjectId,
+        provider_model: providerModel,
+        provider_payload: {
+          verified,
+          identity_verified: identityVerified,
+          subject_id: subjectId,
+          liveness_verified: livenessVerified,
+          confidence,
+          request_id: requestId,
+          model: providerModel,
+        },
         verified_at: new Date().toISOString(),
       })
       .eq('attendance_record_id', recordId)

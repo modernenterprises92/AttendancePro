@@ -1,6 +1,6 @@
 const DB_NAME = 'attendance-pro-offline'
 const STORE_NAME = 'attendance_events'
-const DB_VERSION = 2
+const DB_VERSION = 3
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -21,6 +21,7 @@ function openDatabase() {
       }
       if (!store.indexNames.contains('userId')) store.createIndex('userId', 'userId')
       if (!store.indexNames.contains('companyId')) store.createIndex('companyId', 'companyId')
+      if (!store.indexNames.contains('occurredAt')) store.createIndex('occurredAt', 'occurredAt')
 
       if (event.oldVersion < 2) {
         const cursorRequest = store.openCursor()
@@ -28,6 +29,20 @@ function openDatabase() {
           const cursor = cursorRequest.result
           if (!cursor) return
           if (!cursor.value.userId || !cursor.value.companyId) cursor.delete()
+          cursor.continue()
+        }
+      }
+      if (event.oldVersion < 3) {
+        const cursorRequest = store.openCursor()
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result
+          if (!cursor) return
+          if (!cursor.value.occurredAt) {
+            cursor.update({
+              ...cursor.value,
+              occurredAt: cursor.value.createdAt || new Date().toISOString(),
+            })
+          }
           cursor.continue()
         }
       }
@@ -48,7 +63,10 @@ export async function queueOfflineAttendance(event, userId) {
       ...event,
       userId,
       syncStatus: 'PENDING_SYNC',
-      createdAt: new Date().toISOString(),
+      occurredAt: event.occurredAt || new Date().toISOString(),
+      createdAt: event.createdAt || new Date().toISOString(),
+      lastSyncAttemptAt: event.lastSyncAttemptAt || null,
+      syncError: null,
     })
     transaction.oncomplete = () => resolve(event.idempotencyKey)
     transaction.onerror = () => reject(transaction.error)
@@ -64,10 +82,16 @@ export async function getPendingAttendanceEvents(userId, companyId) {
       .index('userId')
       .getAll(IDBKeyRange.only(userId))
     request.onsuccess = () => {
-      resolve((request.result ?? []).filter((event) =>
-        event.syncStatus === 'PENDING_SYNC' &&
-        event.companyId === companyId
-      ))
+      resolve((request.result ?? [])
+        .filter((event) =>
+          event.syncStatus === 'PENDING_SYNC' &&
+          event.companyId === companyId
+        )
+        .sort((a, b) => {
+          const first = new Date(a.occurredAt || a.createdAt).getTime()
+          const second = new Date(b.occurredAt || b.createdAt).getTime()
+          return first - second
+        }))
     }
     request.onerror = () => reject(request.error)
   })
@@ -93,6 +117,36 @@ export async function markAttendanceEventSynced(idempotencyKey, userId, companyI
     transaction.oncomplete = () => resolve()
     transaction.onerror = () => reject(ownershipError || transaction.error || new Error('Unable to remove the synced attendance event.'))
     transaction.onabort = () => reject(ownershipError || transaction.error || new Error('Unable to remove the synced attendance event.'))
+  })
+}
+
+export async function markAttendanceEventSyncFailed(idempotencyKey, userId, companyId, syncError) {
+  const db = await openDatabase()
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readwrite')
+    const store = transaction.objectStore(STORE_NAME)
+    const lookup = store.get(idempotencyKey)
+    let ownershipError
+    lookup.onsuccess = () => {
+      const event = lookup.result
+      if (!event) return
+      if (event.userId !== userId || event.companyId !== companyId) {
+        ownershipError = new Error('Cannot update an attendance event belonging to another account.')
+        transaction.abort()
+        return
+      }
+      store.put({
+        ...event,
+        syncStatus: 'PENDING_SYNC',
+        lastSyncAttemptAt: new Date().toISOString(),
+        syncError: typeof syncError === 'string'
+          ? syncError
+          : syncError?.message || 'Unable to synchronize attendance.',
+      })
+    }
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = () => reject(ownershipError || transaction.error)
+    transaction.onabort = () => reject(ownershipError || transaction.error)
   })
 }
 

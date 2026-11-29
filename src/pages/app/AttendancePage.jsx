@@ -8,6 +8,7 @@ import TeamAttendanceManager from '../../components/attendance/TeamAttendanceMan
 import {
   getPendingAttendanceEvents,
   markAttendanceEventSynced,
+  markAttendanceEventSyncFailed,
   queueOfflineAttendance,
 } from '../../lib/offlineAttendanceQueue'
 
@@ -31,7 +32,8 @@ export default function AttendancePage() {
   const [qrScannerOpen, setQrScannerOpen] = useState(false)
   const [qrScannerError, setQrScannerError] = useState('')
   const [generatedQr, setGeneratedQr] = useState(null)
-  const [qrValidity, setQrValidity] = useState(120)
+  const [qrValidityMode, setQrValidityMode] = useState('120')
+  const [customQrSeconds, setCustomQrSeconds] = useState('180')
   const [qrMaxUses, setQrMaxUses] = useState(500)
   const [qrSecondsRemaining, setQrSecondsRemaining] = useState(0)
   const [error, setError] = useState('')
@@ -174,20 +176,53 @@ export default function AttendancePage() {
       setSyncMessage('')
       try {
         const pending = await getPendingAttendanceEvents(user.id, companyId)
+        let syncedCount = 0
+        let failedCount = 0
         for (const event of pending) {
           if (event.userId !== user.id || event.companyId !== companyId) continue
-          const { error: rpcError } = await supabase.rpc('record_attendance_event', {
-            p_company_id: event.companyId,
-            p_event_type: event.eventType,
-            p_idempotency_key: event.idempotencyKey,
-            p_latitude: event.latitude,
-            p_longitude: event.longitude,
-            p_qr_token: event.qrToken,
-          })
-          if (rpcError) throw rpcError
-          await markAttendanceEventSynced(event.idempotencyKey, user.id, companyId)
+          const occurredAt = event.occurredAt || event.createdAt
+          try {
+            const { error: rpcError } = await supabase.rpc('record_attendance_event', {
+              p_company_id: event.companyId,
+              p_event_type: event.eventType,
+              p_idempotency_key: event.idempotencyKey,
+              p_latitude: event.latitude,
+              p_longitude: event.longitude,
+              p_qr_token: event.qrToken,
+              p_occurred_at: occurredAt,
+            })
+            if (rpcError) {
+              await markAttendanceEventSyncFailed(
+                event.idempotencyKey,
+                user.id,
+                companyId,
+                rpcError,
+              )
+              failedCount += 1
+              continue
+            }
+            await markAttendanceEventSynced(event.idempotencyKey, user.id, companyId)
+            syncedCount += 1
+          } catch (eventError) {
+            await markAttendanceEventSyncFailed(
+              event.idempotencyKey,
+              user.id,
+              companyId,
+              eventError,
+            ).catch(() => {})
+            failedCount += 1
+          }
         }
-        if (pending.length && active) setSyncMessage(`${pending.length} offline attendance event(s) synchronized.`)
+        if (active && syncedCount) {
+          setSyncMessage(
+            failedCount
+              ? `${syncedCount} synchronized; ${failedCount} remain pending.`
+              : `${syncedCount} offline attendance event(s) synchronized.`,
+          )
+          await loadAttendance()
+        } else if (active && failedCount) {
+          setSyncMessage(`${failedCount} offline attendance event(s) remain pending.`)
+        }
       } catch (syncError) {
         if (active) setSyncMessage(syncError.message || 'Unable to synchronize pending attendance.')
       }
@@ -198,7 +233,7 @@ export default function AttendancePage() {
       active = false
       window.removeEventListener('online', replay)
     }
-  }, [companyId, user])
+  }, [companyId, user, loadAttendance])
 
   function captureLocation() {
     setLocationError('')
@@ -228,6 +263,7 @@ export default function AttendancePage() {
     setBusy(eventType)
     setError('')
     const idempotencyKey = createIdempotencyKey()
+    const occurredAt = new Date().toISOString()
     const payload = {
       p_company_id: companyId,
       p_event_type: eventType,
@@ -235,6 +271,7 @@ export default function AttendancePage() {
       p_latitude: location?.latitude ?? null,
       p_longitude: location?.longitude ?? null,
       p_qr_token: ['CHECK_IN', 'CHECK_OUT'].includes(eventType) ? qrToken.trim() || null : null,
+      p_occurred_at: occurredAt,
     }
     if (!navigator.onLine) {
       if (payload.p_qr_token) {
@@ -249,6 +286,8 @@ export default function AttendancePage() {
         latitude: payload.p_latitude,
         longitude: payload.p_longitude,
         qrToken: payload.p_qr_token,
+        occurredAt,
+        createdAt: occurredAt,
       }, user.id)
       setSyncMessage('Attendance saved offline as PENDING_SYNC.')
       setBusy('')
@@ -263,13 +302,32 @@ export default function AttendancePage() {
     setBusy('')
   }
 
+  function resolveQrValiditySeconds() {
+    if (qrValidityMode !== 'custom') {
+      return Number(qrValidityMode)
+    }
+    const trimmed = String(customQrSeconds).trim()
+    if (!/^\d+$/.test(trimmed)) return null
+    const parsed = Number(trimmed)
+    if (!Number.isSafeInteger(parsed) || parsed < 30 || parsed > 900) {
+      return null
+    }
+    return parsed
+  }
+
   async function createQrToken() {
     if (!supabase || !companyId) return
+    const validSeconds = resolveQrValiditySeconds()
+    if (!validSeconds) {
+      setError('Custom token validity must be a whole number between 30 and 900 seconds.')
+      return
+    }
+
     setBusy('CREATE_QR')
     setError('')
     const { data, error: createError } = await supabase.rpc('create_attendance_qr_token', {
       p_company_id: companyId,
-      p_valid_for_seconds: qrValidity,
+      p_valid_for_seconds: validSeconds,
       p_max_uses: qrMaxUses,
     })
     const tokenRecord = Array.isArray(data) ? data[0] : data
@@ -444,13 +502,36 @@ export default function AttendancePage() {
             <div className="mt-4 flex flex-wrap items-end gap-3">
               <label className="text-sm">
                 Token validity
-                <select value={qrValidity} onChange={(event) => setQrValidity(Number(event.target.value))} className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
-                  <option value={60}>1 minute</option>
-                  <option value={120}>2 minutes</option>
-                  <option value={300}>5 minutes</option>
-                  <option value={900}>15 minutes</option>
+                <select
+                  value={qrValidityMode}
+                  onChange={(event) => {
+                    setError('')
+                    setQrValidityMode(event.target.value)
+                  }}
+                  className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+                >
+                  <option value="60">1 minute</option>
+                  <option value="120">2 minutes</option>
+                  <option value="300">5 minutes</option>
+                  <option value="900">15 minutes</option>
+                  <option value="custom">Custom (seconds)</option>
                 </select>
               </label>
+              {qrValidityMode === 'custom' && (
+                <label className="text-sm">
+                  Custom seconds (30–900)
+                  <input
+                    type="number"
+                    min={30}
+                    max={900}
+                    step={1}
+                    value={customQrSeconds}
+                    onChange={(event) => setCustomQrSeconds(event.target.value)}
+                    placeholder="e.g. 180"
+                    className="mt-1 block w-36 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+                  />
+                </label>
+              )}
               <label className="text-sm">
                 Maximum scans
                 <select value={qrMaxUses} onChange={(event) => setQrMaxUses(Number(event.target.value))} className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">

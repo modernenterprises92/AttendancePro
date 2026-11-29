@@ -77,6 +77,16 @@ npx supabase functions deploy cleanup-attendance-verifications
 
 Face verification ke liye alag provider chahiye. Provider use karne ka faisla ho tabhi uske secrets Supabase mein set karein. Provider set na ho to face verification `UNAVAILABLE` rahegi.
 
+Supabase secrets mein approved browser origins bhi set karein:
+
+```text
+ALLOWED_APP_ORIGINS=https://your-production-domain.example,http://localhost:5173
+FACE_VERIFICATION_URL=https://your-verified-provider.example/verify
+FACE_VERIFICATION_SECRET=YOUR_FACE_PROVIDER_SECRET
+```
+
+Face provider ko `image_url`, `employee_id`, `attendance_record_id` aur `company_id` receive karne chahiye. Employee ki enrolled biometric subject ko `employees.biometric_subject_id` mein save karein. Provider response mein `identity_verified=true`, `subject_id` enrolled subject ke equal, `liveness_verified=true`, aur optional `request_id`, `model`/`confidence` fields honi chahiye. Subject match bina selfie ko verified nahi maana jayega.
+
 Expired selfie cleanup ke liye roz chalne wala trusted scheduler bhi set karna hoga. Scheduler ko yeh endpoint call karna hai:
 
 ```text

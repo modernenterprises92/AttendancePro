@@ -1,11 +1,30 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+function getCorsHeaders(request: Request) {
+  const allowedOrigins = (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+  const origin = request.headers.get('Origin') ?? ''
+  const allowedOrigin = allowedOrigins.includes(origin) ? origin : ''
+  return {
+    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  }
 }
 
 Deno.serve(async (request) => {
+  const corsHeaders = getCorsHeaders(request)
+  if (
+    (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '').trim() &&
+    request.headers.get('Origin') &&
+    !corsHeaders['Access-Control-Allow-Origin']
+  ) {
+    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
+      status: 403,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
   if (request.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
   }

@@ -172,6 +172,21 @@ export default function AttendancePage() {
   const selfieVideoRef = useRef(null)
   const selfieStreamRef = useRef(null)
 
+  function getAttendanceReadinessError(requireAttendanceSelfie = false) {
+    const requirements = []
+    if (selfieProviderConfigured === null) {
+      requirements.push('wait for the face-provider configuration check to finish')
+    } else if (selfieProviderConfigured !== true) {
+      requirements.push('ask your company admin to configure the trusted face provider')
+    }
+    if (!faceEnrolled) requirements.push('complete face enrollment below')
+    if (!consent) requirements.push('check the attendance selfie consent box below')
+    if (requireAttendanceSelfie && selfiePurpose !== 'ATTENDANCE') {
+      requirements.push('capture a fresh attendance selfie instead of an enrollment selfie')
+    }
+    return `Check-in and check-out are blocked until you ${requirements.join('; ')}.`
+  }
+
   const loadAttendance = useCallback(async () => {
     if (!companyId || !supabase || !user) {
       setEmployeeId(null)
@@ -553,7 +568,7 @@ export default function AttendancePage() {
         return
       }
       if (selfieProviderConfigured !== true || !faceEnrolled || !consent) {
-        setError('Active face enrollment, provider availability, and attendance selfie consent are required.')
+        setError(getAttendanceReadinessError())
         setBusy('')
         return
       }
@@ -1024,7 +1039,7 @@ export default function AttendancePage() {
       !pendingAttendanceAttempt.verificationId &&
       (selfieProviderConfigured !== true || !faceEnrolled || !consent || selfiePurpose !== 'ATTENDANCE')
     ) {
-      setError('Active face enrollment, provider availability, and attendance selfie consent are required.')
+      setError(getAttendanceReadinessError(true))
       return
     }
     setBusy('SELFIE')
@@ -1600,6 +1615,9 @@ export default function AttendancePage() {
           </p>
           <p className="mt-3 text-sm text-slate-300">
             Face enrollment status: {biometricDeletionPending ? 'Provider deletion pending' : faceEnrolled ? 'Enrolled' : 'Not enrolled'}.
+          </p>
+          <p className="mt-1 text-sm text-slate-300">
+            Face-provider configuration: {selfieProviderConfigured === null ? 'Checking' : selfieProviderConfigured ? 'Configured' : 'Unavailable or not configured'}.
           </p>
           <label className="mt-4 flex items-start gap-3 text-sm text-slate-300">
             <input type="checkbox" checked={enrollmentConsent} onChange={(event) => setEnrollmentConsent(event.target.checked)} className="mt-1" />

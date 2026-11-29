@@ -1,25 +1,51 @@
-# Biometric Provider Adapter Setup
+# Biometric Provider Adapter ki Setup
 
-## Important
+## Zaroori baat
 
-Attendance Pro does not simulate face matching or liveness. Until a real provider implements this contract and is configured, enrollment and selfie verification are unavailable. Selfie verification is optional: attendance may be recorded without a face result, but it remains unverified.
+Attendance Pro khud face matching ya liveness simulate nahi karta. Jab tak koi asal provider is contract ko implement karke configure na ho, face enrollment aur selfie verification available nahi honge. Selfie verification optional hai: face verification ke baghair bhi attendance record ho sakti hai, lekin usay verified nahi maana jayega.
 
-The provider receives temporary private image URLs and employee/company identifiers. Complete a privacy, data-processing, retention, residency, and security review with the provider before enabling it.
+Provider ko waqti private image URLs aur employee/company identifiers milte hain. Provider enable karne se pehle privacy, data processing, retention, data residency aur security ka jaiza zaroor lein.
 
-## Required Supabase secrets
+## Supabase ke zaroori secrets
 
-Configure these only as Supabase Edge Function secrets:
+In secrets ko sirf Supabase Edge Function secrets mein configure karein:
 
-| Secret | Requirement |
+| Secret | Zaroorat |
 |---|---|
-| `FACE_VERIFICATION_URL` | HTTPS endpoint implementing `enroll`, `verify`, and `delete` actions. |
-| `FACE_VERIFICATION_SECRET` | High-entropy shared secret used for request bearer authentication and response HMAC verification. |
-| `FACE_VERIFICATION_MIN_CONFIDENCE` | Optional decimal from `0` to `1`; defaults to `0.8`. Confirm that the provider uses this scale. |
-| `ALLOWED_APP_ORIGINS` | Comma-separated exact trusted browser origins. |
+| `FACE_VERIFICATION_URL` | HTTPS endpoint jo `enroll`, `verify`, aur `delete` actions implement karta ho. |
+| `FACE_VERIFICATION_SECRET` | Lamba aur mushkil se guess hone wala shared secret; request bearer authentication aur response HMAC verification ke liye. |
+| `FACE_VERIFICATION_MIN_CONFIDENCE` | Ikhtiyari decimal value `0` se `1` tak; default `0.8` hai. Tasdeeq karein ke provider bhi yehi scale use karta ho. |
+| `ALLOWED_APP_ORIGINS` | Comma se alag kiye gaye exact, trusted browser origins. |
 
-Do not set these as `VITE_` variables. Never expose the Supabase service-role key or provider secret in browser code, logs, source control, or support tickets.
+In values ko `VITE_` variables mein na rakhein. Supabase service-role key ya provider secret ko browser code, logs, source control, ya support tickets mein kabhi expose na karein.
 
-Deploy:
+### Har secret kahan se milega?
+
+| Secret | Kahan se milega / kaise banega | Example value |
+|---|---|---|
+| `FACE_VERIFICATION_URL` | Yeh Supabase se nahi milta. Aapko ek face-provider bridge/API banana ya provider se lena hoga, phir usay Vercel, Render, Railway, ya apne HTTPS server par host karna hoga. Is project ko ek endpoint chahiye jo request ke `action` ke mutabiq `enroll`, `verify`, aur `delete` teenon kaam sambhale. | `https://face-api.example.com/adapter` |
+| `FACE_VERIFICATION_SECRET` | Yeh aap khud randomly generate karein. Wahi secret Supabase Edge Function aur apne bridge/API ke server-side secret settings dono mein set karein. Isay password ki tarah private rakhein. | PowerShell se banayi hui 64-character hexadecimal value; har environment ke liye alag value banana behtar hai. |
+| `FACE_VERIFICATION_MIN_CONFIDENCE` | Yeh aapki verification policy ka threshold hai. `0` se `1` ke darmiyan decimal dein. `0.8` ka matlab provider ke score scale par kam-se-kam 0.8 score chahiye; yeh zaroori nahi ke har provider isay bilkul “80 percent” ke taur par define kare. | `0.8` |
+| `ALLOWED_APP_ORIGINS` | Apni deployed Attendance Pro website ka exact origin browser ke address bar se copy karein. Local Vite development ke liye `http://localhost:5173` shamil kar sakte hain. Multiple origins ko comma se alag karein; URL ke aakhir mein path, `/`, ya spaces na dein. | `https://attendance-pro-liard.vercel.app,http://localhost:5173` |
+
+`FACE_VERIFICATION_URL` ke liye `example.com` sirf misaal hai, chalne wala provider nahi. Agar aapke paas bridge/API nahi hai to yeh URL abhi maujood nahi hoga aur face verification configure nahi ho sakti. Sirf kisi provider ka aam `/verify` endpoint dena kaafi nahi hoga jab tak woh isi endpoint par `enroll`, `verify`, aur `delete` actions ka contract poora na kare.
+
+256-bit random secret banane ke liye PowerShell mein yeh command chala sakte hain:
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$rng.Dispose()
+$secret = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+$secret
+```
+
+Is command se nikli value ko sirf apne password manager ya private server settings mein save karein. Isay chat, GitHub, frontend `.env`, `VITE_` variable, ya screenshot mein share na karein.
+
+Values Supabase Dashboard ke **Project Settings → Edge Functions → Secrets** mein add karein. `ALLOWED_APP_ORIGINS` mein production domain bilkul wahi hona chahiye jo employee browser mein kholte hain; Vercel preview ka alag domain ho to use bhi alag se add karein.
+
+Deploy karne ke commands:
 
 ```powershell
 npx supabase functions deploy manage-biometric-enrollment
@@ -30,16 +56,16 @@ npx supabase functions deploy cleanup-attendance-verifications
 
 ## Request contract
 
-All actions are POST JSON requests to `FACE_VERIFICATION_URL`. The Edge Function adds:
+Tamam actions `FACE_VERIFICATION_URL` par POST JSON requests bhejte hain. Edge Function ye headers shamil karta hai:
 
 ```http
 Authorization: Bearer <FACE_VERIFICATION_SECRET>
 Content-Type: application/json
 ```
 
-The `challenge_id` is a fresh UUID for each request. When an image is included, the provider receives a 60-second signed URL. Fetch it promptly; do not log, persist, share, or reuse it.
+Har request ke liye naya `challenge_id` UUID hota hai. Agar request mein image ho, provider ko 60-second ka signed URL diya jata hai. Is URL ko foran fetch karein; isay log, save, share, ya dobara istemal na karein.
 
-### Enrollment
+### Face enrollment
 
 ```json
 {
@@ -52,7 +78,7 @@ The `challenge_id` is a fresh UUID for each request. When an image is included, 
 }
 ```
 
-Successful response body:
+Kamyaab response body:
 
 ```json
 {
@@ -67,9 +93,9 @@ Successful response body:
 }
 ```
 
-Re-enrollment includes the existing subject ID. The provider should atomically replace or securely delete the old provider-side template. The application stores only the opaque subject ID and enrollment/consent status.
+Dobara enrollment ke waqt pehle se maujood subject ID bhi bheji jati hai. Provider ko purana template atomically replace karna ya provider ke paas se mehfooz tareeqe se delete karna chahiye. Application sirf opaque subject ID aur enrollment/consent status store karti hai.
 
-### Attendance verification
+### Attendance face verification
 
 ```json
 {
@@ -82,7 +108,7 @@ Re-enrollment includes the existing subject ID. The provider should atomically r
 }
 ```
 
-Successful match response body:
+Match kamyaab ho to response body:
 
 ```json
 {
@@ -98,9 +124,9 @@ Successful match response body:
 }
 ```
 
-The Edge Function independently requires the returned subject ID to equal the employee’s currently enrolled subject and confidence to meet the configured threshold. Client input cannot set trusted verification fields.
+Edge Function alag se check karta hai ke response mein aane wali subject ID employee ki mojooda enrolled subject ID ke barabar ho aur confidence configured threshold tak pohanchta ho. Client bheji hui values se trusted verification fields set nahi kiye ja sakte.
 
-### Template deletion
+### Template delete karna
 
 ```json
 {
@@ -112,7 +138,7 @@ The Edge Function independently requires the returned subject ID to equal the em
 }
 ```
 
-Successful deletion response body:
+Kamyaab deletion response body:
 
 ```json
 {
@@ -123,42 +149,42 @@ Successful deletion response body:
 }
 ```
 
-The app considers a template deleted only after `deleted` is exactly `true`. If the provider is unavailable or does not confirm deletion, consent is revoked locally and deletion remains visibly pending for retry.
+App template ko tabhi deleted samajhti hai jab `deleted` ki value bilkul `true` ho. Agar provider unavailable ho ya deletion confirm na kare, consent app mein foran revoke ho jata hai aur deletion status retry ke liye pending nazar aata hai.
 
-## Required response authentication and freshness
+## Response authentication aur freshness ki sharaait
 
-For every success response, sign the exact UTF-8 response body bytes before JSON parsing:
+Har successful response ke liye, JSON parse karne se pehle, exact UTF-8 response body bytes par signature banayein:
 
 ```text
 signature = lowercase_hex(HMAC-SHA256(FACE_VERIFICATION_SECRET, raw_response_body))
 ```
 
-Return the signature header:
+Response mein yeh signature header bhejein:
 
 ```http
 X-Face-Provider-Signature: sha256=<64 lowercase hexadecimal characters>
 ```
 
-Every response must contain:
+Har response mein yeh cheezein lazmi hain:
 
-- The exact `challenge_id` from that request.
-- `issued_at` in parseable RFC 3339/ISO timestamp form. The app allows at most 30 seconds in the future and rejects responses older than 120 seconds.
-- A non-empty provider `request_id`, no longer than 200 characters. It must be unique for provider operations.
-- Action-specific fields listed above.
+- Usi request ka bilkul wahi `challenge_id`.
+- Parse hone wala RFC 3339/ISO timestamp `issued_at`. App mustaqbil mein 30 seconds se zyada aane wale timestamps aur 120 seconds se purane responses reject karti hai.
+- Ghair-khaali provider `request_id`, jo 200 characters se zyada na ho. Provider operations ke liye yeh unique hona chahiye.
+- Upar diye gaye action ke mutabiq tamam fields.
 
-The response body is limited to 32 KiB. Provider requests time out after 15 seconds. A timeout, invalid signature, stale challenge, missing request ID, wrong subject, failed liveness, or low confidence is not a successful verification.
+Response body ki maximum size 32 KiB hai. Provider requests 15 seconds ke baad timeout ho jati hain. Timeout, invalid signature, purana challenge, missing request ID, ghalat subject, failed liveness, ya kam confidence ko kamyaab verification nahi maana jayega.
 
-## Provider and privacy requirements
+## Provider aur privacy ki sharaait
 
-- Keep biometric templates on the provider side in a protected, tenant-safe store.
-- Bind subject IDs to the employee and company identifiers passed by the server.
-- Do not use client-submitted confidence, identity, liveness, or verified fields.
-- Securely delete transient selfies after processing unless a separately approved retention policy requires otherwise.
-- Do not log signed URLs, image data, secrets, or templates.
-- Support idempotent deletion/retry; deletion can be retried after an ambiguous network timeout.
-- Test incorrect employee, incorrect subject, liveness failure, threshold boundary, replayed/stale challenge, wrong HMAC, timeout, provider outage, re-enrollment and deletion before production.
-- Keep provider request IDs and non-biometric audit metadata only as long as needed by the organization’s audit policy.
+- Biometric templates provider ke paas protected aur tenant-safe storage mein rakhein.
+- Subject IDs ko server se milne wale employee aur company identifiers ke saath bind karein.
+- Client se bheji gayi confidence, identity, liveness, ya verified values par bharosa na karein.
+- Processing ke baad temporary selfies ko mehfooz tareeqe se delete karein, siwaye is surat ke ke alag se manzoor-shuda retention policy laagu ho.
+- Signed URLs, image data, secrets, ya templates ko logs mein na likhein.
+- Idempotent deletion/retry support karein; agar network timeout ke baad deletion ka natija wazeh na ho to dobara koshish mumkin honi chahiye.
+- Production se pehle ghalat employee, ghalat subject, liveness failure, threshold boundary, replay/purana challenge, ghalat HMAC, timeout, provider outage, re-enrollment aur deletion test karein.
+- Provider request IDs aur biometric ke baghair audit metadata ko sirf utni muddat rakhein jitni organization ki audit policy ke liye zaroori ho.
 
-## Status and deployment
+## Status aur deployment
 
-The repository provides the application-side adapter, not a provider implementation. No provider credentials are included, and no live provider call has been made. Validate the provider contract in a staging environment before enabling it for real employees.
+Repository mein application-side adapter diya gaya hai, provider implementation nahi. Provider credentials shamil nahi hain aur kisi live provider ko call nahi ki gayi. Asal employees ke liye feature enable karne se pehle staging environment mein provider contract validate karein.

@@ -20,7 +20,7 @@ function formatTime(value) {
   return value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'
 }
 
-export default function TeamAttendanceManager({ companyId }) {
+export default function TeamAttendanceManager({ companyId, onFaceRequirementChanged }) {
   const [date, setDate] = useState(localDateValue)
   const [employees, setEmployees] = useState([])
   const [records, setRecords] = useState([])
@@ -29,6 +29,7 @@ export default function TeamAttendanceManager({ companyId }) {
   const [form, setForm] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [savingFaceRequirementFor, setSavingFaceRequirementFor] = useState('')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -37,7 +38,7 @@ export default function TeamAttendanceManager({ companyId }) {
 
     const employeeResult = await supabase
       .from('employees')
-      .select('id,employee_code,full_name,email')
+      .select('id,employee_code,full_name,email,attendance_face_verification_required')
       .eq('company_id', companyId)
       .eq('employment_status', 'ACTIVE')
       .order('full_name')
@@ -163,6 +164,39 @@ export default function TeamAttendanceManager({ companyId }) {
     setSaving(false)
   }
 
+  async function toggleFaceRequirement(employee) {
+    const required = employee.attendance_face_verification_required !== false
+    const nextRequired = !required
+    if (!nextRequired && !window.confirm(`Allow ${employee.full_name} to record attendance without face verification? This exemption will be audit logged.`)) {
+      return
+    }
+
+    const reason = window.prompt('Enter an audit reason (5-500 characters).')
+    if (reason === null) return
+    if (reason.trim().length < 5 || reason.trim().length > 500) {
+      setError('The audit reason must be between 5 and 500 characters.')
+      return
+    }
+
+    setSavingFaceRequirementFor(employee.id)
+    setError('')
+    setSuccess('')
+    const { error: requirementError } = await supabase.rpc('set_employee_face_verification_required', {
+      p_company_id: companyId,
+      p_employee_id: employee.id,
+      p_required: nextRequired,
+      p_reason: reason.trim(),
+    })
+    if (requirementError) {
+      setError(requirementError.message)
+    } else {
+      onFaceRequirementChanged?.(employee.id, nextRequired)
+      setSuccess(`Face verification is now ${nextRequired ? 'required' : 'not required'} for ${employee.full_name}. The change was audit logged.`)
+      await loadAttendance()
+    }
+    setSavingFaceRequirementFor('')
+  }
+
   const recordByEmployee = new Map(records.map((record) => [record.employee_id, record]))
   const verificationsByRecord = new Map()
   verificationHistory.forEach((verification) => {
@@ -211,6 +245,7 @@ export default function TeamAttendanceManager({ companyId }) {
             <thead className="text-slate-400">
               <tr>
                 <th className="p-2">Employee</th>
+                <th className="p-2">Face verification</th>
                 <th className="p-2">Status</th>
                 <th className="p-2">Check in</th>
                 <th className="p-2">Check out</th>
@@ -226,6 +261,21 @@ export default function TeamAttendanceManager({ companyId }) {
                     <td className="p-2">
                       <p className="font-medium">{employee.full_name}</p>
                       <p className="text-xs text-slate-500">{employee.employee_code}</p>
+                    </td>
+                    <td className="p-2">
+                      <p className="text-xs">{employee.attendance_face_verification_required ? 'Required' : 'Admin-exempt'}</p>
+                      <button
+                        type="button"
+                        disabled={Boolean(savingFaceRequirementFor) || saving}
+                        onClick={() => toggleFaceRequirement(employee)}
+                        className="mt-1 rounded-md border border-slate-700 px-2 py-1 text-xs disabled:opacity-50"
+                      >
+                        {savingFaceRequirementFor === employee.id
+                          ? 'Saving...'
+                          : employee.attendance_face_verification_required
+                            ? 'Allow without face'
+                            : 'Require face'}
+                      </button>
                     </td>
                     <td className="p-2">{record?.status ?? 'NOT_RECORDED'}</td>
                     <td className="p-2">{formatTime(record?.check_in_at)}</td>

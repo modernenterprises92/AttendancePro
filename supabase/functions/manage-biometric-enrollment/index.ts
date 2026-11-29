@@ -68,7 +68,7 @@ Deno.serve(async (request) => {
     }
     let employeeQuery = admin
       .from('employees')
-      .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_consent_at,biometric_consent_revoked_at,biometric_enrollment_status,biometric_deletion_pending')
+      .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_consent_at,biometric_consent_revoked_at,biometric_enrollment_status,biometric_deletion_pending,attendance_face_verification_required')
       .eq('company_id', companyId)
     employeeQuery = retryDelete
       ? employeeQuery.eq('id', body.employee_id)
@@ -85,6 +85,7 @@ Deno.serve(async (request) => {
           && employee.biometric_consent_at !== null
           && employee.biometric_consent_revoked_at === null
           && employee.biometric_deletion_pending === false,
+        face_verification_required: employee.attendance_face_verification_required !== false,
         deletion_pending: employee.biometric_deletion_pending,
       }, 200, corsHeaders)
     }

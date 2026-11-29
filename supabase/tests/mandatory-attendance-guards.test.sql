@@ -1,6 +1,6 @@
 begin;
 
-select plan(6);
+select plan(7);
 
 select set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
@@ -50,6 +50,15 @@ select throws_ok(
   'P0001',
   'Company admin permission required',
   'admin correction requires company admin membership'
+);
+
+select throws_ok(
+  $$select public.set_employee_face_verification_required(
+    gen_random_uuid(), gen_random_uuid(), false, 'test exemption'
+  )$$,
+  'P0001',
+  'Company admin permission required',
+  'only a company admin can change an employee face-verification requirement'
 );
 
 select ok(

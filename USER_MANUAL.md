@@ -56,9 +56,9 @@ Employee ka access rokne ke liye **Employees** list mein **Deactivate** action u
 
 1. Sidebar se **Attendance** page kholein.
 2. Company ki location policy ke mutabiq **Capture GPS** dabayein aur browser location permission allow karein.
-3. Duty shuru karte waqt **Check in** dabayein. Attempt start hota hai; fresh selfie capture karke **Verify face & finalize attendance** dabayein. Final server confirmation se pehle attendance recorded nahi hoti.
+3. Duty shuru karte waqt **Check in** dabayein. Agar aapke liye face verification required hai, attempt start karke fresh selfie capture karein aur **Verify face & finalize attendance** dabayein. Agar Company Admin ne aapko exempt kiya hai, attempt bina selfie ke server par finalize hoga. Final server confirmation se pehle attendance recorded nahi hoti.
 4. Break shuru aur khatam karte waqt **Break start** aur **Break end** dabayein.
-5. Duty khatam hone par **Check out** dabayein aur ek alag fresh selfie verify/finalize karein.
+5. Duty khatam hone par **Check out** dabayein; face verification required ho to ek alag fresh selfie verify/finalize karein.
 6. **Recent events** section mein apne attendance events aur unka sync status check karein.
 
 GPS capture ke liye browser/device location permission aur secure HTTPS connection zaroori hai. Active geofence ho to ordinary attendance policy ke mutabiq check-in/check-out geofence ke andar GPS se accept hota hai. QR diya ho to QR valid hona aur GPS allowed geofence ke andar hona dono zaroori hain. Site QR ke liye employee ko usi branch se linked hona chahiye aur us site ka geofence match hona chahiye.
@@ -67,7 +67,7 @@ GPS capture ke liye browser/device location permission aur secure HTTPS connecti
 
 ### Offline attendance
 
-- Offline CHECK_IN/CHECK_OUT queue ya replay nahi hote; online wapas aane par naya attempt aur fresh selfie required hai.
+- Offline CHECK_IN/CHECK_OUT queue ya replay nahi hote; online wapas aane par naya server attempt required hai (fresh selfie sirf jab face verification required ho).
 - Purane offline CHECK_IN/CHECK_OUT queue items blocked rehte hain, unka reason dikhaya jata hai, aur unhe attendance mein convert nahi kiya jata.
 - Sirf compatible BREAK_START/BREAK_END events offline queue ho sakte hain; replay par server active session aur event sequence dobara validate karta hai.
 - QR attendance ke liye internet aur valid token zaroori hai.
@@ -78,9 +78,9 @@ GPS capture ke liye browser/device location permission aur secure HTTPS connecti
 2. Preset ya custom calendar duration choose kare; maximum scan limit optional hai. Server-generated QR ka token database mein hash hota hai. Naya code replace karne par purana code atomically revoke hota hai.
 3. Admin QR download/print/share kar sakta hai. Management list mein scope, site, owner ID, expiry, usage aur status dekhein; scan history se attendance events inspect karein.
 4. Employee **Scan QR with camera** use kare ya token manually enter kare, phir GPS capture karke check-in/check-out attempt start kare. QR attendance online-only hai; QR token kabhi geofence ko bypass nahi karta. Server QR, employee/company/site, active branch, usage, idempotency, sequence aur matching active geofence enforce karta hai.
-5. Employee ko pehle active face enrollment chahiye. Har CHECK_IN aur CHECK_OUT ke liye nayi selfie, provider identity match, liveness aur configured confidence threshold pass hona zaroori hai. Provider unavailable/fail, missing enrollment/consent, upload failure ya invalid result par attendance record/event nahi banta. Selfie upload apne aap verification nahi hai.
+5. Face verification-required employee ko pehle active face enrollment chahiye. Har CHECK_IN aur CHECK_OUT ke liye nayi selfie, provider identity match, liveness aur configured confidence threshold pass hona zaroori hai. Provider unavailable/fail, missing enrollment/consent, upload failure ya invalid result par attendance record/event nahi banta. Selfie upload apne aap verification nahi hai.
 6. Consent withdraw karne par local enrollment turant revoke hoti hai aur provider template deletion request hoti hai. Provider unavailable ho to deletion `pending` dikhegi; employee ya Company Admin retry kar sakta hai.
-7. Admin **Attendance → Team attendance** mein event-specific face verification status, confidence, liveness aur provider request ID dekh sakta hai. Status correction allowed hai, lekin admin manually check-in/out time create ya change nahi kar sakta.
+7. Company Admin **Attendance → Team attendance** mein per-employee **Allow without face / Require face** control use kar sakta hai. Har change ke liye reason dena hota hai; exemption audit logged hoti hai. Admin event-specific face verification status, confidence, liveness aur provider request ID bhi dekh sakta hai. Status correction allowed hai, lekin admin manually check-in/out time create ya change nahi kar sakta.
 
 Provider ko implement/configure karne ke liye [BIOMETRIC_PROVIDER_SETUP.md](./BIOMETRIC_PROVIDER_SETUP.md) dekhein. Frontend mein provider secret ya service-role key kabhi na rakhein. Face matching internet ke bina nahi hoti.
 

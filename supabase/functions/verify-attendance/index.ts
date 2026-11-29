@@ -63,7 +63,7 @@ Deno.serve(async (request) => {
       }
       const { data: employee, error: employeeError } = await admin
         .from('employees')
-        .select('id,employment_status,biometric_enrollment_status,biometric_consent_at,biometric_consent_revoked_at,biometric_deletion_pending')
+        .select('id,employment_status,biometric_enrollment_status,biometric_consent_at,biometric_consent_revoked_at,biometric_deletion_pending,attendance_face_verification_required')
         .eq('company_id', body.company_id)
         .eq('user_id', userData.user.id)
         .maybeSingle()
@@ -75,6 +75,7 @@ Deno.serve(async (request) => {
           && employee.biometric_consent_at !== null
           && employee.biometric_consent_revoked_at === null
           && employee.biometric_deletion_pending === false,
+        face_verification_required: employee?.attendance_face_verification_required !== false,
       }, 200, corsHeaders)
     }
 
@@ -116,7 +117,7 @@ Deno.serve(async (request) => {
     const [employeeResult, membershipResult, companyResult, photoResult, verificationResult] = await Promise.all([
       admin
         .from('employees')
-        .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_enrollment_status,biometric_consent_at,biometric_consent_revoked_at,biometric_deletion_pending')
+        .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_enrollment_status,biometric_consent_at,biometric_consent_revoked_at,biometric_deletion_pending,attendance_face_verification_required')
         .eq('id', attempt.employee_id)
         .eq('company_id', companyId)
         .maybeSingle(),
@@ -161,6 +162,9 @@ Deno.serve(async (request) => {
     }
     if (!membershipResult.data || companyResult.data?.status !== 'ACTIVE') {
       return jsonResponse({ error: 'Active company membership is required' }, 403, corsHeaders)
+    }
+    if (!employee.attendance_face_verification_required) {
+      return jsonResponse({ error: 'Attendance face verification is disabled for this employee by company policy' }, 409, corsHeaders)
     }
     if (
       employee.biometric_enrollment_status !== 'ACTIVE' ||

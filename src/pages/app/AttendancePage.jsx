@@ -164,6 +164,7 @@ export default function AttendancePage() {
   const [selfieUploadStage, setSelfieUploadStage] = useState('')
   const [selfieProviderConfigured, setSelfieProviderConfigured] = useState(null)
   const [selfieProviderError, setSelfieProviderError] = useState('')
+  const [faceVerificationRequired, setFaceVerificationRequired] = useState(true)
   const [syncMessage, setSyncMessage] = useState('')
   const [pendingAttendanceAttempt, setPendingAttendanceAttempt] = useState(null)
   const qrVideoRef = useRef(null)
@@ -257,6 +258,7 @@ export default function AttendancePage() {
       }
       setPendingAttendanceAttempt({
         ...activeAttemptResult.data,
+        eventType: activeAttemptResult.data.event_type,
         verificationId,
         storagePath,
         verificationStatus: verificationResult.data?.verification_status ?? null,
@@ -417,6 +419,7 @@ export default function AttendancePage() {
         setSelfieProviderError('')
         setSelfieProviderConfigured(data?.provider_configured === true)
         setFaceEnrolled(data?.employee_enrolled === true)
+        setFaceVerificationRequired(data?.face_verification_required !== false)
         setBiometricDeletionPending(data?.deletion_pending === true)
       })
     return () => {
@@ -543,6 +546,24 @@ export default function AttendancePage() {
     )
   }
 
+  async function finalizeExemptAttendanceAttempt(attempt) {
+    setBusy('FINALIZE')
+    setError('')
+    const { error: finalizeError } = await supabase.rpc('finalize_attendance_attempt', {
+      p_attempt_id: attempt.id,
+    })
+    if (finalizeError) {
+      setError(finalizeError.message)
+      setBusy('')
+      return
+    }
+
+    setPendingAttendanceAttempt(null)
+    setSyncMessage(`${attempt.eventType.replace('_', ' ')} recorded under the company-admin face-verification exemption.`)
+    setBusy('')
+    await loadAttendance()
+  }
+
   async function submitEvent(eventType) {
     if (!companyId) {
       setError('No active company membership.')
@@ -558,7 +579,7 @@ export default function AttendancePage() {
     const occurredAt = new Date().toISOString()
     if (['CHECK_IN', 'CHECK_OUT'].includes(eventType)) {
       if (!navigator.onLine) {
-        setError('Check-in and check-out require an internet connection for mandatory face verification; nothing was queued.')
+        setError('Check-in and check-out require an internet connection for server-side attendance finalization; nothing was queued.')
         setBusy('')
         return
       }
@@ -567,7 +588,7 @@ export default function AttendancePage() {
         setBusy('')
         return
       }
-      if (selfieProviderConfigured !== true || !faceEnrolled || !consent) {
+      if (faceVerificationRequired && (selfieProviderConfigured !== true || !faceEnrolled || !consent)) {
         setError(getAttendanceReadinessError())
         setBusy('')
         return
@@ -588,13 +609,18 @@ export default function AttendancePage() {
         setBusy('')
         return
       }
-      setPendingAttendanceAttempt({
+      const attendanceAttempt = {
         id: attemptId,
         eventType,
         idempotencyKey,
         verificationId: null,
         storagePath: null,
-      })
+      }
+      setPendingAttendanceAttempt(attendanceAttempt)
+      if (!faceVerificationRequired) {
+        await finalizeExemptAttendanceAttempt(attendanceAttempt)
+        return
+      }
       setSelfiePurpose('ATTENDANCE')
       setSyncMessage(`${eventType.replace('_', ' ')} attempt started. Capture and verify a fresh selfie; attendance is not recorded yet.`)
       setBusy('')
@@ -1035,6 +1061,10 @@ export default function AttendancePage() {
       setError('Start an attendance attempt and capture its fresh selfie first.')
       return
     }
+    if (!faceVerificationRequired && !pendingAttendanceAttempt.verificationId) {
+      setError('This employee has an admin-approved face-verification exemption; finalize the attempt without a selfie.')
+      return
+    }
     if (
       !pendingAttendanceAttempt.verificationId &&
       (selfieProviderConfigured !== true || !faceEnrolled || !consent || selfiePurpose !== 'ATTENDANCE')
@@ -1280,7 +1310,14 @@ export default function AttendancePage() {
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">My attendance</p>
         <h1 className="mt-2 text-3xl font-bold">Attendance</h1>
 
-        {isCompanyAdmin && <TeamAttendanceManager companyId={companyId} />}
+        {isCompanyAdmin && (
+          <TeamAttendanceManager
+            companyId={companyId}
+            onFaceRequirementChanged={(changedEmployeeId, required) => {
+              if (changedEmployeeId === employeeId) setFaceVerificationRequired(required)
+            }}
+          />
+        )}
 
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {syncMessage && <div role="status" className="mt-5 rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">{syncMessage}</div>}
@@ -1603,21 +1640,26 @@ export default function AttendancePage() {
           </p>
           {pendingAttendanceAttempt && (
             <p role="status" className="mt-3 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">
-              {pendingAttendanceAttempt.eventType.replace('_', ' ')} is awaiting face verification ({pendingAttendanceAttempt.state || 'STARTED'}). No attendance has been recorded.
+              {pendingAttendanceAttempt.eventType.replace('_', ' ')} {faceVerificationRequired
+                ? `is awaiting face verification (${pendingAttendanceAttempt.state || 'STARTED'}). No attendance has been recorded.`
+                : 'is ready for admin-exempt finalization. No attendance has been recorded yet.'}
             </p>
           )}
             </section>
 
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
-          <h2 className="text-xl font-semibold">Required face enrollment and attendance verification</h2>
+          <h2 className="text-xl font-semibold">Face enrollment and attendance verification</h2>
           <p className="mt-2 text-sm text-slate-400">
-            Check-in and check-out require an active face enrollment, explicit selfie consent, and a fresh provider-verified identity and liveness result. Attendance is recorded only after finalization.
+            When face verification is required, check-in and check-out need active enrollment, explicit selfie consent, and a fresh provider-verified identity and liveness result. A company admin may exempt an individual employee; exempt attendance is audit logged and does not create face-verification evidence.
           </p>
           <p className="mt-3 text-sm text-slate-300">
             Face enrollment status: {biometricDeletionPending ? 'Provider deletion pending' : faceEnrolled ? 'Enrolled' : 'Not enrolled'}.
           </p>
           <p className="mt-1 text-sm text-slate-300">
             Face-provider configuration: {selfieProviderConfigured === null ? 'Checking' : selfieProviderConfigured ? 'Configured' : 'Unavailable or not configured'}.
+          </p>
+          <p className="mt-1 text-sm text-slate-300">
+            Attendance face verification: {faceVerificationRequired ? 'Required by company policy' : 'Exempted by a company admin'}.
           </p>
           <label className="mt-4 flex items-start gap-3 text-sm text-slate-300">
             <input type="checkbox" checked={enrollmentConsent} onChange={(event) => setEnrollmentConsent(event.target.checked)} className="mt-1" />
@@ -1670,7 +1712,7 @@ export default function AttendancePage() {
                 <button type="button" disabled={!selfieCameraReady || Boolean(busy)} onClick={takeSelfiePhoto} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Take photo</button>
                 <button type="button" disabled={Boolean(busy)} onClick={stopSelfieCamera} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Cancel camera</button>
               </>
-            ) : pendingAttendanceAttempt && !pendingAttendanceAttempt.verificationId ? (
+            ) : pendingAttendanceAttempt && !pendingAttendanceAttempt.verificationId && faceVerificationRequired ? (
               <button
                 type="button"
                 disabled={selfieProviderConfigured !== true || !faceEnrolled || !consent || Boolean(busy)}
@@ -1683,7 +1725,7 @@ export default function AttendancePage() {
               >
                 {selfieBlob && selfiePurpose === 'ATTENDANCE' ? 'Retake attempt selfie' : 'Capture attempt selfie'}
               </button>
-            ) : (
+            ) : pendingAttendanceAttempt && !faceVerificationRequired && !pendingAttendanceAttempt.verificationId ? null : (
               <button
                 type="button"
                 disabled={selfieProviderConfigured !== true || Boolean(busy)}
@@ -1700,7 +1742,17 @@ export default function AttendancePage() {
             <button type="button" disabled={busy === 'ENROLL' || !selfieBlob || selfiePurpose !== 'ENROLLMENT' || !enrollmentConsent || selfieProviderConfigured !== true} onClick={submitBiometricEnrollment} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
               {busy === 'ENROLL' ? 'Enrolling...' : faceEnrolled ? 'Re-enroll face' : 'Enroll face'}
             </button>
-            {pendingAttendanceAttempt && (
+            {pendingAttendanceAttempt && !faceVerificationRequired && !pendingAttendanceAttempt.verificationId && (
+              <button
+                type="button"
+                disabled={Boolean(busy)}
+                onClick={() => finalizeExemptAttendanceAttempt(pendingAttendanceAttempt)}
+                className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50"
+              >
+                {busy === 'FINALIZE' ? 'Recording attendance...' : 'Finalize exempt attendance'}
+              </button>
+            )}
+            {pendingAttendanceAttempt && (faceVerificationRequired || pendingAttendanceAttempt.verificationId) && (
               <button
                 type="button"
                 disabled={Boolean(busy) || (!selfieBlob && !pendingAttendanceAttempt.verificationId)}

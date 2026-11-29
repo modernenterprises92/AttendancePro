@@ -13,7 +13,7 @@ Yeh attendance aur HR app hai. Website Vercel par chalegi; login aur database Su
 - Company application page now uses the shared app header instead of a duplicate sign-out header.
 - See `AUDIT_REPORT_HI.md` for the files changed and the remaining feature gaps.
 
-**Verification note:** The mandatory face-attendance implementation is source-only and has not been deployed. Build/lint and test results for this revision are recorded in [QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md](./QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md). Production database state must be reconciled before any migration is considered.
+**Verification note:** The face-attendance implementation is source-only and has not been deployed. Build/lint and test results for this revision are recorded in [QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md](./QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md). Production database state must be reconciled before any migration is considered.
 
 ## Abhi kya taiyar hai?
 
@@ -76,7 +76,7 @@ npx supabase functions deploy delete-attendance-verification
 npx supabase functions deploy cleanup-attendance-verifications
 ```
 
-Check-in/check-out ke liye active face enrollment, explicit selfie consent, provider identity match, liveness aur configured confidence threshold mandatory hain. Provider unavailable ho ya verification fail ho to attendance record nahi banega. Is source update ke liye migrations ya Edge Functions deploy nahi kiye gaye.
+Check-in/check-out by default active face enrollment, explicit selfie consent, provider identity match, liveness aur configured confidence threshold require karte hain. Company Admin Team Attendance se kisi active employee ke liye face requirement audit reason ke saath exempt kar sakta hai; exempt attendance event `EXEMPT` ke roop mein audit hota hai. Provider unavailable ho ya required verification fail ho to attendance record nahi banega. Is source update ke liye migrations ya Edge Functions deploy nahi kiye gaye.
 
 Supabase Edge Function secrets mein allowlisted browser origins aur provider URL/secret set karein. `FACE_VERIFICATION_MIN_CONFIDENCE` optional hai; default `0.8`, valid range `0..1`.
 
@@ -89,9 +89,9 @@ FACE_VERIFICATION_MIN_CONFIDENCE=0.8
 
 The adapter contract and exact request/response signatures are documented in [BIOMETRIC_PROVIDER_SETUP.md](./BIOMETRIC_PROVIDER_SETUP.md). Do not manually populate `employees.biometric_subject_id`; employees enroll with explicit consent in Attendance. The backend accepts provider responses only when the raw response body has a valid HMAC signature, matching request challenge, fresh `issued_at`, unique `request_id`, subject match, liveness success, and confidence at or above the configured threshold.
 
-Company Admins manage Company QR/Site QR and active geofences in the app. QR check-in/out requires GPS inside a matching active company/site geofence; remote-attendance permission never bypasses this QR rule. The app uses begin-attempt → fresh selfie → provider verification → atomic finalization. QR use and accepted attendance are written only after every check succeeds.
+Company Admins manage Company QR/Site QR and active geofences in the app. QR check-in/out requires GPS inside a matching active company/site geofence; remote-attendance permission never bypasses this QR rule. When face verification is required, the app uses begin-attempt → fresh selfie → provider verification → atomic finalization. An admin-exempt employee uses the same server-side attempt, sequence, QR/GPS, and atomic finalization checks, without creating selfie evidence.
 
-Apply migrations only after reviewing the target project and migration history. The mandatory face flow requires the new attempt-schema and enforcement migrations, but they are not deployed automatically. Do not rerun either migration against a database where `attendance_attempts` already exists; inspect migration history and actual schema first.
+Apply migrations only after reviewing the target project and migration history. The face flow requires the attempt-schema, enforcement, and admin-exemption migrations, but they are not deployed automatically. Do not rerun migrations against a database where `attendance_attempts` already exists; inspect migration history and actual schema first.
 
 Expired selfie cleanup ke liye roz chalne wala trusted scheduler bhi set karna hoga. Scheduler ko yeh endpoint call karna hai:
 

@@ -146,7 +146,7 @@ begin
 
   if new.verification_id is null then
     if v_face_required
-       or v_attempt.state <> 'STARTED'
+       or v_attempt.state not in ('STARTED', 'VERIFYING', 'REJECTED')
        or v_attempt.verified_at is not null then
       raise exception 'This employee requires verified face evidence for attendance';
     end if;
@@ -212,6 +212,100 @@ before insert on public.attendance_photos
 for each row execute function public.enforce_photo_face_requirement();
 
 revoke all on function public.enforce_photo_face_requirement() from public, anon, authenticated;
+
+create or replace function public.guard_attendance_record_attempt_write()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_attempt_id uuid;
+  v_attempt public.attendance_attempts%rowtype;
+  v_checkin_changed boolean;
+  v_checkout_changed boolean;
+  v_face_required boolean;
+begin
+  if tg_op = 'INSERT' then
+    v_checkin_changed := new.check_in_at is not null;
+    v_checkout_changed := new.check_out_at is not null;
+  else
+    v_checkin_changed := new.check_in_at is distinct from old.check_in_at;
+    v_checkout_changed := new.check_out_at is distinct from old.check_out_at;
+  end if;
+  if not v_checkin_changed and not v_checkout_changed then
+    return new;
+  end if;
+  begin
+    v_attempt_id := nullif(current_setting('app.attendance_attempt_id', true), '')::uuid;
+  exception when invalid_text_representation then
+    v_attempt_id := null;
+  end;
+  if v_attempt_id is null then
+    raise exception 'Check-in/out timestamps may only be written by an attendance finalizer';
+  end if;
+  select * into v_attempt
+  from public.attendance_attempts
+  where id = v_attempt_id
+    and company_id = new.company_id
+    and employee_id = new.employee_id
+    and user_id = auth.uid();
+  if not found then
+    raise exception 'Attendance finalizer attempt does not match this record';
+  end if;
+  select employee.attendance_face_verification_required
+  into v_face_required
+  from public.employees employee
+  where employee.id = v_attempt.employee_id
+    and employee.company_id = v_attempt.company_id
+    and employee.employment_status = 'ACTIVE';
+  if not found then
+    raise exception 'Active employee is required';
+  end if;
+
+  if v_face_required or v_attempt.state = 'VERIFIED' then
+    if v_attempt.state <> 'VERIFIED' or v_attempt.verified_at is null then
+      raise exception 'Verified face evidence is required for this attendance write';
+    end if;
+    if not exists (
+      select 1
+      from public.attendance_verifications verification
+      join public.employees employee
+        on employee.id = verification.employee_id
+       and employee.company_id = verification.company_id
+      where verification.attendance_attempt_id = v_attempt.id
+        and verification.company_id = v_attempt.company_id
+        and verification.employee_id = v_attempt.employee_id
+        and verification.verification_status = 'VERIFIED'
+        and verification.identity_verified
+        and verification.liveness_verified
+        and verification.provider_subject_id = employee.biometric_subject_id
+        and verification.confidence >= verification.minimum_confidence_used
+    ) then
+      raise exception 'Verified identity, liveness, subject, and confidence evidence is required';
+    end if;
+  elsif v_attempt.state not in ('STARTED', 'VERIFYING', 'REJECTED')
+     or v_attempt.verified_at is not null then
+    raise exception 'An unverified or rejected attempt cannot use a face-verification exemption';
+  end if;
+
+  if new.check_in_at is not null and v_checkin_changed
+     and (
+       v_attempt.event_type <> 'CHECK_IN'
+       or new.check_in_at is distinct from v_attempt.created_at
+       or new.idempotency_key <> v_attempt.idempotency_key
+     ) then
+    raise exception 'Check-in timestamp does not match its attendance attempt';
+  end if;
+  if new.check_out_at is not null and v_checkout_changed
+     and (v_attempt.event_type <> 'CHECK_OUT' or new.check_out_at is distinct from v_attempt.created_at) then
+    raise exception 'Check-out timestamp does not match its attendance attempt';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.guard_attendance_record_attempt_write() from public, anon, authenticated;
 
 create or replace function public.finalize_attendance_attempt(p_attempt_id uuid)
 returns uuid
@@ -302,12 +396,12 @@ begin
     raise exception 'Employee branch is not active';
   end if;
 
-  v_face_verified := v_attempt.state = 'VERIFIED';
+  v_face_verified := v_attempt.state = 'VERIFIED' and v_attempt.verified_at is not null;
   if v_employee.attendance_face_verification_required and not v_face_verified then
     raise exception 'A successful face identity and liveness verification is required';
   end if;
   if not v_employee.attendance_face_verification_required
-     and v_attempt.state not in ('STARTED', 'VERIFIED') then
+     and v_attempt.state not in ('STARTED', 'VERIFYING', 'REJECTED', 'VERIFIED') then
     raise exception 'This attendance attempt cannot be finalized; start a new attempt';
   end if;
 
@@ -361,7 +455,8 @@ begin
     ) then
       raise exception 'The verified attendance photo is missing or expired';
     end if;
-  elsif v_attempt.state <> 'STARTED' or v_attempt.verified_at is not null then
+  elsif v_attempt.state not in ('STARTED', 'VERIFYING', 'REJECTED')
+     or v_attempt.verified_at is not null then
     raise exception 'An unverified or rejected attempt cannot use an admin face-verification exemption';
   end if;
 
@@ -552,9 +647,9 @@ begin
     set check_out_at = v_attempt.created_at,
         check_out_lat = v_attempt.latitude,
         check_out_lng = v_attempt.longitude,
-    verified = v_checkin_verified,
+    verified = v_checkin_verified and v_face_verified,
     verification_status = case
-      when v_checkin_verified then 'VERIFIED'
+      when v_checkin_verified and v_face_verified then 'VERIFIED'
       when v_checkin_exempt or not v_face_verified then 'EXEMPT'
       else 'UNAVAILABLE'
     end,

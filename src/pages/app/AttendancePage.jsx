@@ -1725,7 +1725,7 @@ export default function AttendancePage() {
               >
                 {selfieBlob && selfiePurpose === 'ATTENDANCE' ? 'Retake attempt selfie' : 'Capture attempt selfie'}
               </button>
-            ) : pendingAttendanceAttempt && !faceVerificationRequired && !pendingAttendanceAttempt.verificationId ? null : (
+            ) : pendingAttendanceAttempt && !faceVerificationRequired ? null : (
               <button
                 type="button"
                 disabled={selfieProviderConfigured !== true || Boolean(busy)}
@@ -1742,7 +1742,7 @@ export default function AttendancePage() {
             <button type="button" disabled={busy === 'ENROLL' || !selfieBlob || selfiePurpose !== 'ENROLLMENT' || !enrollmentConsent || selfieProviderConfigured !== true} onClick={submitBiometricEnrollment} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
               {busy === 'ENROLL' ? 'Enrolling...' : faceEnrolled ? 'Re-enroll face' : 'Enroll face'}
             </button>
-            {pendingAttendanceAttempt && !faceVerificationRequired && !pendingAttendanceAttempt.verificationId && (
+            {pendingAttendanceAttempt && !faceVerificationRequired && (
               <button
                 type="button"
                 disabled={Boolean(busy)}
@@ -1752,7 +1752,7 @@ export default function AttendancePage() {
                 {busy === 'FINALIZE' ? 'Recording attendance...' : 'Finalize exempt attendance'}
               </button>
             )}
-            {pendingAttendanceAttempt && (faceVerificationRequired || pendingAttendanceAttempt.verificationId) && (
+            {pendingAttendanceAttempt && faceVerificationRequired && (
               <button
                 type="button"
                 disabled={Boolean(busy) || (!selfieBlob && !pendingAttendanceAttempt.verificationId)}

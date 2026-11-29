@@ -1,6 +1,7 @@
 const DB_NAME = 'attendance-pro-offline'
 const STORE_NAME = 'attendance_events'
-const DB_VERSION = 3
+const DB_VERSION = 4
+const BLOCKED_FACE_MESSAGE = 'Check-in and check-out cannot be synchronized from offline records. Retry online with a fresh face verification.'
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -46,6 +47,22 @@ function openDatabase() {
           cursor.continue()
         }
       }
+      if (event.oldVersion < 4) {
+        const cursorRequest = store.openCursor()
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result
+          if (!cursor) return
+          if (['CHECK_IN', 'CHECK_OUT'].includes(cursor.value.eventType)) {
+            cursor.update({
+              ...cursor.value,
+              syncStatus: 'BLOCKED_FACE_REQUIRED',
+              lastSyncAttemptAt: new Date().toISOString(),
+              syncError: BLOCKED_FACE_MESSAGE,
+            })
+          }
+          cursor.continue()
+        }
+      }
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -55,6 +72,9 @@ function openDatabase() {
 export async function queueOfflineAttendance(event, userId) {
   if (!userId || !event.companyId) {
     throw new Error('An authenticated user and company are required to queue attendance.')
+  }
+  if (!['BREAK_START', 'BREAK_END'].includes(event.eventType)) {
+    throw new Error(BLOCKED_FACE_MESSAGE)
   }
   const db = await openDatabase()
   return new Promise((resolve, reject) => {
@@ -94,6 +114,54 @@ export async function getPendingAttendanceEvents(userId, companyId) {
         }))
     }
     request.onerror = () => reject(request.error)
+  })
+}
+
+export async function getBlockedAttendanceEvents(userId, companyId) {
+  if (!userId || !companyId) return []
+  const db = await openDatabase()
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(STORE_NAME, 'readonly')
+      .objectStore(STORE_NAME)
+      .index('userId')
+      .getAll(IDBKeyRange.only(userId))
+    request.onsuccess = () => {
+      resolve((request.result ?? [])
+        .filter((event) =>
+          event.syncStatus === 'BLOCKED_FACE_REQUIRED' &&
+          event.companyId === companyId
+        )
+        .sort((a, b) => new Date(a.occurredAt || a.createdAt) - new Date(b.occurredAt || b.createdAt)))
+    }
+    request.onerror = () => reject(request.error)
+  })
+}
+
+export async function markAttendanceEventBlocked(idempotencyKey, userId, companyId) {
+  const db = await openDatabase()
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readwrite')
+    const store = transaction.objectStore(STORE_NAME)
+    const lookup = store.get(idempotencyKey)
+    let ownershipError
+    lookup.onsuccess = () => {
+      const event = lookup.result
+      if (!event) return
+      if (event.userId !== userId || event.companyId !== companyId) {
+        ownershipError = new Error('Cannot update an attendance event belonging to another account.')
+        transaction.abort()
+        return
+      }
+      store.put({
+        ...event,
+        syncStatus: 'BLOCKED_FACE_REQUIRED',
+        lastSyncAttemptAt: new Date().toISOString(),
+        syncError: BLOCKED_FACE_MESSAGE,
+      })
+    }
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = () => reject(ownershipError || transaction.error)
+    transaction.onabort = () => reject(ownershipError || transaction.error)
   })
 }
 
@@ -161,7 +229,7 @@ export async function clearAttendanceEvents(userId) {
     request.onsuccess = () => {
       const cursor = request.result
       if (!cursor) return
-      cursor.delete()
+      if (cursor.value.syncStatus !== 'BLOCKED_FACE_REQUIRED') cursor.delete()
       cursor.continue()
     }
     transaction.oncomplete = () => resolve()

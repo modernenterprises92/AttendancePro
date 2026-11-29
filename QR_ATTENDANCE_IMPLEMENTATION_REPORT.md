@@ -4,6 +4,8 @@
 **Scope:** Complete QR attendance generator, management, server validation and existing attendance workflow integration
 **Production deployment:** Not performed
 
+**Current-source note (2026-11-30):** This historical report describes the pre-mandatory attendance RPC. The current source blocks CHECK_IN/CHECK_OUT through both legacy RPC overloads and validates QR geofencing in `finalize_attendance_attempt`; see [QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md](./QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md). No migration or Edge Function deployment is authorized by this implementation task.
+
 ## Implementation Status
 
 The implementation is complete at repository level. It is not marked production-tested because a live PostgreSQL/Supabase environment was unavailable for migration and security execution tests.

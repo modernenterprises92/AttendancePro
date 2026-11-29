@@ -1,8 +1,10 @@
 # QR + Face Verification Implementation Report
 
-**Status:** Implemented in source; not production-ready or live-verified  
+**Status:** Historical pre-mandatory implementation report; superseded by [QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md](./QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md)  
 **Deployment:** No database migration or Edge Function was deployed  
-**Attendance policy:** QR check-in/out requires GPS inside a matching active geofence. Selfie verification remains optional; failed or unavailable selfie verification never marks attendance verified.
+**Historical attendance policy:** This report described optional selfie verification before the mandatory-face policy was approved. Its optional-selfie flow and retention behavior are not the current source design.
+
+The current source requires a two-stage face-verified attempt for each check-in/check-out, blocks offline in/out replay, and retains finalized verification decisions after image deletion. Do not use the historical implementation or deployment instructions here as a description of current behavior.
 
 ## What Was Implemented
 

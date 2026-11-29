@@ -13,7 +13,7 @@ Yeh attendance aur HR app hai. Website Vercel par chalegi; login aur database Su
 - Company application page now uses the shared app header instead of a duplicate sign-out header.
 - See `AUDIT_REPORT_HI.md` for the files changed and the remaining feature gaps.
 
-**Verification note:** In the revision environment, dependency installation timed out and the offline npm cache did not contain every locked package. Therefore this revision has not been independently verified with `npm run build` or `npm run lint`. Install dependencies and run both checks locally before deploying.
+**Verification note:** The mandatory face-attendance implementation is source-only and has not been deployed. Build/lint and test results for this revision are recorded in [QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md](./QR_FACE_MANDATORY_IMPLEMENTATION_REPORT.md). Production database state must be reconciled before any migration is considered.
 
 ## Abhi kya taiyar hai?
 
@@ -76,7 +76,7 @@ npx supabase functions deploy delete-attendance-verification
 npx supabase functions deploy cleanup-attendance-verifications
 ```
 
-Face enrollment/matching ke liye provider adapter required hai. Provider configure na ho to face enrollment/verification unavailable rahegi; attendance is explicitly optional for selfie and remains unverified unless a trusted provider confirms it.
+Check-in/check-out ke liye active face enrollment, explicit selfie consent, provider identity match, liveness aur configured confidence threshold mandatory hain. Provider unavailable ho ya verification fail ho to attendance record nahi banega. Is source update ke liye migrations ya Edge Functions deploy nahi kiye gaye.
 
 Supabase Edge Function secrets mein allowlisted browser origins aur provider URL/secret set karein. `FACE_VERIFICATION_MIN_CONFIDENCE` optional hai; default `0.8`, valid range `0..1`.
 
@@ -89,9 +89,9 @@ FACE_VERIFICATION_MIN_CONFIDENCE=0.8
 
 The adapter contract and exact request/response signatures are documented in [BIOMETRIC_PROVIDER_SETUP.md](./BIOMETRIC_PROVIDER_SETUP.md). Do not manually populate `employees.biometric_subject_id`; employees enroll with explicit consent in Attendance. The backend accepts provider responses only when the raw response body has a valid HMAC signature, matching request challenge, fresh `issued_at`, unique `request_id`, subject match, liveness success, and confidence at or above the configured threshold.
 
-Company Admins manage Company QR/Site QR and active geofences in the app. A QR is never a geofence bypass: QR check-in/out also requires a GPS point inside a company-wide or matching site geofence. The server validates company membership, employee branch, QR validity/use limit, event sequence and idempotency. Optional selfies happen after attendance is recorded; a failed, unavailable or unconfigured provider never marks the record verified.
+Company Admins manage Company QR/Site QR and active geofences in the app. QR check-in/out requires GPS inside a matching active company/site geofence; remote-attendance permission never bypasses this QR rule. The app uses begin-attempt → fresh selfie → provider verification → atomic finalization. QR use and accepted attendance are written only after every check succeeds.
 
-Apply migrations only after reviewing the target project and migration history. The QR/biometric remediation migration adds a forward-only schema change; no migration is deployed automatically by this repository.
+Apply migrations only after reviewing the target project and migration history. The mandatory face flow requires the new attempt-schema and enforcement migrations, but they are not deployed automatically. Do not rerun either migration against a database where `attendance_attempts` already exists; inspect migration history and actual schema first.
 
 Expired selfie cleanup ke liye roz chalne wala trusted scheduler bhi set karna hoga. Scheduler ko yeh endpoint call karna hai:
 
@@ -123,10 +123,12 @@ Scheduler mein service-role key ko secret ki tarah rakhein. Use browser, Vercel 
 Supabase Dashboard → **Authentication → URL Configuration**:
 
 - **Site URL** mein Vercel se mila website URL dalein.
-- **Redirect URLs** mein production URL aur local testing ke liye `http://localhost:5173` add karein.
+- **Redirect URLs** mein production app ke `/login` aur `/reset-password` URLs, aur local testing ke liye `http://localhost:5173/login` aur `http://localhost:5173/reset-password` add karein.
 - Email confirmation chahiye to email/SMTP service configure karein.
 
 Google login/signup ke liye Supabase Dashboard → **Authentication → Providers → Google** enable karein. Google Cloud Console mein Web OAuth client banayein, uska client ID/secret Supabase provider settings mein dalein, aur Google ke **Authorized redirect URI** mein Supabase ke dikhaye callback URL ko add karein (aam taur par `https://<project-ref>.supabase.co/auth/v1/callback`). Phir app ke login/signup page par **Continue with Google** use karein.
+
+Google se banaye account ke liye password automatic set nahi hota. Password login chahiye to app ke login page se **Forgot password or set one for Google sign-in?** use karein; password setup email `/reset-password` par wapas aata hai.
 
 ## Agar pehle local computer par check karna ho
 

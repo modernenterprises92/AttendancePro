@@ -6,7 +6,9 @@ import { useAuth } from '../../context/useAuth'
 import OfflineStatus from '../../components/pwa/OfflineStatus'
 import TeamAttendanceManager from '../../components/attendance/TeamAttendanceManager'
 import {
+  getBlockedAttendanceEvents,
   getPendingAttendanceEvents,
+  markAttendanceEventBlocked,
   markAttendanceEventSynced,
   markAttendanceEventSyncFailed,
   queueOfflineAttendance,
@@ -163,6 +165,7 @@ export default function AttendancePage() {
   const [selfieProviderConfigured, setSelfieProviderConfigured] = useState(null)
   const [selfieProviderError, setSelfieProviderError] = useState('')
   const [syncMessage, setSyncMessage] = useState('')
+  const [pendingAttendanceAttempt, setPendingAttendanceAttempt] = useState(null)
   const qrVideoRef = useRef(null)
   const qrCanvasRef = useRef(null)
   const qrValidFromTouched = useRef(false)
@@ -202,6 +205,50 @@ export default function AttendancePage() {
       return
     }
     setEmployeeId(employee.data.id)
+
+    const activeAttemptResult = await supabase
+      .from('attendance_attempts')
+      .select('id,event_type,idempotency_key,state,expires_at')
+      .eq('company_id', companyId)
+      .eq('employee_id', employee.data.id)
+      .eq('user_id', user.id)
+      .in('state', ['STARTED', 'VERIFYING', 'VERIFIED'])
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (activeAttemptResult.error) setError(activeAttemptResult.error.message)
+    if (activeAttemptResult.data) {
+      let verificationId = null
+      let storagePath = null
+      const verificationResult = await supabase
+        .from('attendance_verifications')
+        .select('id,photo_id,verification_status')
+        .eq('company_id', companyId)
+        .eq('attendance_attempt_id', activeAttemptResult.data.id)
+        .maybeSingle()
+      if (verificationResult.error) setError(verificationResult.error.message)
+      if (verificationResult.data) {
+        verificationId = verificationResult.data.id
+        if (verificationResult.data.photo_id) {
+          const photoResult = await supabase
+            .from('attendance_photos')
+            .select('storage_path')
+            .eq('id', verificationResult.data.photo_id)
+            .maybeSingle()
+          if (photoResult.error) setError(photoResult.error.message)
+          storagePath = photoResult.data?.storage_path ?? null
+        }
+      }
+      setPendingAttendanceAttempt({
+        ...activeAttemptResult.data,
+        verificationId,
+        storagePath,
+        verificationStatus: verificationResult.data?.verification_status ?? null,
+      })
+    } else {
+      setPendingAttendanceAttempt(null)
+    }
 
     const today = new Date().toISOString().slice(0, 10)
     const [recordResult, eventResult] = await Promise.all([
@@ -386,17 +433,29 @@ export default function AttendancePage() {
   }, [])
 
   useEffect(() => {
-    if (!navigator.onLine || !supabase || !user || !companyId) return undefined
+    if (!supabase || !user || !companyId) return undefined
     let active = true
     const replay = async () => {
       if (!active) return
       setSyncMessage('')
       try {
+        const blockedEvents = await getBlockedAttendanceEvents(user.id, companyId)
+        const blockedMessage = blockedEvents.length
+          ? `${blockedEvents.length} older offline check-in/out event(s) were blocked and not recorded. Retry online with a fresh face verification.`
+          : ''
+        if (!navigator.onLine) {
+          if (active && blockedMessage) setSyncMessage(blockedMessage)
+          return
+        }
         const pending = await getPendingAttendanceEvents(user.id, companyId)
         let syncedCount = 0
         let failedCount = 0
         for (const event of pending) {
           if (event.userId !== user.id || event.companyId !== companyId) continue
+          if (['CHECK_IN', 'CHECK_OUT'].includes(event.eventType)) {
+            await markAttendanceEventBlocked(event.idempotencyKey, user.id, companyId)
+            continue
+          }
           const occurredAt = event.occurredAt || event.createdAt
           try {
             const { error: rpcError } = await supabase.rpc('record_attendance_event', {
@@ -426,19 +485,20 @@ export default function AttendancePage() {
               user.id,
               companyId,
               eventError,
-            ).catch(() => {})
+            )
             failedCount += 1
           }
         }
         if (active && syncedCount) {
-          setSyncMessage(
-            failedCount
-              ? `${syncedCount} synchronized; ${failedCount} remain pending.`
-              : `${syncedCount} offline attendance event(s) synchronized.`,
-          )
+          const syncSummary = failedCount
+            ? `${syncedCount} synchronized; ${failedCount} remain pending.`
+            : `${syncedCount} offline attendance event(s) synchronized.`
+          setSyncMessage([syncSummary, blockedMessage].filter(Boolean).join(' '))
           await loadAttendance()
         } else if (active && failedCount) {
-          setSyncMessage(`${failedCount} offline attendance event(s) remain pending.`)
+          setSyncMessage([`${failedCount} offline attendance event(s) remain pending.`, blockedMessage].filter(Boolean).join(' '))
+        } else if (active && blockedMessage) {
+          setSyncMessage(blockedMessage)
         }
       } catch (syncError) {
         if (active) setSyncMessage(syncError.message || 'Unable to synchronize pending attendance.')
@@ -481,6 +541,52 @@ export default function AttendancePage() {
     setError('')
     const idempotencyKey = createIdempotencyKey()
     const occurredAt = new Date().toISOString()
+    if (['CHECK_IN', 'CHECK_OUT'].includes(eventType)) {
+      if (!navigator.onLine) {
+        setError('Check-in and check-out require an internet connection for mandatory face verification; nothing was queued.')
+        setBusy('')
+        return
+      }
+      if (pendingAttendanceAttempt) {
+        setError('Finish or abandon the pending face-verification attempt before starting another attendance event.')
+        setBusy('')
+        return
+      }
+      if (selfieProviderConfigured !== true || !faceEnrolled || !consent) {
+        setError('Active face enrollment, provider availability, and attendance selfie consent are required.')
+        setBusy('')
+        return
+      }
+      if (selfiePreview) URL.revokeObjectURL(selfiePreview)
+      setSelfiePreview('')
+      setSelfieBlob(null)
+      const { data: attemptId, error: attemptError } = await supabase.rpc('begin_attendance_attempt', {
+        p_company_id: companyId,
+        p_event_type: eventType,
+        p_idempotency_key: idempotencyKey,
+        p_latitude: location?.latitude ?? null,
+        p_longitude: location?.longitude ?? null,
+        p_qr_token: qrToken.trim() || null,
+      })
+      if (attemptError || !attemptId) {
+        setError(attemptError?.message || 'The attendance server did not start a verifiable attempt.')
+        setBusy('')
+        return
+      }
+      setPendingAttendanceAttempt({
+        id: attemptId,
+        eventType,
+        idempotencyKey,
+        verificationId: null,
+        storagePath: null,
+      })
+      setSelfiePurpose('ATTENDANCE')
+      setSyncMessage(`${eventType.replace('_', ' ')} attempt started. Capture and verify a fresh selfie; attendance is not recorded yet.`)
+      setBusy('')
+      await captureSelfie('ATTENDANCE', true)
+      return
+    }
+
     const payload = {
       p_company_id: companyId,
       p_event_type: eventType,
@@ -493,20 +599,23 @@ export default function AttendancePage() {
     if (!navigator.onLine) {
       if (payload.p_qr_token) {
         setError('QR attendance requires an internet connection and was not queued.')
-        setBusy('')
-        return
+      } else {
+        try {
+          await queueOfflineAttendance({
+            idempotencyKey,
+            companyId,
+            eventType,
+            latitude: payload.p_latitude,
+            longitude: payload.p_longitude,
+            qrToken: payload.p_qr_token,
+            occurredAt,
+            createdAt: occurredAt,
+          }, user.id)
+          setSyncMessage('Break event saved offline as PENDING_SYNC.')
+        } catch (queueError) {
+          setError(queueError.message || 'This attendance event cannot be queued offline.')
+        }
       }
-      await queueOfflineAttendance({
-        idempotencyKey,
-        companyId,
-        eventType,
-        latitude: payload.p_latitude,
-        longitude: payload.p_longitude,
-        qrToken: payload.p_qr_token,
-        occurredAt,
-        createdAt: occurredAt,
-      }, user.id)
-      setSyncMessage('Attendance saved offline as PENDING_SYNC.')
       setBusy('')
       return
     }
@@ -760,11 +869,11 @@ export default function AttendancePage() {
     setSelfieCameraReady(false)
   }
 
-  async function captureSelfie(purpose = selfiePurpose) {
+  async function captureSelfie(purpose = selfiePurpose, startingAttempt = false) {
     setError('')
     setSelfieCameraError('')
-    if (purpose === 'ATTENDANCE' && !todayRecord) {
-      setError('Record attendance before capturing a selfie.')
+    if (purpose === 'ATTENDANCE' && !pendingAttendanceAttempt && !startingAttempt) {
+      setError('Start a check-in/check-out attempt before capturing its selfie.')
       return
     }
     if (purpose === 'ATTENDANCE' && !faceEnrolled) {
@@ -862,12 +971,12 @@ export default function AttendancePage() {
     stopSelfieCamera()
   }
 
-  async function retakeSelfie() {
+  async function retakeSelfie(purpose = selfiePurpose) {
     if (selfiePreview) URL.revokeObjectURL(selfiePreview)
     setSelfiePreview('')
     setSelfieBlob(null)
     setSelfieCameraError('')
-    await captureSelfie()
+    await captureSelfie(purpose)
   }
 
   function uploadSelfieWithProgress(signedUrl, blob) {
@@ -895,11 +1004,11 @@ export default function AttendancePage() {
     })
   }
 
-  async function cleanupSelfieUpload(storagePath) {
+  async function cleanupSelfieUpload(storagePath, attemptId = pendingAttendanceAttempt?.id) {
     const cleanup = await supabase.functions.invoke('delete-attendance-verification', {
       body: {
         company_id: companyId,
-        attendance_record_id: todayRecord.id,
+        attendance_attempt_id: attemptId,
         storage_path: storagePath,
       },
     })
@@ -907,84 +1016,152 @@ export default function AttendancePage() {
   }
 
   async function submitSelfieVerification() {
-    if (!todayRecord || !companyId || !selfieBlob) {
-      setError('Capture a selfie and record attendance first.')
+    if (!pendingAttendanceAttempt || !companyId || (!selfieBlob && !pendingAttendanceAttempt.verificationId)) {
+      setError('Start an attendance attempt and capture its fresh selfie first.')
       return
     }
-    if (selfieProviderConfigured !== true || !faceEnrolled || selfiePurpose !== 'ATTENDANCE') {
-      setError('Selfie verification is unavailable until a face verification provider is configured.')
+    if (
+      !pendingAttendanceAttempt.verificationId &&
+      (selfieProviderConfigured !== true || !faceEnrolled || !consent || selfiePurpose !== 'ATTENDANCE')
+    ) {
+      setError('Active face enrollment, provider availability, and attendance selfie consent are required.')
       return
     }
     setBusy('SELFIE')
     setError('')
-    setSelfieUploadProgress(0)
-    setSelfieUploadStage('Preparing secure upload...')
-    const path = `${companyId}/${todayRecord.id}/${crypto.randomUUID()}.jpg`
-    const signedUpload = await supabase.storage
-      .from('attendance-verifications')
-      .createSignedUploadUrl(path, { upsert: false })
-    if (signedUpload.error) {
-      setError(signedUpload.error.message)
-      setBusy('')
-      setSelfieUploadProgress(null)
-      setSelfieUploadStage('')
-      return
-    }
+    let verificationId = pendingAttendanceAttempt.verificationId
+    let storagePath = pendingAttendanceAttempt.storagePath
     try {
-      setSelfieUploadStage('Uploading selfie...')
-      await uploadSelfieWithProgress(signedUpload.data.signedUrl, selfieBlob)
-    } catch (uploadError) {
-      const cleanupError = await cleanupSelfieUpload(path)
-      setError(cleanupError
-        ? `${uploadError.message} The upload could not be cleaned up: ${cleanupError}`
-        : uploadError.message)
-      setBusy('')
-      setSelfieUploadProgress(null)
-      setSelfieUploadStage('')
-      return
-    }
+      if (!verificationId) {
+        if (storagePath) {
+          const registeredVerification = await supabase
+            .from('attendance_verifications')
+            .select('id,photo_id')
+            .eq('company_id', companyId)
+            .eq('attendance_attempt_id', pendingAttendanceAttempt.id)
+            .maybeSingle()
+          if (registeredVerification.error) throw registeredVerification.error
+          if (registeredVerification.data?.photo_id) {
+            const registeredPhoto = await supabase
+              .from('attendance_photos')
+              .select('storage_path')
+              .eq('id', registeredVerification.data.photo_id)
+              .maybeSingle()
+            if (registeredPhoto.error) throw registeredPhoto.error
+            if (registeredPhoto.data?.storage_path) {
+              verificationId = registeredVerification.data.id
+              storagePath = registeredPhoto.data.storage_path
+            }
+          }
+        }
+      }
+      if (!verificationId) {
+        if (storagePath) {
+          const cleanupError = await cleanupSelfieUpload(storagePath, pendingAttendanceAttempt.id)
+          if (cleanupError) throw new Error(`The previous incomplete upload could not be cleaned up: ${cleanupError}`)
+        }
+        storagePath = `${companyId}/${pendingAttendanceAttempt.id}/${crypto.randomUUID()}.jpg`
+        setPendingAttendanceAttempt({ ...pendingAttendanceAttempt, storagePath })
+        setSelfieUploadProgress(0)
+        setSelfieUploadStage('Preparing secure upload...')
+        const signedUpload = await supabase.storage
+          .from('attendance-verifications')
+          .createSignedUploadUrl(storagePath, { upsert: false })
+        if (signedUpload.error) throw new Error(signedUpload.error.message)
+        setSelfieUploadStage('Uploading selfie...')
+        await uploadSelfieWithProgress(signedUpload.data.signedUrl, selfieBlob)
 
-    const consentRecord = await supabase.rpc('record_attendance_biometric', {
-      p_company_id: companyId,
-      p_attendance_record_id: todayRecord.id,
-      p_storage_path: path,
-      p_consent: consent,
-    })
-    if (consentRecord.error) {
-      const cleanupError = await cleanupSelfieUpload(path)
-      setError(cleanupError
-        ? `${consentRecord.error.message} The uploaded image could not be cleaned up: ${cleanupError}`
-        : consentRecord.error.message)
+        const consentRecord = await supabase.rpc('record_attendance_biometric', {
+          p_company_id: companyId,
+          p_attendance_attempt_id: pendingAttendanceAttempt.id,
+          p_storage_path: storagePath,
+          p_consent: consent,
+        })
+        if (consentRecord.error) {
+          const existingVerification = await supabase
+            .from('attendance_verifications')
+            .select('id')
+            .eq('company_id', companyId)
+            .eq('attendance_attempt_id', pendingAttendanceAttempt.id)
+            .maybeSingle()
+          if (existingVerification.error) throw existingVerification.error
+          if (!existingVerification.data) throw new Error(consentRecord.error.message)
+          verificationId = existingVerification.data.id
+        } else {
+          verificationId = consentRecord.data
+        }
+        if (!verificationId) throw new Error('The selfie was not registered to this attendance attempt.')
+        setPendingAttendanceAttempt({
+          ...pendingAttendanceAttempt,
+          verificationId,
+          storagePath,
+          verificationStatus: 'PENDING',
+        })
+      }
+      if (!verificationId || !storagePath) {
+        throw new Error('Registered verification evidence is incomplete; start a new attendance attempt.')
+      }
+
+      setSelfieUploadStage('Verifying face identity and liveness...')
+      const verification = await supabase.functions.invoke('verify-attendance', {
+        body: {
+          company_id: companyId,
+          attempt_id: pendingAttendanceAttempt.id,
+          storage_path: storagePath,
+          verification_id: verificationId,
+        },
+      })
+      if (verification.error) {
+        throw new Error(`${verification.error.message} The attempt is not recorded; retry verification or start a fresh attempt.`)
+      }
+      if (verification.data?.verification_status !== 'VERIFIED') {
+        const cleanupError = await cleanupSelfieUpload(storagePath, pendingAttendanceAttempt.id)
+        setError(cleanupError
+          ? `Face verification ${verification.data?.verification_status ?? 'failed'}; no attendance was recorded. Image cleanup failed: ${cleanupError}`
+          : `Face verification ${verification.data?.verification_status ?? 'failed'}; no attendance was recorded.`)
+        setSyncMessage('The attendance attempt was rejected. Start a new attempt and capture a fresh selfie.')
+        setPendingAttendanceAttempt(null)
+        setSelfieBlob(null)
+        if (selfiePreview) URL.revokeObjectURL(selfiePreview)
+        setSelfiePreview('')
+        return
+      }
+      setPendingAttendanceAttempt({
+        ...pendingAttendanceAttempt,
+        verificationId,
+        storagePath,
+        verificationStatus: 'VERIFIED',
+      })
+
+      setSelfieUploadStage('Finalizing verified attendance...')
+      const finalized = await supabase.rpc('finalize_attendance_attempt', {
+        p_attempt_id: pendingAttendanceAttempt.id,
+      })
+      if (finalized.error) {
+        throw new Error(`Face verification passed, but attendance was not finalized: ${finalized.error.message}. Retry finalization.`)
+      }
+      if (!finalized.data) {
+        setPendingAttendanceAttempt(null)
+        setError('The verified attendance attempt expired before finalization. No attendance was recorded; start again.')
+        return
+      }
+
+      if (pendingAttendanceAttempt.eventType === 'CHECK_IN' || pendingAttendanceAttempt.eventType === 'CHECK_OUT') {
+        if (qrToken.trim()) setQrToken('')
+      }
+      setPendingAttendanceAttempt(null)
+      setSelfieBlob(null)
+      if (selfiePreview) URL.revokeObjectURL(selfiePreview)
+      setSelfiePreview('')
+      setSyncMessage(`${pendingAttendanceAttempt.eventType.replace('_', ' ')} recorded after face identity and liveness verification.`)
+      await loadAttendance()
+    } catch (verificationError) {
+      setError(verificationError.message || 'Attendance verification failed; no attendance was recorded.')
+    } finally {
       setBusy('')
       setSelfieUploadProgress(null)
       setSelfieUploadStage('')
-      return
     }
-    setSelfieUploadStage('Verifying with the configured provider...')
-    const verification = await supabase.functions.invoke('verify-attendance', {
-      body: {
-        company_id: companyId,
-        attendance_record_id: todayRecord.id,
-        storage_path: path,
-        verification_id: consentRecord.data,
-      },
-    })
-    if (verification.error) {
-      setError(`${verification.error.message} The image is retained under the configured retention policy; retry verification or delete it explicitly.`)
-      await loadAttendance()
-    } else if (verification.data?.verification_status === 'UNAVAILABLE') {
-      const cleanupError = await cleanupSelfieUpload(path)
-      setError(cleanupError
-        ? `No face verification provider is available. The uploaded image could not be cleaned up: ${cleanupError}`
-        : 'No face verification provider is available. The uploaded image was deleted.')
-      await loadAttendance()
-    } else {
-      setSyncMessage(`Selfie verification result: ${verification.data?.verification_status ?? 'UNKNOWN'}.`)
-      await loadAttendance()
-    }
-    setBusy('')
-    setSelfieUploadProgress(null)
-    setSelfieUploadStage('')
   }
 
   async function submitBiometricEnrollment() {
@@ -1401,20 +1578,25 @@ export default function AttendancePage() {
               ['BREAK_START', 'Break start'],
               ['BREAK_END', 'Break end'],
             ].map(([eventType, label]) => (
-              <button key={eventType} type="button" disabled={Boolean(busy)} onClick={() => submitEvent(eventType)} className="rounded-lg bg-cyan-500 px-3 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
-                {busy === eventType ? 'Saving...' : label}
+              <button key={eventType} type="button" disabled={Boolean(busy) || Boolean(pendingAttendanceAttempt)} onClick={() => submitEvent(eventType)} className="rounded-lg bg-cyan-500 px-3 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
+                {busy === eventType ? 'Starting...' : label}
               </button>
             ))}
           </div>
           <p className="mt-4 text-xs text-slate-500">
             Attendance verification status: {todayRecord?.verification_status ?? 'UNAVAILABLE'}.
           </p>
+          {pendingAttendanceAttempt && (
+            <p role="status" className="mt-3 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">
+              {pendingAttendanceAttempt.eventType.replace('_', ' ')} is awaiting face verification ({pendingAttendanceAttempt.state || 'STARTED'}). No attendance has been recorded.
+            </p>
+          )}
             </section>
 
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
-          <h2 className="text-xl font-semibold">Optional face enrollment and selfie verification</h2>
+          <h2 className="text-xl font-semibold">Required face enrollment and attendance verification</h2>
           <p className="mt-2 text-sm text-slate-400">
-            Enrollment is optional. Attendance continues to work without it; a photo alone never counts as verified.
+            Check-in and check-out require an active face enrollment, explicit selfie consent, and a fresh provider-verified identity and liveness result. Attendance is recorded only after finalization.
           </p>
           <p className="mt-3 text-sm text-slate-300">
             Face enrollment status: {biometricDeletionPending ? 'Provider deletion pending' : faceEnrolled ? 'Enrolled' : 'Not enrolled'}.
@@ -1470,13 +1652,26 @@ export default function AttendancePage() {
                 <button type="button" disabled={!selfieCameraReady || Boolean(busy)} onClick={takeSelfiePhoto} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Take photo</button>
                 <button type="button" disabled={Boolean(busy)} onClick={stopSelfieCamera} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Cancel camera</button>
               </>
+            ) : pendingAttendanceAttempt && !pendingAttendanceAttempt.verificationId ? (
+              <button
+                type="button"
+                disabled={selfieProviderConfigured !== true || !faceEnrolled || !consent || Boolean(busy)}
+                onClick={() => {
+                  setSelfiePurpose('ATTENDANCE')
+                  if (selfieBlob && selfiePurpose === 'ATTENDANCE') retakeSelfie('ATTENDANCE')
+                  else captureSelfie('ATTENDANCE')
+                }}
+                className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50"
+              >
+                {selfieBlob && selfiePurpose === 'ATTENDANCE' ? 'Retake attempt selfie' : 'Capture attempt selfie'}
+              </button>
             ) : (
               <button
                 type="button"
                 disabled={selfieProviderConfigured !== true || Boolean(busy)}
                 onClick={() => {
                   setSelfiePurpose('ENROLLMENT')
-                  if (selfieBlob && selfiePurpose === 'ENROLLMENT') retakeSelfie()
+                  if (selfieBlob && selfiePurpose === 'ENROLLMENT') retakeSelfie('ENROLLMENT')
                   else captureSelfie('ENROLLMENT')
                 }}
                 className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50"
@@ -1487,6 +1682,16 @@ export default function AttendancePage() {
             <button type="button" disabled={busy === 'ENROLL' || !selfieBlob || selfiePurpose !== 'ENROLLMENT' || !enrollmentConsent || selfieProviderConfigured !== true} onClick={submitBiometricEnrollment} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
               {busy === 'ENROLL' ? 'Enrolling...' : faceEnrolled ? 'Re-enroll face' : 'Enroll face'}
             </button>
+            {pendingAttendanceAttempt && (
+              <button
+                type="button"
+                disabled={Boolean(busy) || (!selfieBlob && !pendingAttendanceAttempt.verificationId)}
+                onClick={submitSelfieVerification}
+                className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50"
+              >
+                {busy === 'SELFIE' ? 'Verifying and finalizing...' : 'Verify face & finalize attendance'}
+              </button>
+            )}
             <button
               type="button"
               disabled={!faceEnrolled && !biometricDeletionPending || Boolean(busy)}
@@ -1496,25 +1701,9 @@ export default function AttendancePage() {
               {busy === 'WITHDRAW_BIOMETRIC' ? 'Withdrawing...' : biometricDeletionPending ? 'Retry provider deletion' : 'Withdraw enrollment'}
             </button>
             {todayRecord && (
-              <>
-                <button
-                  type="button"
-                  disabled={!todayRecord || !faceEnrolled || selfieProviderConfigured !== true || Boolean(busy)}
-                  onClick={() => {
-                    setSelfiePurpose('ATTENDANCE')
-                    captureSelfie('ATTENDANCE')
-                  }}
-                  className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50"
-                >
-                  Capture attendance selfie
-                </button>
-                <button type="button" disabled={busy === 'SELFIE' || !selfieBlob || selfiePurpose !== 'ATTENDANCE' || !faceEnrolled || selfieProviderConfigured !== true} onClick={submitSelfieVerification} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
-              {busy === 'SELFIE' ? 'Submitting...' : 'Submit verification'}
-                </button>
-                <button type="button" disabled={Boolean(busy)} onClick={withdrawSelfieConsent} className="rounded-lg border border-red-800 px-4 py-2.5 text-sm text-red-300 disabled:opacity-50">
-                  Delete stored selfie data
-                </button>
-              </>
+              <button type="button" disabled={Boolean(busy)} onClick={withdrawSelfieConsent} className="rounded-lg border border-red-800 px-4 py-2.5 text-sm text-red-300 disabled:opacity-50">
+                Delete stored selfie data
+              </button>
             )}
           </div>
           {selfieUploadStage && (

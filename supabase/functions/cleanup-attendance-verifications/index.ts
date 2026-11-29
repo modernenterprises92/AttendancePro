@@ -19,10 +19,17 @@ Deno.serve(async (request) => {
   let deletedCount = 0
 
   try {
+    const { error: attemptExpiryError } = await admin
+      .from('attendance_attempts')
+      .update({ state: 'EXPIRED' })
+      .in('state', ['STARTED', 'VERIFYING', 'VERIFIED'])
+      .lte('expires_at', new Date().toISOString())
+    if (attemptExpiryError) throw attemptExpiryError
+
     for (let batch = 0; batch < 5; batch += 1) {
       const { data: expiredPhotos, error: queryError } = await admin
         .from('attendance_photos')
-        .select('id,company_id,attendance_record_id,storage_path')
+        .select('id,storage_path')
         .lte('retained_until', new Date().toISOString())
         .order('retained_until')
         .limit(100)
@@ -42,53 +49,6 @@ Deno.serve(async (request) => {
         .in('id', photoIds)
       if (metadataError) throw metadataError
       deletedCount += expiredPhotos.length
-
-      const records = new Map(
-        expiredPhotos.map((photo) => [
-          `${photo.company_id}:${photo.attendance_record_id}`,
-          { companyId: photo.company_id, recordId: photo.attendance_record_id },
-        ]),
-      )
-
-      for (const { companyId, recordId } of records.values()) {
-        const { data: remainingPhotos, error: remainingError } = await admin
-          .from('attendance_photos')
-          .select('id')
-          .eq('company_id', companyId)
-          .eq('attendance_record_id', recordId)
-          .gt('retained_until', new Date().toISOString())
-          .limit(1)
-        if (remainingError) throw remainingError
-        if (!remainingPhotos?.length) {
-          const { error: verificationError } = await admin
-            .from('attendance_verifications')
-            .delete()
-            .eq('company_id', companyId)
-            .eq('attendance_record_id', recordId)
-          if (verificationError) throw verificationError
-        }
-
-        const { data: latestVerification, error: latestVerificationError } = await admin
-          .from('attendance_verifications')
-          .select('verification_status')
-          .eq('company_id', companyId)
-          .eq('attendance_record_id', recordId)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        if (latestVerificationError) throw latestVerificationError
-
-        const { error: recordError } = await admin
-          .from('attendance_records')
-          .update({
-            verified: latestVerification?.verification_status === 'VERIFIED',
-            verification_status: latestVerification?.verification_status ?? 'UNAVAILABLE',
-            updated_at: new Date().toISOString(),
-          })
-          .eq('company_id', companyId)
-          .eq('id', recordId)
-        if (recordError) throw recordError
-      }
     }
   } catch (error) {
     console.error('Attendance verification retention cleanup failed', error)

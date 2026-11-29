@@ -6,9 +6,10 @@ Yeh guide current project ke available screens aur actions ke mutabiq hai. Jis f
 
 1. Website kholein aur **Continue with Google** ya email/password se sign in karein.
 2. Google sign-in tabhi chalega jab Supabase Authentication mein Google provider configure ho.
-3. Email confirmation enabled hai to email verify karein. Email na aaye to spam folder check karke signup ya login page ka **Resend confirmation email** button use karein; admin email delivery/SMTP configuration verify kare.
-4. Dashboard par aapka access level aur active company dikhai degi.
-5. `No company role` ka matlab account ko abhi company membership assign nahi hui.
+3. Google se account banane par password apne aap nahi banta. Password login chahiye to login page par **Forgot password or set one for Google sign-in?** dabayein, Google wala email dalein, email link kholein aur naya password set karein.
+4. Email confirmation enabled hai to email verify karein. Email na aaye to spam folder check karke signup ya login page ka **Resend confirmation email** button use karein; admin email delivery/SMTP configuration verify kare.
+5. Dashboard par aapka access level aur active company dikhai degi.
+6. `No company role` ka matlab account ko abhi company membership assign nahi hui.
 
 ## 2. Company register karna
 
@@ -49,15 +50,15 @@ Employee ka access rokne ke liye **Employees** list mein **Deactivate** action u
 3. Email confirmation aaye to pehle email verify karein, phir sign in karein. Account pehle se hai to naya account banane ke bajaye usi se sign in karein.
 4. Sign in ke baad verified email ke zariye employee record link hota hai. Agar Admin ne record aapke sign in hone ke baad add kiya tha, to sign out karke dobara sign in karein.
 
-**Confirmation email nahi milta:** inbox ke saath spam/junk folder check karein aur signup/login screen par **Resend confirmation email** dabayein. Admin Supabase Dashboard mein **Authentication → SMTP Settings** par custom SMTP configure kare, sender email/domain verify kare, aur **Authentication → URL Configuration** mein production Site URL aur `/login` redirect allowlist kare. Supabase ka default email sender testing/low-volume ke liye hai aur recipients/rate limits restricted ho sakte hain. SMTP password ya API key source code/repository mein na rakhein.
+**Confirmation ya password setup email nahi milta:** inbox ke saath spam/junk folder check karein. Confirmation ke liye signup/login screen par **Resend confirmation email** dabayein. Admin Supabase Dashboard mein **Authentication → SMTP Settings** par custom SMTP configure kare, sender email/domain verify kare, aur **Authentication → URL Configuration** mein production Site URL ke saath `/login` aur `/reset-password` redirect URLs allow kare. Supabase ka default email sender testing/low-volume ke liye hai aur recipients/rate limits restricted ho sakte hain. SMTP password ya API key source code/repository mein na rakhein.
 
 ### Rozana attendance
 
 1. Sidebar se **Attendance** page kholein.
 2. Company ki location policy ke mutabiq **Capture GPS** dabayein aur browser location permission allow karein.
-3. Duty shuru karte waqt **Check in** dabayein.
+3. Duty shuru karte waqt **Check in** dabayein. Attempt start hota hai; fresh selfie capture karke **Verify face & finalize attendance** dabayein. Final server confirmation se pehle attendance recorded nahi hoti.
 4. Break shuru aur khatam karte waqt **Break start** aur **Break end** dabayein.
-5. Duty khatam hone par **Check out** dabayein.
+5. Duty khatam hone par **Check out** dabayein aur ek alag fresh selfie verify/finalize karein.
 6. **Recent events** section mein apne attendance events aur unka sync status check karein.
 
 GPS capture ke liye browser/device location permission aur secure HTTPS connection zaroori hai. Active geofence ho to ordinary attendance policy ke mutabiq check-in/check-out geofence ke andar GPS se accept hota hai. QR diya ho to QR valid hona aur GPS allowed geofence ke andar hona dono zaroori hain. Site QR ke liye employee ko usi branch se linked hona chahiye aur us site ka geofence match hona chahiye.
@@ -66,9 +67,9 @@ GPS capture ke liye browser/device location permission aur secure HTTPS connecti
 
 ### Offline attendance
 
-- Internet na ho to non-QR attendance event device ke IndexedDB queue mein `PENDING_SYNC` ke roop mein save ho sakta hai.
-- Internet wapas aane par event sync hota hai.
-- Offline record ko server validation se pehle verified attendance na samjhein.
+- Offline CHECK_IN/CHECK_OUT queue ya replay nahi hote; online wapas aane par naya attempt aur fresh selfie required hai.
+- Purane offline CHECK_IN/CHECK_OUT queue items blocked rehte hain, unka reason dikhaya jata hai, aur unhe attendance mein convert nahi kiya jata.
+- Sirf compatible BREAK_START/BREAK_END events offline queue ho sakte hain; replay par server active session aur event sequence dobara validate karta hai.
 - QR attendance ke liye internet aur valid token zaroori hai.
 
 ### QR aur selfie
@@ -76,10 +77,10 @@ GPS capture ke liye browser/device location permission aur secure HTTPS connecti
 1. Company Admin **Attendance → Company attendance QR** mein `Company QR` ya `Site QR` choose kare. Site QR ke liye branch select kare. Company timezone, valid-from aur expiry preview verify kare.
 2. Preset ya custom calendar duration choose kare; maximum scan limit optional hai. Server-generated QR ka token database mein hash hota hai. Naya code replace karne par purana code atomically revoke hota hai.
 3. Admin QR download/print/share kar sakta hai. Management list mein scope, site, owner ID, expiry, usage aur status dekhein; scan history se attendance events inspect karein.
-4. Employee **Scan QR with camera** use kare ya token manually enter kare, phir GPS capture karke check-in/check-out kare. Server QR, employee/company/site, usage, idempotency, sequence aur geofence enforce karta hai. QR attendance online-only hai; Break events QR use nahi karte.
-5. Selfie optional hai. Provider configured aur employee consent/enrollment hone par employee **Optional face enrollment and selfie verification** section se enroll ho sakta hai. Capture, liveness, face match aur provider threshold alag checks hain. Upload success verification nahi hai.
+4. Employee **Scan QR with camera** use kare ya token manually enter kare, phir GPS capture karke check-in/check-out attempt start kare. QR attendance online-only hai; QR token kabhi geofence ko bypass nahi karta. Server QR, employee/company/site, active branch, usage, idempotency, sequence aur matching active geofence enforce karta hai.
+5. Employee ko pehle active face enrollment chahiye. Har CHECK_IN aur CHECK_OUT ke liye nayi selfie, provider identity match, liveness aur configured confidence threshold pass hona zaroori hai. Provider unavailable/fail, missing enrollment/consent, upload failure ya invalid result par attendance record/event nahi banta. Selfie upload apne aap verification nahi hai.
 6. Consent withdraw karne par local enrollment turant revoke hoti hai aur provider template deletion request hoti hai. Provider unavailable ho to deletion `pending` dikhegi; employee ya Company Admin retry kar sakta hai.
-7. Admin **Attendance → Team attendance** mein face verification attempts, status, confidence, liveness aur provider request ID dekh sakta hai. Provider unavailable/failed ho to attendance unverified rahegi; provider failure attendance event ko verified nahi banata.
+7. Admin **Attendance → Team attendance** mein event-specific face verification status, confidence, liveness aur provider request ID dekh sakta hai. Status correction allowed hai, lekin admin manually check-in/out time create ya change nahi kar sakta.
 
 Provider ko implement/configure karne ke liye [BIOMETRIC_PROVIDER_SETUP.md](./BIOMETRIC_PROVIDER_SETUP.md) dekhein. Frontend mein provider secret ya service-role key kabhi na rakhein. Face matching internet ke bina nahi hoti.
 
@@ -88,8 +89,8 @@ Provider ko implement/configure karne ke liye [BIOMETRIC_PROVIDER_SETUP.md](./BI
 1. **Attendance** open karein.
 2. **Team Attendance** section mein date select karein.
 3. Employee record ke saamne **Correct** action available ho to select karein.
-4. Status/time update karein aur correction reason enter karein.
-5. Save karein. Correction audit record create karti hai; corrected record ki GPS verification clear ho sakti hai.
+4. Attendance status update karein aur correction reason enter karein. Check-in/out timestamps read-only hain; unhe badalne ke liye verified attendance attempt chahiye.
+5. Save karein. Status correction audit log mein record hoti hai; timestamp ya face-verification evidence ko change nahi karti.
 
 ## 6. Leave aur shifts
 

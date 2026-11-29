@@ -5,6 +5,7 @@ import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { PublicOnlyRoute } from './components/auth/PublicOnlyRoute'
 import AppLayout from './layouts/AppLayout'
 import LoginPage from './pages/auth/LoginPage'
+import PasswordResetPage from './pages/auth/PasswordResetPage'
 import SignUpPage from './pages/auth/SignUpPage'
 import DashboardPage from './pages/app/DashboardPage'
 import CompanyApplicationPage from './pages/app/CompanyApplicationPage'
@@ -23,6 +24,7 @@ export default function App() {
       <BrowserRouter>
         <AuthProvider>
           <Routes>
+          <Route path="/reset-password" element={<PasswordResetPage />} />
           <Route element={<PublicOnlyRoute />}>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignUpPage />} />

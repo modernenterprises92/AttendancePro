@@ -16,34 +16,34 @@ export function AuthProvider({ children }) {
   const [employeeLinkStatus, setEmployeeLinkStatus] = useState('')
   const [authorizationError, setAuthorizationError] = useState('')
   const [selectedCompanyByUser, setSelectedCompanyByUser] = useState({})
+  const [sessionError, setSessionError] = useState('')
+  const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
   const [loading, setLoading] = useState(isSupabaseConfigured)
 
-  const loadAuthorization = useCallback(async (user) => {
-    if (!supabase || !user) {
-      setProfile(null)
-      setMemberships([])
-      setIsSuperAdmin(false)
-      setEmployeeLinkStatus('')
-      setAuthorizationError('')
-      return
+  const loadAuthorization = useCallback(async (userId) => {
+    if (!supabase || !userId) {
+      return {
+        profile: null,
+        memberships: [],
+        isSuperAdmin: false,
+        employeeLinkStatus: '',
+        authorizationError: '',
+      }
     }
 
     const { data: linkStatus, error: linkError } = await supabase.rpc('link_employee_account')
-    setEmployeeLinkStatus(
-      linkError ? `ERROR: ${linkError.message}` : linkStatus ?? '',
-    )
 
     const [profileResult, membershipResult, platformResult] = await Promise.all([
-      supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
       supabase
         .from('company_members')
         .select('id, company_id, role, is_active, joined_at, companies(id, name, slug, status, timezone)')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .eq('is_active', true),
       supabase
         .from('platform_roles')
         .select('role')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .maybeSingle(),
     ])
 
@@ -53,16 +53,15 @@ export function AuthProvider({ children }) {
       platformResult.error && `Platform role: ${platformResult.error.message}`,
     ].filter(Boolean)
 
-    setProfile(profileResult.error ? null : profileResult.data)
-    setMemberships(
-      membershipResult.error
+    return {
+      profile: profileResult.error ? null : profileResult.data,
+      memberships: membershipResult.error
         ? []
         : [...(membershipResult.data ?? [])].sort((a, b) => a.joined_at.localeCompare(b.joined_at)),
-    )
-    setIsSuperAdmin(
-      !platformResult.error && platformResult.data?.role === 'SUPER_ADMIN',
-    )
-    setAuthorizationError(authorizationErrors.join(' '))
+      isSuperAdmin: !platformResult.error && platformResult.data?.role === 'SUPER_ADMIN',
+      employeeLinkStatus: linkError ? `ERROR: ${linkError.message}` : linkStatus ?? '',
+      authorizationError: authorizationErrors.join(' '),
+    }
   }, [])
 
   useEffect(() => {
@@ -76,13 +75,18 @@ export function AuthProvider({ children }) {
       if (!active) return
       if (error) {
         setSession(null)
-        setLoading(false)
+        setSessionError(`Session: ${error.message}`)
+        setAuthReady(true)
         return
       }
       setSession(data.session)
-      loadAuthorization(data.session?.user).finally(() => {
-        if (active) setLoading(false)
-      })
+      setSessionError('')
+      setAuthReady(true)
+    }).catch((error) => {
+      if (!active) return
+      setSession(null)
+      setSessionError(`Session: ${error?.message || 'Unable to restore the saved login session.'}`)
+      setAuthReady(true)
     })
 
     const {
@@ -90,24 +94,55 @@ export function AuthProvider({ children }) {
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!active) return
       setSession(nextSession)
+      setSessionError('')
       setLoading(true)
-      loadAuthorization(nextSession?.user).finally(() => {
-        if (active) setLoading(false)
-      })
+      setAuthReady(true)
     })
 
     return () => {
       active = false
       subscription.unsubscribe()
     }
-  }, [loadAuthorization])
+  }, [])
+
+  const userId = session?.user?.id
+
+  useEffect(() => {
+    if (!authReady) return undefined
+
+    let active = true
+
+    loadAuthorization(userId)
+      .then((authorization) => {
+        if (!active) return
+        setProfile(authorization.profile)
+        setMemberships(authorization.memberships)
+        setIsSuperAdmin(authorization.isSuperAdmin)
+        setEmployeeLinkStatus(authorization.employeeLinkStatus)
+        setAuthorizationError(authorization.authorizationError)
+      })
+      .catch((error) => {
+        if (!active) return
+        setProfile(null)
+        setMemberships([])
+        setIsSuperAdmin(false)
+        setEmployeeLinkStatus('')
+        setAuthorizationError(`Authorization: ${error?.message || 'Unable to load account access.'}`)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [authReady, loadAuthorization, userId])
 
   const signIn = useCallback(async ({ email, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.')
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
-    if (data.user) await loadAuthorization(data.user)
-  }, [loadAuthorization])
+  }, [])
 
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) throw new Error('Supabase is not configured.')
@@ -115,6 +150,22 @@ export function AuthProvider({ children }) {
       provider: 'google',
       options: { redirectTo: window.location.origin },
     })
+    if (error) throw error
+  }, [])
+
+  const requestPasswordReset = useCallback(async (email) => {
+    if (!supabase) throw new Error('Supabase is not configured.')
+    const normalizedEmail = email?.trim().toLowerCase()
+    if (!normalizedEmail) throw new Error('Enter a valid email address.')
+    const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    })
+    if (error) throw error
+  }, [])
+
+  const updatePassword = useCallback(async (password) => {
+    if (!supabase) throw new Error('Supabase is not configured.')
+    const { error } = await supabase.auth.updateUser({ password })
     if (error) throw error
   }, [])
 
@@ -161,7 +212,6 @@ export function AuthProvider({ children }) {
     await clearAttendanceEvents(userId)
   }, [session])
 
-  const userId = session?.user?.id
   const activeMembership = memberships.find(
     (membership) => membership.company_id === selectedCompanyByUser[userId],
   ) ?? memberships[0] ?? null
@@ -180,10 +230,13 @@ export function AuthProvider({ children }) {
       isSuperAdmin,
       employeeLinkStatus,
       authorizationError,
+      sessionError,
       selectCompany,
       loading,
       signIn,
       signInWithGoogle,
+      requestPasswordReset,
+      updatePassword,
       signUp,
       resendSignUpConfirmation,
       signOut,
@@ -196,10 +249,13 @@ export function AuthProvider({ children }) {
       isSuperAdmin,
       employeeLinkStatus,
       authorizationError,
+      sessionError,
       selectCompany,
       loading,
       signIn,
       signInWithGoogle,
+      requestPasswordReset,
+      updatePassword,
       signUp,
       resendSignUpConfirmation,
       signOut,

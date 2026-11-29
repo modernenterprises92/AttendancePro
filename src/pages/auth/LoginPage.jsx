@@ -12,7 +12,7 @@ const loginSchema = z.object({
 })
 
 export default function LoginPage() {
-  const { signIn, signInWithGoogle, resendSignUpConfirmation } = useAuth()
+  const { signIn, signInWithGoogle, resendSignUpConfirmation, sessionError } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [error, setError] = useState('')
@@ -48,7 +48,7 @@ export default function LoginPage() {
       if (code === 'email_not_confirmed' || /email not confirmed|email.*confirm/i.test(message)) {
         setError('Email verify nahi hui. Signup confirmation email inbox/spam mein check karein, phir resend confirmation use karein.')
       } else if (code === 'invalid_credentials' || /invalid login credentials/i.test(message)) {
-        setError('Email ya password ghalat hai. Email exactly wahi use karein jo company employee record mein hai.')
+        setError('Email ya password match nahi hua. Google se account banaya hai to pehle password setup link mangayein.')
       } else if (/too many requests|rate limit/i.test(message)) {
         setError('Zyada login attempts ho gaye. Kuch der baad dobara koshish karein.')
       } else {
@@ -135,6 +135,12 @@ export default function LoginPage() {
           </div>
         )}
 
+        {sessionError && (
+          <div role="alert" className="mb-5 rounded-lg border border-amber-700 bg-amber-950/40 p-3 text-sm text-amber-200">
+            {sessionError}
+          </div>
+        )}
+
         {error && (
           <div role="alert" className="mb-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">
             {error}
@@ -170,6 +176,11 @@ export default function LoginPage() {
               {...register('password')}
             />
             {errors.password && <p className="mt-1 text-sm text-red-300">{errors.password.message}</p>}
+            <p className="mt-2 text-right text-sm">
+              <Link className="font-semibold text-cyan-400 hover:text-cyan-300" to="/reset-password">
+                Forgot password or set one for Google sign-in?
+              </Link>
+            </p>
           </div>
           <button
             type="submit"

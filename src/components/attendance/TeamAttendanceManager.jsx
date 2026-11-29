@@ -16,10 +16,6 @@ function toLocalDateTimeValue(value) {
   return date.toISOString().slice(0, 16)
 }
 
-function toIsoDateTime(value) {
-  return value ? new Date(value).toISOString() : null
-}
-
 function formatTime(value) {
   return value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'
 }
@@ -82,7 +78,7 @@ export default function TeamAttendanceManager({ companyId }) {
       if (nextRecords.length) {
         const verificationResult = await supabase
           .from('attendance_verifications')
-          .select('id,attendance_record_id,verification_status,confidence,liveness_verified,provider_request_id,created_at')
+          .select('id,attendance_record_id,attendance_attempt_id,verification_status,identity_verified,confidence,minimum_confidence_used,liveness_verified,provider_request_id,created_at')
           .eq('company_id', companyId)
           .in('attendance_record_id', nextRecords.map((record) => record.id))
           .order('created_at', { ascending: false })
@@ -90,7 +86,27 @@ export default function TeamAttendanceManager({ companyId }) {
           setError(verificationResult.error.message)
           setVerificationHistory([])
         } else {
-          setVerificationHistory(verificationResult.data ?? [])
+          const nextVerifications = verificationResult.data ?? []
+          const attemptIds = [...new Set(nextVerifications.map((verification) => verification.attendance_attempt_id).filter(Boolean))]
+          if (attemptIds.length) {
+            const attemptResult = await supabase
+              .from('attendance_attempts')
+              .select('id,event_type')
+              .eq('company_id', companyId)
+              .in('id', attemptIds)
+            if (attemptResult.error) {
+              setError(attemptResult.error.message)
+              setVerificationHistory([])
+            } else {
+              const attemptById = new Map(attemptResult.data.map((attempt) => [attempt.id, attempt]))
+              setVerificationHistory(nextVerifications.map((verification) => ({
+                ...verification,
+                event_type: attemptById.get(verification.attendance_attempt_id)?.event_type ?? null,
+              })))
+            }
+          } else {
+            setVerificationHistory(nextVerifications)
+          }
         }
       } else {
         setVerificationHistory([])
@@ -111,6 +127,8 @@ export default function TeamAttendanceManager({ companyId }) {
       status: record?.status ?? 'ABSENT',
       checkIn: toLocalDateTimeValue(record?.check_in_at),
       checkOut: toLocalDateTimeValue(record?.check_out_at),
+      originalCheckIn: record?.check_in_at ?? null,
+      originalCheckOut: record?.check_out_at ?? null,
       reason: '',
     })
     setError('')
@@ -129,15 +147,15 @@ export default function TeamAttendanceManager({ companyId }) {
       p_employee_id: editing.id,
       p_attendance_date: date,
       p_status: form.status,
-      p_check_in_at: toIsoDateTime(form.checkIn),
-      p_check_out_at: toIsoDateTime(form.checkOut),
+      p_check_in_at: form.originalCheckIn,
+      p_check_out_at: form.originalCheckOut,
       p_reason: form.reason.trim(),
     })
 
     if (correctionError) {
       setError(correctionError.message)
     } else {
-      setSuccess(`Attendance updated for ${editing.full_name}. The change was recorded in the audit log.`)
+      setSuccess(`Attendance status updated for ${editing.full_name}. Check-in/out times were unchanged and the change was audit logged.`)
       setEditing(null)
       setForm(null)
       await loadAttendance()
@@ -181,7 +199,7 @@ export default function TeamAttendanceManager({ companyId }) {
 
       {error && <div role="alert" className="mt-4 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
       {success && <div role="status" className="mt-4 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
-      <p className="mt-3 text-xs text-slate-500">A correction clears GPS verification for that record. Every change requires a reason and is audit logged.</p>
+      <p className="mt-3 text-xs text-slate-500">Corrections may change attendance status only. Check-in/out times require verified attendance attempts and cannot be manually changed.</p>
 
       {loading ? (
         <p className="mt-5 text-sm text-slate-400">Loading attendance...</p>
@@ -218,11 +236,13 @@ export default function TeamAttendanceManager({ companyId }) {
                           {(verificationsByRecord.get(record.id) ?? []).map((verification) => (
                             <li key={verification.id} className="text-xs">
                               <span className={verification.verification_status === 'VERIFIED' ? 'text-emerald-300' : 'text-amber-300'}>
-                                {verification.verification_status}
+                                {verification.event_type ? `${verification.event_type} · ` : ''}{verification.verification_status}
                               </span>
                               <span className="block text-slate-500">
                                 {verification.created_at ? new Date(verification.created_at).toLocaleString() : '—'}
                                 {verification.confidence !== null ? ` · confidence ${Number(verification.confidence).toFixed(2)}` : ''}
+                                {verification.minimum_confidence_used !== null ? ` / minimum ${Number(verification.minimum_confidence_used).toFixed(2)}` : ''}
+                                {verification.identity_verified ? ' · identity passed' : ''}
                                 {verification.liveness_verified ? ' · liveness passed' : ''}
                               </span>
                               {verification.provider_request_id && (
@@ -272,8 +292,9 @@ export default function TeamAttendanceManager({ companyId }) {
               <input
                 type="datetime-local"
                 value={form.checkIn}
+                disabled
                 onChange={(event) => setForm({ ...form, checkIn: event.target.value })}
-                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 disabled:opacity-70"
               />
             </label>
             <label className="text-sm">
@@ -281,8 +302,9 @@ export default function TeamAttendanceManager({ companyId }) {
               <input
                 type="datetime-local"
                 value={form.checkOut}
+                disabled
                 onChange={(event) => setForm({ ...form, checkOut: event.target.value })}
-                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 disabled:opacity-70"
               />
             </label>
           </div>

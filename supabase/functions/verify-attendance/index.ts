@@ -11,7 +11,15 @@ function getCorsHeaders(request: Request) {
   return {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
   }
+}
+
+function jsonResponse(body: Record<string, unknown>, status: number, headers: HeadersInit) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...Object.fromEntries(new Headers(headers)), 'Content-Type': 'application/json' },
+  })
 }
 
 Deno.serve(async (request) => {
@@ -21,134 +29,97 @@ Deno.serve(async (request) => {
     request.headers.get('Origin') &&
     !corsHeaders['Access-Control-Allow-Origin']
   ) {
-    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
-      status: 403,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    return jsonResponse({ error: 'Origin not allowed' }, 403, corsHeaders)
   }
-  if (request.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, corsHeaders)
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
+  const authorization = request.headers.get('Authorization')
+  if (!supabaseUrl || !serviceRoleKey || !anonKey) {
+    return jsonResponse({ error: 'Server configuration is missing' }, 503, corsHeaders)
   }
-  if (request.method !== 'POST') {
-    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
-      status: 405,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
-  }
+  if (!authorization) return jsonResponse({ error: 'Authentication required' }, 401, corsHeaders)
 
   try {
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-    const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
-    const providerConfig = getFaceProviderConfig()
-
-    if (!supabaseUrl || !serviceRoleKey || !anonKey) {
-      return new Response(JSON.stringify({ error: 'Server configuration is missing' }), {
-        status: 503,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    const authHeader = request.headers.get('Authorization')
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: 'Authentication required' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
     const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
+      global: { headers: { Authorization: authorization } },
     })
     const { data: userData, error: userError } = await userClient.auth.getUser()
-    if (userError || !userData.user) {
-      return new Response(JSON.stringify({ error: 'Invalid session' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
+    if (userError || !userData.user) return jsonResponse({ error: 'Invalid session' }, 401, corsHeaders)
 
     const body = await request.json()
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return new Response(JSON.stringify({ error: 'A JSON request body is required' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      return jsonResponse({ error: 'A JSON request body is required' }, 400, corsHeaders)
     }
+
     const admin = createClient(supabaseUrl, serviceRoleKey)
+    const providerConfig = getFaceProviderConfig()
     if (body.action === 'capability') {
-      const companyId = body.company_id
-      let employeeEnrolled = false
-      if (typeof companyId === 'string') {
-        const { data: employee, error: employeeError } = await admin
-          .from('employees')
-          .select('biometric_enrollment_status,biometric_consent_at,biometric_consent_revoked_at,biometric_deletion_pending')
-          .eq('company_id', companyId)
-          .eq('user_id', userData.user.id)
-          .eq('employment_status', 'ACTIVE')
-          .maybeSingle()
-        if (employeeError) throw employeeError
-        employeeEnrolled = employee?.biometric_enrollment_status === 'ACTIVE'
+      if (typeof body.company_id !== 'string') {
+        return jsonResponse({ error: 'A company ID is required' }, 400, corsHeaders)
+      }
+      const { data: employee, error: employeeError } = await admin
+        .from('employees')
+        .select('id,employment_status,biometric_enrollment_status,biometric_consent_at,biometric_consent_revoked_at,biometric_deletion_pending')
+        .eq('company_id', body.company_id)
+        .eq('user_id', userData.user.id)
+        .maybeSingle()
+      if (employeeError) throw employeeError
+      return jsonResponse({
+        provider_configured: Boolean(providerConfig),
+        employee_enrolled: employee?.employment_status === 'ACTIVE'
+          && employee.biometric_enrollment_status === 'ACTIVE'
           && employee.biometric_consent_at !== null
           && employee.biometric_consent_revoked_at === null
-          && employee.biometric_deletion_pending === false
-      }
-      return new Response(
-        JSON.stringify({
-          provider_configured: Boolean(providerConfig),
-          employee_enrolled: employeeEnrolled,
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      )
+          && employee.biometric_deletion_pending === false,
+      }, 200, corsHeaders)
     }
 
     const companyId = body.company_id
-    const recordId = body.attendance_record_id
+    const attemptId = body.attempt_id
+    const verificationId = body.verification_id
     const storagePath = body.storage_path
-
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
     if (
       typeof companyId !== 'string' ||
-      typeof recordId !== 'string' ||
+      typeof attemptId !== 'string' ||
+      typeof verificationId !== 'string' ||
       typeof storagePath !== 'string' ||
       !uuidPattern.test(companyId) ||
-      !uuidPattern.test(recordId) ||
-      !new RegExp(`^${companyId}/${recordId}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jpg$`, 'i').test(storagePath)
+      !uuidPattern.test(attemptId) ||
+      !uuidPattern.test(verificationId) ||
+      !new RegExp(`^${companyId}/${attemptId}/[0-9a-f-]{36}\\.jpg$`, 'i').test(storagePath)
     ) {
-      return new Response(JSON.stringify({ error: 'Missing verification parameters' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      return jsonResponse({ error: 'Valid attempt-scoped verification parameters are required' }, 400, corsHeaders)
     }
 
-    const { data: record, error: recordError } = await admin
-      .from('attendance_records')
-      .select('id,company_id,employee_id')
-      .eq('id', recordId)
+    const { data: attempt, error: attemptError } = await admin
+      .from('attendance_attempts')
+      .select('id,company_id,employee_id,user_id,event_type,idempotency_key,state,expires_at')
+      .eq('id', attemptId)
       .eq('company_id', companyId)
       .maybeSingle()
-    if (recordError || !record) {
-      if (recordError) throw recordError
-      return new Response(JSON.stringify({ error: 'Attendance record not found' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+    if (attemptError) throw attemptError
+    if (!attempt || attempt.user_id !== userData.user.id) {
+      return jsonResponse({ error: 'Attendance attempt not found for this user' }, 404, corsHeaders)
+    }
+    if (attempt.expires_at <= new Date().toISOString()) {
+      return jsonResponse({ error: 'Attendance attempt has expired' }, 410, corsHeaders)
+    }
+    if (!['VERIFYING', 'REJECTED'].includes(attempt.state)) {
+      return jsonResponse({ error: 'Attendance attempt is not awaiting face verification' }, 409, corsHeaders)
     }
 
-    const { data: employee, error: employeeError } = await admin
-      .from('employees')
-      .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_enrollment_status,biometric_consent_at,biometric_consent_revoked_at,biometric_deletion_pending')
-      .eq('id', record.employee_id)
-      .eq('company_id', companyId)
-      .maybeSingle()
-    if (employeeError) throw employeeError
-    if (!employee || employee.user_id !== userData.user.id || employee.employment_status !== 'ACTIVE') {
-      return new Response(JSON.stringify({ error: 'Cannot verify another employee' }), {
-        status: 403,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-    const [membershipResult, companyResult] = await Promise.all([
+    const [employeeResult, membershipResult, companyResult, photoResult, verificationResult] = await Promise.all([
+      admin
+        .from('employees')
+        .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_enrollment_status,biometric_consent_at,biometric_consent_revoked_at,biometric_deletion_pending')
+        .eq('id', attempt.employee_id)
+        .eq('company_id', companyId)
+        .maybeSingle(),
       admin
         .from('company_members')
         .select('id')
@@ -161,14 +132,35 @@ Deno.serve(async (request) => {
         .select('status')
         .eq('id', companyId)
         .maybeSingle(),
+      admin
+        .from('attendance_photos')
+        .select('id,storage_path,attendance_attempt_id')
+        .eq('company_id', companyId)
+        .eq('attendance_attempt_id', attemptId)
+        .eq('storage_path', storagePath)
+        .maybeSingle(),
+      admin
+        .from('attendance_verifications')
+        .select('id,verification_status,photo_id,provider_request_id,liveness_verified,identity_verified,confidence,minimum_confidence_used')
+        .eq('id', verificationId)
+        .eq('company_id', companyId)
+        .eq('attendance_attempt_id', attemptId)
+        .maybeSingle(),
     ])
+    if (employeeResult.error) throw employeeResult.error
     if (membershipResult.error) throw membershipResult.error
     if (companyResult.error) throw companyResult.error
+    if (photoResult.error) throw photoResult.error
+    if (verificationResult.error) throw verificationResult.error
+
+    const employee = employeeResult.data
+    const photo = photoResult.data
+    const verification = verificationResult.data
+    if (!employee || employee.user_id !== userData.user.id || employee.employment_status !== 'ACTIVE') {
+      return jsonResponse({ error: 'Cannot verify another or inactive employee' }, 403, corsHeaders)
+    }
     if (!membershipResult.data || companyResult.data?.status !== 'ACTIVE') {
-      return new Response(JSON.stringify({ error: 'Active company membership is required' }), {
-        status: 403,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      return jsonResponse({ error: 'Active company membership is required' }, 403, corsHeaders)
     }
     if (
       employee.biometric_enrollment_status !== 'ACTIVE' ||
@@ -177,61 +169,22 @@ Deno.serve(async (request) => {
       employee.biometric_deletion_pending ||
       !employee.biometric_subject_id
     ) {
-      return new Response(JSON.stringify({ error: 'Active biometric enrollment and consent are required' }), {
-        status: 409,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      return jsonResponse({ error: 'Active biometric enrollment and consent are required' }, 409, corsHeaders)
     }
-
-    const { data: photo, error: photoError } = await admin
-      .from('attendance_photos')
-      .select('id,storage_path')
-      .eq('company_id', companyId)
-      .eq('attendance_record_id', recordId)
-      .eq('storage_path', storagePath)
-      .maybeSingle()
-    if (photoError) throw photoError
-    if (!photo) {
-      return new Response(JSON.stringify({ error: 'Verification image is not registered to this attendance record' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    const verificationId = body.verification_id
-    if (verificationId !== undefined && (typeof verificationId !== 'string' || !uuidPattern.test(verificationId))) {
-      return new Response(JSON.stringify({ error: 'Invalid verification request ID' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    let verificationQuery = admin
-      .from('attendance_verifications')
-      .select('id,verification_status,photo_id,provider_request_id,liveness_verified,confidence')
-      .eq('company_id', companyId)
-      .eq('attendance_record_id', recordId)
-      .eq('photo_id', photo.id)
-    if (verificationId) verificationQuery = verificationQuery.eq('id', verificationId)
-    const { data: verification, error: verificationQueryError } = await verificationQuery.maybeSingle()
-    if (verificationQueryError || !verification) {
-      return new Response(JSON.stringify({ error: 'Verification attempt was not found for this selfie' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+    if (!photo || !verification || verification.photo_id !== photo.id) {
+      return jsonResponse({ error: 'Verification photo is not registered to this exact attempt' }, 404, corsHeaders)
     }
 
     if (['VERIFIED', 'FAILED', 'UNAVAILABLE'].includes(verification.verification_status)) {
-      return new Response(
-        JSON.stringify({
-          verification_id: verification.id,
-          verification_status: verification.verification_status,
-          liveness_verified: verification.liveness_verified,
-          confidence: verification.confidence,
-          request_id: verification.provider_request_id,
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      )
+      return jsonResponse({
+        verification_id: verification.id,
+        verification_status: verification.verification_status,
+        identity_verified: verification.identity_verified,
+        liveness_verified: verification.liveness_verified,
+        confidence: verification.confidence,
+        minimum_confidence_used: verification.minimum_confidence_used,
+        request_id: verification.provider_request_id,
+      }, 200, corsHeaders)
     }
 
     const retryCutoff = new Date(Date.now() - 60_000).toISOString()
@@ -244,78 +197,58 @@ Deno.serve(async (request) => {
       .maybeSingle()
     if (claimError) throw claimError
     if (!claimedAttempt) {
-      return new Response(JSON.stringify({ error: 'This selfie verification is already in progress or was already processed' }), {
-        status: 409,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      return jsonResponse({ error: 'This selfie verification is in progress or was already processed' }, 409, corsHeaders)
     }
 
     const challengeId = crypto.randomUUID()
     const completeAttempt = async (
       status: 'VERIFIED' | 'FAILED' | 'UNAVAILABLE',
-      fields: Record<string, unknown> = {},
+      fields: {
+        identityVerified?: boolean
+        livenessVerified?: boolean
+        confidence?: number | null
+        minimumConfidence?: number | null
+        subjectId?: string | null
+        requestId?: string | null
+        model?: string | null
+        providerPayload?: Record<string, unknown>
+        failureReason?: string
+      } = {},
     ) => {
-      const { error: updateError } = await admin
-        .from('attendance_verifications')
-        .update({
-          verification_status: status,
-          verified_at: status === 'VERIFIED' ? new Date().toISOString() : null,
-          verification_started_at: null,
-          ...fields,
-        })
-        .eq('id', verification.id)
-        .eq('company_id', companyId)
-      if (updateError) throw updateError
-
-      const { error: attendanceUpdateError } = await admin
-        .from('attendance_records')
-        .update({
-          verified: status === 'VERIFIED',
-          verification_status: status,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', recordId)
-        .eq('company_id', companyId)
-      if (attendanceUpdateError) throw attendanceUpdateError
-
-      const { error: auditError } = await admin.from('audit_logs').insert({
-        company_id: companyId,
-        actor_id: userData.user.id,
-        action: `FACE_VERIFICATION_${status}`,
-        entity_type: 'attendance_record',
-        entity_id: recordId,
-        after_state: {
-          verification_id: verification.id,
-          verification_status: status,
-          provider_request_id: fields.provider_request_id ?? null,
-          confidence: fields.confidence ?? null,
-          liveness_verified: fields.liveness_verified ?? false,
-        },
+      const { data, error: completionError } = await admin.rpc('complete_attendance_attempt_verification', {
+        p_attempt_id: attempt.id,
+        p_verification_id: verification.id,
+        p_status: status,
+        p_identity_verified: fields.identityVerified ?? false,
+        p_liveness_verified: fields.livenessVerified ?? false,
+        p_confidence: fields.confidence ?? null,
+        p_minimum_confidence: fields.minimumConfidence ?? providerConfig?.minimumConfidence ?? null,
+        p_subject_id: fields.subjectId ?? null,
+        p_provider_request_id: fields.requestId ?? null,
+        p_provider_model: fields.model ?? null,
+        p_challenge_id: challengeId,
+        p_provider_payload: fields.providerPayload ?? {},
+        p_failure_reason: fields.failureReason ?? null,
       })
-      if (auditError) throw auditError
+      if (completionError) throw completionError
+      return data as string
     }
 
     if (!providerConfig) {
-      await completeAttempt('UNAVAILABLE')
-      return new Response(
-        JSON.stringify({
-          verification_id: verification.id,
-          verification_status: 'UNAVAILABLE',
-          reason: 'No genuine verification provider configured',
-        }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      )
+      const status = await completeAttempt('UNAVAILABLE', { failureReason: 'No genuine verification provider configured' })
+      return jsonResponse({
+        verification_id: verification.id,
+        verification_status: status,
+        reason: 'No genuine verification provider configured',
+      }, 200, corsHeaders)
     }
 
     const signed = await admin.storage
       .from('attendance-verifications')
       .createSignedUrl(storagePath, 60)
     if (signed.error || !signed.data?.signedUrl) {
-      await completeAttempt('UNAVAILABLE')
-      return new Response(JSON.stringify({ error: 'Unable to prepare verification image' }), {
-        status: 503,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+      const status = await completeAttempt('UNAVAILABLE', { failureReason: 'Unable to prepare verification image' })
+      return jsonResponse({ verification_id: verification.id, verification_status: status }, 503, corsHeaders)
     }
 
     let providerPayload: Record<string, unknown>
@@ -327,24 +260,27 @@ Deno.serve(async (request) => {
           challenge_id: challengeId,
           image_url: signed.data.signedUrl,
           employee_id: employee.id,
-          attendance_record_id: recordId,
           company_id: companyId,
+          attendance_attempt_id: attempt.id,
+          event_type: attempt.event_type,
+          idempotency_key: attempt.idempotency_key,
         },
         challengeId,
       )
     } catch (providerError) {
-      const unavailable = providerError instanceof FaceProviderError && providerError.status === 504
-      await completeAttempt(unavailable ? 'UNAVAILABLE' : 'FAILED')
-      const status = providerError instanceof FaceProviderError ? providerError.status : 502
-      const message = providerError instanceof Error ? providerError.message : 'Face provider verification failed'
-      return new Response(JSON.stringify({
-        verification_id: verification.id,
-        verification_status: unavailable ? 'UNAVAILABLE' : 'FAILED',
-        error: message,
-      }), {
-        status,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      const status = providerError instanceof FaceProviderError && providerError.status >= 500
+        ? 'UNAVAILABLE'
+        : 'FAILED'
+      const reason = providerError instanceof Error ? providerError.message : 'Face provider verification failed'
+      const verificationStatus = await completeAttempt(status, {
+        minimumConfidence: providerConfig.minimumConfidence,
+        failureReason: reason,
       })
+      return jsonResponse({
+        verification_id: verification.id,
+        verification_status: verificationStatus,
+        error: reason,
+      }, providerError instanceof FaceProviderError ? providerError.status : 502, corsHeaders)
     }
 
     const identityVerified = providerPayload.identity_verified === true
@@ -364,44 +300,41 @@ Deno.serve(async (request) => {
       && livenessVerified
       && confidence !== null
       && confidence >= providerConfig.minimumConfidence
-    const verificationStatus = verified ? 'VERIFIED' : 'FAILED'
     const providerModel = typeof providerPayload.model === 'string' ? providerPayload.model.slice(0, 100) : null
-
-    await completeAttempt(verificationStatus, {
-      provider: 'CONFIGURED_PROVIDER',
+    const requestId = typeof providerPayload.request_id === 'string' ? providerPayload.request_id : null
+    const completionStatus = await completeAttempt(verified ? 'VERIFIED' : 'FAILED', {
+      identityVerified,
+      livenessVerified,
       confidence,
-      liveness_verified: livenessVerified,
-      provider_request_id: providerPayload.request_id,
-      provider_subject_id: subjectId,
-      provider_model: providerModel,
-      provider_payload: {
+      minimumConfidence: providerConfig.minimumConfidence,
+      subjectId,
+      requestId,
+      model: providerModel,
+      providerPayload: {
         verified: providerPayload.verified === true,
         identity_verified: identityVerified,
         subject_id: subjectId,
         liveness_verified: livenessVerified,
         confidence,
-        request_id: providerPayload.request_id,
+        request_id: requestId,
         model: providerModel,
-        challenge_id: challengeId,
+        challenge_id: providerPayload.challenge_id,
         issued_at: providerPayload.issued_at,
       },
+      failureReason: verified ? undefined : 'Provider did not verify identity, liveness, subject, and confidence',
     })
 
-    return new Response(
-      JSON.stringify({
-        verification_id: verification.id,
-        verification_status: verificationStatus,
-        liveness_verified: livenessVerified,
-        confidence,
-        request_id: providerPayload.request_id,
-      }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-    )
+    return jsonResponse({
+      verification_id: verification.id,
+      verification_status: completionStatus,
+      identity_verified: identityVerified,
+      liveness_verified: livenessVerified,
+      confidence,
+      minimum_confidence_used: providerConfig.minimumConfidence,
+      request_id: requestId,
+    }, 200, corsHeaders)
   } catch (error) {
-    console.error('Attendance verification failed', error)
-    return new Response(JSON.stringify({ error: 'Unable to verify attendance' }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    console.error('Attendance attempt verification failed', error)
+    return jsonResponse({ error: 'Unable to verify attendance attempt' }, 500, corsHeaders)
   }
 })

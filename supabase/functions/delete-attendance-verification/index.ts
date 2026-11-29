@@ -158,12 +158,23 @@ Deno.serve(async (request) => {
         .eq('company_id', companyId)
         .eq('attendance_record_id', recordId)
       if (verificationError) throw verificationError
+    }
 
+    if (!requestedStoragePath || photos?.length) {
+      const { data: latestVerification, error: latestVerificationError } = await admin
+        .from('attendance_verifications')
+        .select('verification_status')
+        .eq('company_id', companyId)
+        .eq('attendance_record_id', recordId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (latestVerificationError) throw latestVerificationError
       const { error: attendanceError } = await admin
         .from('attendance_records')
         .update({
-          verified: false,
-          verification_status: 'UNAVAILABLE',
+          verified: latestVerification?.verification_status === 'VERIFIED',
+          verification_status: latestVerification?.verification_status ?? 'UNAVAILABLE',
           updated_at: new Date().toISOString(),
         })
         .eq('company_id', companyId)

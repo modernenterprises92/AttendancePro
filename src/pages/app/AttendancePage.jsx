@@ -60,13 +60,24 @@ export default function AttendancePage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [consent, setConsent] = useState(false)
+  const [enrollmentConsent, setEnrollmentConsent] = useState(false)
+  const [faceEnrolled, setFaceEnrolled] = useState(false)
+  const [biometricDeletionPending, setBiometricDeletionPending] = useState(false)
+  const [selfiePurpose, setSelfiePurpose] = useState('ATTENDANCE')
   const [selfiePreview, setSelfiePreview] = useState('')
   const [selfieBlob, setSelfieBlob] = useState(null)
+  const [selfieCameraOpen, setSelfieCameraOpen] = useState(false)
+  const [selfieCameraReady, setSelfieCameraReady] = useState(false)
+  const [selfieCameraError, setSelfieCameraError] = useState('')
+  const [selfieUploadProgress, setSelfieUploadProgress] = useState(null)
+  const [selfieUploadStage, setSelfieUploadStage] = useState('')
   const [selfieProviderConfigured, setSelfieProviderConfigured] = useState(null)
   const [selfieProviderError, setSelfieProviderError] = useState('')
   const [syncMessage, setSyncMessage] = useState('')
   const qrVideoRef = useRef(null)
   const qrCanvasRef = useRef(null)
+  const selfieVideoRef = useRef(null)
+  const selfieStreamRef = useRef(null)
 
   const loadAttendance = useCallback(async () => {
     if (!companyId || !supabase || !user) {
@@ -184,7 +195,14 @@ export default function AttendancePage() {
   useEffect(() => {
     if (!supabase || !user) return undefined
     let active = true
-    supabase.functions.invoke('verify-attendance', { body: { action: 'capability' } })
+    if (!companyId) {
+      setSelfieProviderConfigured(false)
+      setFaceEnrolled(false)
+      return undefined
+    }
+    supabase.functions.invoke('manage-biometric-enrollment', {
+      body: { action: 'capability', company_id: companyId },
+    })
       .then(({ data, error: capabilityError }) => {
         if (!active) return
         if (capabilityError) {
@@ -194,15 +212,36 @@ export default function AttendancePage() {
         }
         setSelfieProviderError('')
         setSelfieProviderConfigured(data?.provider_configured === true)
+        setFaceEnrolled(data?.employee_enrolled === true)
+        setBiometricDeletionPending(data?.deletion_pending === true)
       })
     return () => {
       active = false
     }
-  }, [user])
+  }, [companyId, user])
 
   useEffect(() => () => {
     if (selfiePreview) URL.revokeObjectURL(selfiePreview)
   }, [selfiePreview])
+
+  useEffect(() => {
+    if (!selfieCameraOpen || !selfieStreamRef.current || !selfieVideoRef.current) return undefined
+
+    const video = selfieVideoRef.current
+    video.srcObject = selfieStreamRef.current
+    video.play().catch(() => {
+      setSelfieCameraError('Unable to start the camera preview. Check browser camera permission.')
+    })
+
+    return () => {
+      video.srcObject = null
+    }
+  }, [selfieCameraOpen])
+
+  useEffect(() => () => {
+    selfieStreamRef.current?.getTracks().forEach((track) => track.stop())
+    selfieStreamRef.current = null
+  }, [])
 
   useEffect(() => {
     if (!navigator.onLine || !supabase || !user || !companyId) return undefined
@@ -524,52 +563,134 @@ export default function AttendancePage() {
     })
   }
 
-  async function captureSelfie() {
+  function stopSelfieCamera() {
+    selfieStreamRef.current?.getTracks().forEach((track) => track.stop())
+    selfieStreamRef.current = null
+    setSelfieCameraOpen(false)
+    setSelfieCameraReady(false)
+  }
+
+  async function captureSelfie(purpose = selfiePurpose) {
     setError('')
-    if (!todayRecord) {
+    setSelfieCameraError('')
+    if (purpose === 'ATTENDANCE' && !todayRecord) {
       setError('Record attendance before capturing a selfie.')
       return
     }
-    if (!consent) {
+    if (purpose === 'ATTENDANCE' && !faceEnrolled) {
+      setError('Complete employee face enrollment before requesting attendance verification.')
+      return
+    }
+    if (purpose === 'ATTENDANCE' && !consent) {
       setError('Explicit biometric consent is required.')
       return
     }
+    if (purpose === 'ENROLLMENT' && !enrollmentConsent) {
+      setError('Explicit employee enrollment consent is required.')
+      return
+    }
     if (selfieProviderConfigured !== true) {
-      setError('Selfie verification is unavailable until your administrator configures a face verification provider.')
+      setError('Face enrollment and verification are unavailable until a provider is configured.')
       return
     }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Camera capture is not supported by this browser.')
+      setSelfieCameraError('Camera capture is unavailable in this browser. Use a supported browser over HTTPS.')
       return
     }
-    let stream
+
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user' },
+      selfieStreamRef.current?.getTracks().forEach((track) => track.stop())
+      selfieStreamRef.current = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'user' },
+          width: { ideal: 1280 },
+          height: { ideal: 960 },
+        },
         audio: false,
       })
-      const video = document.createElement('video')
-      video.srcObject = stream
-      video.muted = true
-      video.playsInline = true
-      await video.play()
-      await new Promise((resolve) => setTimeout(resolve, 600))
-      const canvas = document.createElement('canvas')
-      canvas.width = video.videoWidth || 640
-      canvas.height = video.videoHeight || 480
-      canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85))
-      if (!blob) {
-        setError('Unable to capture selfie.')
-        return
-      }
-      setSelfieBlob(blob)
-      setSelfiePreview(URL.createObjectURL(blob))
+      setSelfieCameraOpen(true)
     } catch (captureError) {
-      setError(captureError.message || 'Unable to access the camera.')
-    } finally {
-      stream?.getTracks().forEach((track) => track.stop())
+      const errorName = captureError?.name
+      if (errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError') {
+        setSelfieCameraError('Camera permission was denied. Allow camera access in browser settings and try again.')
+      } else if (errorName === 'NotFoundError' || errorName === 'DevicesNotFoundError') {
+        setSelfieCameraError('No front-facing camera is available on this device.')
+      } else if (errorName === 'NotReadableError' || errorName === 'TrackStartError') {
+        setSelfieCameraError('The camera is already in use by another app. Close it and retry.')
+      } else if (errorName === 'SecurityError') {
+        setSelfieCameraError('Camera access requires HTTPS or localhost.')
+      } else {
+        setSelfieCameraError(captureError.message || 'Unable to access the camera.')
+      }
     }
+  }
+
+  async function takeSelfiePhoto() {
+    const video = selfieVideoRef.current
+    if (!video || !selfieCameraReady || !video.videoWidth || !video.videoHeight) {
+      setSelfieCameraError('The camera is not ready yet. Wait for the preview and try again.')
+      return
+    }
+
+    const scale = Math.min(1, 1280 / video.videoWidth)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+    const context = canvas.getContext('2d')
+    if (!context) {
+      setSelfieCameraError('Unable to prepare the selfie image.')
+      return
+    }
+
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    let quality = 0.82
+    let blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
+    while (blob && blob.size > 1_500_000 && quality > 0.58) {
+      quality -= 0.08
+      blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
+    }
+    if (!blob || blob.size > 1_500_000) {
+      setSelfieCameraError('The captured image is too large to upload safely. Move closer and retake it.')
+      return
+    }
+
+    setSelfieBlob(blob)
+    setSelfiePreview(URL.createObjectURL(blob))
+    setSelfieCameraError('')
+    stopSelfieCamera()
+  }
+
+  async function retakeSelfie() {
+    if (selfiePreview) URL.revokeObjectURL(selfiePreview)
+    setSelfiePreview('')
+    setSelfieBlob(null)
+    setSelfieCameraError('')
+    await captureSelfie()
+  }
+
+  function uploadSelfieWithProgress(signedUrl, blob) {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest()
+      request.open('PUT', signedUrl)
+      request.setRequestHeader('Content-Type', 'image/jpeg')
+      request.setRequestHeader('cache-control', 'max-age=3600')
+      request.setRequestHeader('x-upsert', 'false')
+      request.upload.addEventListener('progress', (event) => {
+        if (event.lengthComputable) {
+          setSelfieUploadProgress(Math.round((event.loaded / event.total) * 100))
+        }
+      })
+      request.addEventListener('load', () => {
+        if (request.status >= 200 && request.status < 300) {
+          resolve()
+        } else {
+          reject(new Error('Selfie upload failed. Your captured photo is still available to retry.'))
+        }
+      })
+      request.addEventListener('error', () => reject(new Error('Network error while uploading selfie. Your captured photo is still available to retry.')))
+      request.addEventListener('abort', () => reject(new Error('Selfie upload was interrupted. Your captured photo is still available to retry.')))
+      request.send(blob)
+    })
   }
 
   async function cleanupSelfieUpload(storagePath) {
@@ -588,49 +709,69 @@ export default function AttendancePage() {
       setError('Capture a selfie and record attendance first.')
       return
     }
-    if (selfieProviderConfigured !== true) {
+    if (selfieProviderConfigured !== true || !faceEnrolled || selfiePurpose !== 'ATTENDANCE') {
       setError('Selfie verification is unavailable until a face verification provider is configured.')
       return
     }
     setBusy('SELFIE')
     setError('')
+    setSelfieUploadProgress(0)
+    setSelfieUploadStage('Preparing secure upload...')
     const path = `${companyId}/${todayRecord.id}/${crypto.randomUUID()}.jpg`
-    const upload = await supabase.storage
+    const signedUpload = await supabase.storage
       .from('attendance-verifications')
-      .upload(path, selfieBlob, { contentType: 'image/jpeg', upsert: false })
-    if (upload.error) {
-      setError(upload.error.message)
+      .createSignedUploadUrl(path, { upsert: false })
+    if (signedUpload.error) {
+      setError(signedUpload.error.message)
       setBusy('')
+      setSelfieUploadProgress(null)
+      setSelfieUploadStage('')
       return
     }
+    try {
+      setSelfieUploadStage('Uploading selfie...')
+      await uploadSelfieWithProgress(signedUpload.data.signedUrl, selfieBlob)
+    } catch (uploadError) {
+      const cleanupError = await cleanupSelfieUpload(path)
+      setError(cleanupError
+        ? `${uploadError.message} The upload could not be cleaned up: ${cleanupError}`
+        : uploadError.message)
+      setBusy('')
+      setSelfieUploadProgress(null)
+      setSelfieUploadStage('')
+      return
+    }
+
     const consentRecord = await supabase.rpc('record_attendance_biometric', {
       p_company_id: companyId,
       p_attendance_record_id: todayRecord.id,
-      p_storage_path: upload.data.path,
+      p_storage_path: path,
       p_consent: consent,
     })
     if (consentRecord.error) {
-      const cleanupError = await cleanupSelfieUpload(upload.data.path)
+      const cleanupError = await cleanupSelfieUpload(path)
       setError(cleanupError
         ? `${consentRecord.error.message} The uploaded image could not be cleaned up: ${cleanupError}`
         : consentRecord.error.message)
       setBusy('')
+      setSelfieUploadProgress(null)
+      setSelfieUploadStage('')
       return
     }
+    setSelfieUploadStage('Verifying with the configured provider...')
     const verification = await supabase.functions.invoke('verify-attendance', {
       body: {
         company_id: companyId,
         attendance_record_id: todayRecord.id,
-        storage_path: upload.data.path,
+        storage_path: path,
+        verification_id: consentRecord.data,
       },
     })
     if (verification.error) {
-      const cleanupError = await cleanupSelfieUpload(upload.data.path)
-      setError(cleanupError
-        ? `${verification.error.message} The uploaded image could not be cleaned up: ${cleanupError}`
-        : verification.error.message)
+      setError(`${verification.error.message} The image is retained under the configured retention policy; retry verification or delete it explicitly.`)
+      await loadAttendance()
     } else if (verification.data?.verification_status === 'UNAVAILABLE') {
-      const cleanupError = await cleanupSelfieUpload(upload.data.path)
+      const cleanupError = await cleanupSelfieUpload(path)
       setError(cleanupError
         ? `No face verification provider is available. The uploaded image could not be cleaned up: ${cleanupError}`
         : 'No face verification provider is available. The uploaded image was deleted.')
@@ -638,6 +779,77 @@ export default function AttendancePage() {
     } else {
       setSyncMessage(`Selfie verification result: ${verification.data?.verification_status ?? 'UNKNOWN'}.`)
       await loadAttendance()
+    }
+    setBusy('')
+    setSelfieUploadProgress(null)
+    setSelfieUploadStage('')
+  }
+
+  async function submitBiometricEnrollment() {
+    if (!companyId || !selfieBlob || selfiePurpose !== 'ENROLLMENT' || !enrollmentConsent) {
+      setError('Capture a selfie and provide explicit consent before enrollment.')
+      return
+    }
+    if (selfieProviderConfigured !== true) {
+      setError('Face enrollment is unavailable until a trusted provider is configured.')
+      return
+    }
+
+    setBusy('ENROLL')
+    setError('')
+    try {
+      const imageBase64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => {
+          const result = typeof reader.result === 'string' ? reader.result : ''
+          const commaIndex = result.indexOf(',')
+          if (commaIndex < 0) reject(new Error('Unable to prepare the enrollment selfie'))
+          else resolve(result.slice(commaIndex + 1))
+        }
+        reader.onerror = () => reject(new Error('Unable to read the enrollment selfie'))
+        reader.readAsDataURL(selfieBlob)
+      })
+      const result = await supabase.functions.invoke('manage-biometric-enrollment', {
+        body: { action: 'enroll', company_id: companyId, consent: true, image_base64: imageBase64 },
+      })
+      if (result.error) throw new Error(result.error.message)
+      setFaceEnrolled(result.data?.enrollment_status === 'ACTIVE')
+      setBiometricDeletionPending(false)
+      setEnrollmentConsent(false)
+      setSelfieBlob(null)
+      if (selfiePreview) URL.revokeObjectURL(selfiePreview)
+      setSelfiePreview('')
+      setSyncMessage('Face enrollment was verified by the configured provider.')
+    } catch (enrollmentError) {
+      setError(enrollmentError.message || 'Face enrollment failed.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function withdrawBiometricEnrollment() {
+    if (!companyId || (!faceEnrolled && !biometricDeletionPending)) return
+    if (!window.confirm('Withdraw face enrollment consent and request deletion of the provider biometric template?')) return
+
+    setBusy('WITHDRAW_BIOMETRIC')
+    setError('')
+    const result = await supabase.functions.invoke('manage-biometric-enrollment', {
+      body: { action: 'withdraw', company_id: companyId },
+    })
+    if (result.data?.enrollment_status === 'REVOKED') {
+      setFaceEnrolled(false)
+      setBiometricDeletionPending(true)
+    } else if (result.data?.enrollment_status === 'NOT_ENROLLED') {
+      setFaceEnrolled(false)
+      setBiometricDeletionPending(false)
+    }
+    if (result.error) {
+      setError(result.data?.error || result.error.message)
+    } else if (result.data?.deletion_pending) {
+      setError(result.data.error)
+    } else {
+      setEnrollmentConsent(false)
+      setSyncMessage('Face enrollment consent was withdrawn and provider template deletion was confirmed.')
     }
     setBusy('')
   }
@@ -660,6 +872,7 @@ export default function AttendancePage() {
       setSelfiePreview('')
       setSelfieBlob(null)
       setConsent(false)
+      setSelfieUploadProgress(null)
       setSyncMessage('Stored selfie and verification data were deleted.')
       await loadAttendance()
     }
@@ -913,7 +1126,18 @@ export default function AttendancePage() {
             </section>
 
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
-          <h2 className="text-xl font-semibold">Optional selfie verification</h2>
+          <h2 className="text-xl font-semibold">Optional face enrollment and selfie verification</h2>
+          <p className="mt-2 text-sm text-slate-400">
+            Enrollment is optional. Attendance continues to work without it; a photo alone never counts as verified.
+          </p>
+          <p className="mt-3 text-sm text-slate-300">
+            Face enrollment status: {biometricDeletionPending ? 'Provider deletion pending' : faceEnrolled ? 'Enrolled' : 'Not enrolled'}.
+          </p>
+          <label className="mt-4 flex items-start gap-3 text-sm text-slate-300">
+            <input type="checkbox" checked={enrollmentConsent} onChange={(event) => setEnrollmentConsent(event.target.checked)} className="mt-1" />
+            <span>I explicitly consent to secure face enrollment for identity verification. I can withdraw this consent and request template deletion.</span>
+          </label>
+          {biometricDeletionPending && <p role="status" className="mt-3 text-sm text-amber-300">The provider has not yet confirmed template deletion. Use the retry action below when the provider is available.</p>}
           <label className="mt-4 flex items-start gap-3 text-sm text-slate-300">
             <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-1" />
             <span>I explicitly consent to processing this selfie for attendance verification. It may be deleted according to the company retention policy.</span>
@@ -926,18 +1150,94 @@ export default function AttendancePage() {
           )}
           {selfieProviderConfigured === null && <p className="mt-3 text-sm text-slate-400">Checking face verification availability...</p>}
           {selfiePreview && <img src={selfiePreview} alt="Captured selfie preview" className="mt-4 h-48 w-full rounded-lg object-contain bg-slate-950" />}
+          {selfieCameraOpen && (
+            <video
+              ref={selfieVideoRef}
+              autoPlay
+              muted
+              playsInline
+              onLoadedMetadata={() => setSelfieCameraReady(true)}
+              className="mt-4 max-h-80 w-full rounded-lg bg-black object-contain"
+            />
+          )}
+          {selfieCameraError && <p role="alert" className="mt-3 text-sm text-red-300">{selfieCameraError}</p>}
           <div className="mt-4 flex flex-wrap gap-3">
-            <button type="button" disabled={!todayRecord || selfieProviderConfigured !== true || Boolean(busy)} onClick={captureSelfie} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Capture selfie</button>
-            <button type="button" disabled={busy === 'SELFIE' || !selfieBlob || selfieProviderConfigured !== true} onClick={submitSelfieVerification} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
-              {busy === 'SELFIE' ? 'Submitting...' : 'Submit verification'}
-            </button>
-            {todayRecord && (
-              <button type="button" disabled={Boolean(busy)} onClick={withdrawSelfieConsent} className="rounded-lg border border-red-800 px-4 py-2.5 text-sm text-red-300 disabled:opacity-50">
-                Delete stored selfie data
+            {selfieCameraOpen ? (
+              <>
+                <button type="button" disabled={!selfieCameraReady || Boolean(busy)} onClick={takeSelfiePhoto} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Take photo</button>
+                <button type="button" disabled={Boolean(busy)} onClick={stopSelfieCamera} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Cancel camera</button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={selfieProviderConfigured !== true || Boolean(busy)}
+                onClick={() => {
+                  setSelfiePurpose('ENROLLMENT')
+                  if (selfieBlob && selfiePurpose === 'ENROLLMENT') retakeSelfie()
+                  else captureSelfie('ENROLLMENT')
+                }}
+                className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50"
+              >
+                {selfieBlob && selfiePurpose === 'ENROLLMENT' ? 'Retake enrollment selfie' : 'Capture enrollment selfie'}
               </button>
             )}
+            <button type="button" disabled={busy === 'ENROLL' || !selfieBlob || selfiePurpose !== 'ENROLLMENT' || !enrollmentConsent || selfieProviderConfigured !== true} onClick={submitBiometricEnrollment} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
+              {busy === 'ENROLL' ? 'Enrolling...' : faceEnrolled ? 'Re-enroll face' : 'Enroll face'}
+            </button>
+            <button
+              type="button"
+              disabled={!faceEnrolled && !biometricDeletionPending || Boolean(busy)}
+              onClick={withdrawBiometricEnrollment}
+              className="rounded-lg border border-red-800 px-4 py-2.5 text-sm text-red-300 disabled:opacity-50"
+            >
+              {busy === 'WITHDRAW_BIOMETRIC' ? 'Withdrawing...' : biometricDeletionPending ? 'Retry provider deletion' : 'Withdraw enrollment'}
+            </button>
+            {todayRecord && (
+              <>
+                <button
+                  type="button"
+                  disabled={!todayRecord || !faceEnrolled || selfieProviderConfigured !== true || Boolean(busy)}
+                  onClick={() => {
+                    setSelfiePurpose('ATTENDANCE')
+                    captureSelfie('ATTENDANCE')
+                  }}
+                  className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50"
+                >
+                  Capture attendance selfie
+                </button>
+                <button type="button" disabled={busy === 'SELFIE' || !selfieBlob || selfiePurpose !== 'ATTENDANCE' || !faceEnrolled || selfieProviderConfigured !== true} onClick={submitSelfieVerification} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
+              {busy === 'SELFIE' ? 'Submitting...' : 'Submit verification'}
+                </button>
+                <button type="button" disabled={Boolean(busy)} onClick={withdrawSelfieConsent} className="rounded-lg border border-red-800 px-4 py-2.5 text-sm text-red-300 disabled:opacity-50">
+                  Delete stored selfie data
+                </button>
+              </>
+            )}
           </div>
+          {selfieUploadStage && (
+            <div className="mt-4" role="status" aria-live="polite">
+              <p className="mb-2 text-sm text-slate-300">
+                {selfieUploadStage}
+                {selfieUploadStage === 'Uploading selfie...' && selfieUploadProgress !== null
+                  ? ` ${selfieUploadProgress}%`
+                  : ''}
+              </p>
+              {selfieUploadStage === 'Uploading selfie...' && (
+                <div
+                  className="h-2 overflow-hidden rounded-full bg-slate-800"
+                  role="progressbar"
+                  aria-label="Selfie upload progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={selfieUploadProgress ?? 0}
+                >
+                  <div className="h-full bg-cyan-400 transition-[width]" style={{ width: `${selfieUploadProgress ?? 0}%` }} />
+                </div>
+              )}
+            </div>
+          )}
           <p className="mt-3 text-xs text-slate-500">A selfie is marked verified only when a configured provider returns both a match and liveness result.</p>
+          <p className="mt-1 text-xs text-slate-500">Face verification requires an internet connection; it is not performed offline.</p>
             </section>
 
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">

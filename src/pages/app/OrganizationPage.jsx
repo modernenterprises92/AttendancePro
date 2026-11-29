@@ -7,6 +7,7 @@ const tabs = [
   { id: 'departments', label: 'Departments' },
   { id: 'designations', label: 'Designations' },
   { id: 'employees', label: 'Employees' },
+  { id: 'geofences', label: 'Geofences' },
 ]
 
 export default function OrganizationPage() {
@@ -22,6 +23,7 @@ export default function OrganizationPage() {
   const [success, setSuccess] = useState('')
   const [query, setQuery] = useState('')
   const [editingRow, setEditingRow] = useState(null)
+  const [geofenceBranches, setGeofenceBranches] = useState([])
 
   async function loadRelated() {
     if (!companyId) return
@@ -46,6 +48,8 @@ export default function OrganizationPage() {
       ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id'
       : nextTab === 'branches'
         ? 'id,name,code,address,is_active'
+        : nextTab === 'geofences'
+          ? 'id,name,branch_id,latitude,longitude,radius_meters,is_active'
         : 'id,name,code,is_active'
 
     const { data, error: loadError } = await supabase
@@ -77,6 +81,8 @@ export default function OrganizationPage() {
       ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id'
       : tab === 'branches'
         ? 'id,name,code,address,is_active'
+        : tab === 'geofences'
+          ? 'id,name,branch_id,latitude,longitude,radius_meters,is_active'
         : 'id,name,code,is_active'
 
     supabase
@@ -89,6 +95,17 @@ export default function OrganizationPage() {
         else setRows(data ?? [])
         setLoading(false)
       })
+    if (tab === 'geofences') {
+      supabase.from('company_branches')
+        .select('id,name')
+        .eq('company_id', companyId)
+        .eq('is_active', true)
+        .order('name')
+        .then(({ data, error: branchError }) => {
+          if (branchError) setError(branchError.message)
+          else setGeofenceBranches(data ?? [])
+        })
+    }
   }, [companyId, tab])
 
   async function addRow(event) {
@@ -106,6 +123,25 @@ export default function OrganizationPage() {
         name: form.get('name')?.toString().trim(),
         code: form.get('code')?.toString().trim() || null,
         address: form.get('address')?.toString().trim() || null,
+      }
+    } else if (tab === 'geofences') {
+      const latitude = Number(form.get('latitude'))
+      const longitude = Number(form.get('longitude'))
+      const radius = Number(form.get('radius'))
+      if (
+        !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+        !Number.isInteger(radius) || radius < 1 || radius > 100000
+      ) {
+        setError('Enter valid coordinates and a radius from 1 to 100,000 meters.')
+        return
+      }
+      values = {
+        name: form.get('name')?.toString().trim(),
+        branch_id: form.get('branchId')?.toString() || null,
+        latitude,
+        longitude,
+        radius_meters: radius,
       }
     } else if (tab === 'departments' || tab === 'designations') {
       values = {
@@ -133,7 +169,7 @@ export default function OrganizationPage() {
     }
 
     const insertValues = { ...values, company_id: companyId }
-    if (tab !== 'employees') insertValues.is_active = true
+    if (tab !== 'employees' && tab !== 'geofences') insertValues.is_active = true
     const result = editingRow
       ? await supabase.from(table).update(values).eq('id', editingRow.id).eq('company_id', companyId)
       : await supabase.from(table).insert(insertValues)
@@ -224,6 +260,8 @@ export default function OrganizationPage() {
   const filteredRows = rows.filter((row) => {
     const haystack = tab === 'employees'
       ? `${row.employee_code ?? ''} ${row.full_name ?? ''} ${row.email ?? ''}`
+      : tab === 'geofences'
+        ? `${row.name ?? ''} ${geofenceBranches.find((branch) => branch.id === row.branch_id)?.name ?? ''}`
       : `${row.name ?? ''} ${row.code ?? ''}`
     return haystack.toLowerCase().includes(query.toLowerCase())
   })
@@ -250,7 +288,7 @@ export default function OrganizationPage() {
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {success && <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
+        <div className={`mt-6 grid gap-6 ${tab === 'geofences' ? '' : 'lg:grid-cols-[0.75fr_1.25fr]'}`}>
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <h2 className="text-xl font-semibold">{editingRow ? 'Edit' : 'Add'} {tab === 'employees' ? 'employee' : tab.slice(0, -1)}</h2>
             <form key={`${tab}-${editingRow?.id ?? 'new'}`} onSubmit={addRow} className="mt-4 space-y-3">
@@ -292,6 +330,29 @@ export default function OrganizationPage() {
                     </select>
                   </label>
                 </>
+              ) : tab === 'geofences' ? (
+                <>
+                  <label className="block text-sm">Geofence name
+                    <input name="name" required maxLength="120" defaultValue={editingRow?.name ?? ''} placeholder="Main office" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm">Branch
+                    <select name="branchId" defaultValue={editingRow?.branch_id ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                      <option value="">Company-wide</option>
+                      {geofenceBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                    </select>
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="block text-sm">Latitude
+                      <input name="latitude" type="number" step="any" min="-90" max="90" required defaultValue={editingRow?.latitude ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    </label>
+                    <label className="block text-sm">Longitude
+                      <input name="longitude" type="number" step="any" min="-180" max="180" required defaultValue={editingRow?.longitude ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    </label>
+                  </div>
+                  <label className="block text-sm">Radius (meters)
+                    <input name="radius" type="number" min="1" max="100000" required defaultValue={editingRow?.radius_meters ?? 100} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                </>
               ) : (
                 <>
                   <label className="block text-sm">Name
@@ -316,7 +377,7 @@ export default function OrganizationPage() {
             </form>
           </section>
 
-          <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+          <section className={`rounded-xl border border-slate-800 bg-slate-900 p-5 ${tab === 'geofences' ? 'lg:col-span-2' : ''}`}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-xl font-semibold">{tabs.find((item) => item.id === tab)?.label}</h2>
               <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" className="w-44 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
@@ -334,6 +395,10 @@ export default function OrganizationPage() {
                       {tab === 'employees' ? (
                         <>
                           <th className="p-2">Code</th><th className="p-2">Name</th><th className="p-2">Email</th><th className="p-2">Status</th><th className="p-2">Actions</th>
+                        </>
+                      ) : tab === 'geofences' ? (
+                        <>
+                          <th className="p-2">Name</th><th className="p-2">Branch</th><th className="p-2">Coordinates</th><th className="p-2">Radius</th><th className="p-2">Actions</th>
                         </>
                       ) : (
                         <>
@@ -355,6 +420,20 @@ export default function OrganizationPage() {
                               <button type="button" onClick={() => toggleEmployeeAccess(row)} className={`rounded-md border px-2 py-1 text-xs ${row.employment_status === 'ACTIVE' ? 'border-amber-800 text-amber-300' : 'border-emerald-800 text-emerald-300'}`}>
                                 {row.employment_status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
                               </button>
+                              <button type="button" onClick={() => startEditing(row)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">Edit</button>
+                              <button type="button" onClick={() => deleteRow(row)} className="rounded-md border border-red-800 px-2 py-1 text-xs text-red-300">Delete</button>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : tab === 'geofences' ? (
+                        <tr key={row.id} className="border-t border-slate-800">
+                          <td className="p-2 font-medium">{row.name}</td>
+                          <td className="p-2">{geofenceBranches.find((branch) => branch.id === row.branch_id)?.name ?? 'Company-wide'}</td>
+                          <td className="p-2 text-slate-400">{row.latitude}, {row.longitude}</td>
+                          <td className="p-2">{row.radius_meters} m</td>
+                          <td className="p-2">
+                            <div className="flex gap-2">
+                              <button type="button" onClick={() => toggleActive(row)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">{row.is_active ? 'Active' : 'Inactive'}</button>
                               <button type="button" onClick={() => startEditing(row)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">Edit</button>
                               <button type="button" onClick={() => deleteRow(row)} className="rounded-md border border-red-800 px-2 py-1 text-xs text-red-300">Delete</button>
                             </div>

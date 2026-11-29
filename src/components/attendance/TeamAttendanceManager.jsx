@@ -28,6 +28,7 @@ export default function TeamAttendanceManager({ companyId }) {
   const [date, setDate] = useState(localDateValue)
   const [employees, setEmployees] = useState([])
   const [records, setRecords] = useState([])
+  const [verificationHistory, setVerificationHistory] = useState([])
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -57,6 +58,7 @@ export default function TeamAttendanceManager({ companyId }) {
     setEmployees(nextEmployees)
     if (!nextEmployees.length) {
       setRecords([])
+      setVerificationHistory([])
       setLoading(false)
       return
     }
@@ -69,8 +71,31 @@ export default function TeamAttendanceManager({ companyId }) {
       .in('employee_id', nextEmployees.map((employee) => employee.id))
       .order('check_in_at', { ascending: true })
 
-    if (recordResult.error) setError(recordResult.error.message)
-    else setRecords(recordResult.data ?? [])
+    if (recordResult.error) {
+      setError(recordResult.error.message)
+      setRecords([])
+      setVerificationHistory([])
+    }
+    else {
+      const nextRecords = recordResult.data ?? []
+      setRecords(nextRecords)
+      if (nextRecords.length) {
+        const verificationResult = await supabase
+          .from('attendance_verifications')
+          .select('id,attendance_record_id,verification_status,confidence,liveness_verified,provider_request_id,created_at')
+          .eq('company_id', companyId)
+          .in('attendance_record_id', nextRecords.map((record) => record.id))
+          .order('created_at', { ascending: false })
+        if (verificationResult.error) {
+          setError(verificationResult.error.message)
+          setVerificationHistory([])
+        } else {
+          setVerificationHistory(verificationResult.data ?? [])
+        }
+      } else {
+        setVerificationHistory([])
+      }
+    }
     setLoading(false)
   }, [companyId, date])
 
@@ -121,6 +146,12 @@ export default function TeamAttendanceManager({ companyId }) {
   }
 
   const recordByEmployee = new Map(records.map((record) => [record.employee_id, record]))
+  const verificationsByRecord = new Map()
+  verificationHistory.forEach((verification) => {
+    const history = verificationsByRecord.get(verification.attendance_record_id) ?? []
+    history.push(verification)
+    verificationsByRecord.set(verification.attendance_record_id, history)
+  })
 
   return (
     <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
@@ -165,6 +196,7 @@ export default function TeamAttendanceManager({ companyId }) {
                 <th className="p-2">Status</th>
                 <th className="p-2">Check in</th>
                 <th className="p-2">Check out</th>
+                <th className="p-2">Face verification history</th>
                 <th className="p-2">Action</th>
               </tr>
             </thead>
@@ -180,6 +212,29 @@ export default function TeamAttendanceManager({ companyId }) {
                     <td className="p-2">{record?.status ?? 'NOT_RECORDED'}</td>
                     <td className="p-2">{formatTime(record?.check_in_at)}</td>
                     <td className="p-2">{formatTime(record?.check_out_at)}</td>
+                    <td className="p-2">
+                      {(verificationsByRecord.get(record?.id) ?? []).length ? (
+                        <ul className="space-y-2">
+                          {(verificationsByRecord.get(record.id) ?? []).map((verification) => (
+                            <li key={verification.id} className="text-xs">
+                              <span className={verification.verification_status === 'VERIFIED' ? 'text-emerald-300' : 'text-amber-300'}>
+                                {verification.verification_status}
+                              </span>
+                              <span className="block text-slate-500">
+                                {verification.created_at ? new Date(verification.created_at).toLocaleString() : '—'}
+                                {verification.confidence !== null ? ` · confidence ${Number(verification.confidence).toFixed(2)}` : ''}
+                                {verification.liveness_verified ? ' · liveness passed' : ''}
+                              </span>
+                              {verification.provider_request_id && (
+                                <span className="block break-all text-slate-500">Provider request: {verification.provider_request_id}</span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <span className="text-xs text-slate-500">{record?.verification_status ?? 'No verification'}</span>
+                      )}
+                    </td>
                     <td className="p-2">
                       <button
                         type="button"

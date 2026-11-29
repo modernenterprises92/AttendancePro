@@ -18,7 +18,7 @@ set name = coalesce(nullif(btrim(name), ''), 'Attendance QR'),
     valid_from = coalesce(valid_from, created_at),
     status = case
       when revoked_at is not null then 'REVOKED'
-      when expires_at <= now() then 'EXPIRED'
+      when public.qr_tokens.expires_at <= now() then 'EXPIRED'
       else 'ACTIVE'
     end,
     attendance_mode = case
@@ -65,10 +65,6 @@ create index if not exists qr_tokens_company_status_expiry_idx
   on public.qr_tokens(company_id, status, expires_at);
 create index if not exists qr_tokens_company_branch_validity_idx
   on public.qr_tokens(company_id, branch_id, valid_from, expires_at);
-
-create unique index if not exists qr_tokens_one_active_per_branch_idx
-  on public.qr_tokens(company_id, branch_id)
-  where status = 'ACTIVE' and branch_id is not null;
 
 create or replace function public.add_calendar_months(
   p_start timestamptz,
@@ -232,13 +228,19 @@ begin
     raise exception 'QR expiry must be after valid-from time';
   end if;
 
+  if p_prevent_duplicate and p_branch_id is not null then
+    perform pg_advisory_xact_lock(
+      hashtextextended(p_company_id::text || ':' || p_branch_id::text, 0)
+    );
+  end if;
+
   if p_prevent_duplicate and p_branch_id is not null and exists (
     select 1
     from public.qr_tokens
     where company_id = p_company_id
       and branch_id = p_branch_id
       and status = 'ACTIVE'
-      and expires_at > now()
+      and public.qr_tokens.expires_at > now()
       and revoked_at is null
   ) then
     raise exception 'An active QR already exists for this branch';

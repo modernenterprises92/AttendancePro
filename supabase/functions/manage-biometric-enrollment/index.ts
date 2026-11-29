@@ -1,0 +1,319 @@
+import { createClient } from 'npm:@supabase/supabase-js@2'
+import { callFaceProvider, FaceProviderError, getFaceProviderConfig } from '../_shared/faceProvider.ts'
+
+function getCorsHeaders(request: Request) {
+  const allowedOrigins = (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+  const origin = request.headers.get('Origin') ?? ''
+  return {
+    'Access-Control-Allow-Origin': allowedOrigins.includes(origin) ? origin : '',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  }
+}
+
+function jsonResponse(body: Record<string, unknown>, status: number, headers: HeadersInit) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...Object.fromEntries(new Headers(headers)), 'Content-Type': 'application/json' },
+  })
+}
+
+Deno.serve(async (request) => {
+  const corsHeaders = getCorsHeaders(request)
+  if (
+    (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '').trim() &&
+    request.headers.get('Origin') &&
+    !corsHeaders['Access-Control-Allow-Origin']
+  ) {
+    return jsonResponse({ error: 'Origin not allowed' }, 403, corsHeaders)
+  }
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, corsHeaders)
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
+  const authorization = request.headers.get('Authorization')
+  if (!supabaseUrl || !serviceRoleKey || !anonKey) {
+    return jsonResponse({ error: 'Server configuration is missing' }, 503, corsHeaders)
+  }
+  if (!authorization) return jsonResponse({ error: 'Authentication required' }, 401, corsHeaders)
+
+  try {
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authorization } },
+    })
+    const { data: userData, error: userError } = await userClient.auth.getUser()
+    if (userError || !userData.user) return jsonResponse({ error: 'Invalid session' }, 401, corsHeaders)
+
+    const body = await request.json()
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return jsonResponse({ error: 'A JSON request body is required' }, 400, corsHeaders)
+    }
+
+    const companyId = body.company_id
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    if (typeof companyId !== 'string' || !uuidPattern.test(companyId)) {
+      return jsonResponse({ error: 'A valid company ID is required' }, 400, corsHeaders)
+    }
+
+    const admin = createClient(supabaseUrl, serviceRoleKey)
+    const providerConfig = getFaceProviderConfig()
+    const { data: employee, error: employeeError } = await admin
+      .from('employees')
+      .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_consent_at,biometric_consent_revoked_at,biometric_enrollment_status,biometric_deletion_pending')
+      .eq('company_id', companyId)
+      .eq('user_id', userData.user.id)
+      .maybeSingle()
+    if (employeeError) throw employeeError
+    if (!employee) return jsonResponse({ error: 'No employee profile is linked to this account' }, 404, corsHeaders)
+
+    if (body.action === 'capability') {
+      return jsonResponse({
+        provider_configured: Boolean(providerConfig),
+        employee_enrolled: employee.employment_status === 'ACTIVE'
+          && employee.biometric_enrollment_status === 'ACTIVE'
+          && employee.biometric_consent_at !== null
+          && employee.biometric_consent_revoked_at === null
+          && employee.biometric_deletion_pending === false,
+        deletion_pending: employee.biometric_deletion_pending,
+      }, 200, corsHeaders)
+    }
+
+    if (body.action === 'enroll') {
+      if (employee.employment_status !== 'ACTIVE' || body.consent !== true) {
+        return jsonResponse({
+          error: employee.employment_status !== 'ACTIVE'
+            ? 'Only an active employee can enroll a face'
+            : 'Explicit employee consent is required',
+        }, 403, corsHeaders)
+      }
+      if (!providerConfig) {
+        return jsonResponse({ error: 'Face verification provider is unavailable; enrollment was not stored' }, 503, corsHeaders)
+      }
+      if (typeof body.image_base64 !== 'string' || body.image_base64.length > 2_100_000) {
+        return jsonResponse({ error: 'A compressed JPEG selfie under 1.5 MB is required' }, 400, corsHeaders)
+      }
+
+      let imageBytes: Uint8Array
+      try {
+        imageBytes = Uint8Array.from(atob(body.image_base64), (character) => character.charCodeAt(0))
+      } catch {
+        return jsonResponse({ error: 'Selfie image data is invalid' }, 400, corsHeaders)
+      }
+      if (
+        imageBytes.byteLength < 4 ||
+        imageBytes.byteLength > 1_500_000 ||
+        imageBytes[0] !== 0xff ||
+        imageBytes[1] !== 0xd8 ||
+        imageBytes[2] !== 0xff
+      ) {
+        return jsonResponse({ error: 'A valid compressed JPEG selfie under 1.5 MB is required' }, 400, corsHeaders)
+      }
+
+      const membershipResult = await admin
+        .from('company_members')
+        .select('id')
+        .eq('company_id', companyId)
+        .eq('user_id', userData.user.id)
+        .eq('is_active', true)
+        .maybeSingle()
+      const companyResult = await admin
+        .from('companies')
+        .select('status')
+        .eq('id', companyId)
+        .maybeSingle()
+      if (membershipResult.error) throw membershipResult.error
+      if (companyResult.error) throw companyResult.error
+      if (!membershipResult.data || companyResult.data?.status !== 'ACTIVE') {
+        return jsonResponse({ error: 'Active company membership is required' }, 403, corsHeaders)
+      }
+
+      const imagePath = `${companyId}/enrollment/${employee.id}/${crypto.randomUUID()}.jpg`
+      const imageBlob = new Blob([imageBytes], { type: 'image/jpeg' })
+      const uploaded = await admin.storage
+        .from('attendance-verifications')
+        .upload(imagePath, imageBlob, { contentType: 'image/jpeg', upsert: false })
+      if (uploaded.error) throw uploaded.error
+
+      try {
+        const signed = await admin.storage
+          .from('attendance-verifications')
+          .createSignedUrl(imagePath, 60)
+        if (signed.error || !signed.data?.signedUrl) throw new Error('Unable to prepare private enrollment image')
+
+        const challengeId = crypto.randomUUID()
+        const providerResult = await callFaceProvider(
+          providerConfig,
+          {
+            action: 'enroll',
+            challenge_id: challengeId,
+            image_url: signed.data.signedUrl,
+            employee_id: employee.id,
+            company_id: companyId,
+            existing_subject_id: employee.biometric_subject_id,
+          },
+          challengeId,
+        )
+        const subjectId = typeof providerResult.subject_id === 'string' ? providerResult.subject_id.trim() : ''
+        const confidence = providerResult.confidence
+        if (
+          providerResult.enrolled !== true ||
+          providerResult.liveness_verified !== true ||
+          !subjectId ||
+          subjectId.length > 255 ||
+          typeof confidence !== 'number' ||
+          !Number.isFinite(confidence) ||
+          confidence < providerConfig.minimumConfidence ||
+          confidence > 1
+        ) {
+          throw new FaceProviderError('Provider did not verify live enrollment above the configured confidence threshold')
+        }
+
+        let updateQuery = admin
+          .from('employees')
+          .update({
+            biometric_subject_id: subjectId,
+            biometric_consent_at: new Date().toISOString(),
+            biometric_consent_revoked_at: null,
+            biometric_enrollment_status: 'ACTIVE',
+            biometric_deletion_pending: false,
+          })
+          .eq('id', employee.id)
+          .eq('company_id', companyId)
+          .eq('user_id', userData.user.id)
+          .eq('employment_status', 'ACTIVE')
+        updateQuery = employee.biometric_consent_revoked_at === null
+          ? updateQuery.is('biometric_consent_revoked_at', null)
+          : updateQuery.eq('biometric_consent_revoked_at', employee.biometric_consent_revoked_at)
+        const { data: updatedEmployee, error: updateError } = await updateQuery.select('id').maybeSingle()
+        if (updateError) throw updateError
+        if (!updatedEmployee) {
+          throw new Error('Employee was deactivated during enrollment; provider enrollment was not attached')
+        }
+
+        const { error: auditError } = await admin.from('audit_logs').insert({
+          company_id: companyId,
+          actor_id: userData.user.id,
+          action: employee.biometric_subject_id ? 'RE_ENROLL_EMPLOYEE_FACE' : 'ENROLL_EMPLOYEE_FACE',
+          entity_type: 'employee',
+          entity_id: employee.id,
+          after_state: {
+            enrollment_status: 'ACTIVE',
+            provider_request_id: providerResult.request_id,
+            consent_at: new Date().toISOString(),
+            confidence,
+            liveness_verified: true,
+          },
+        })
+        if (auditError) throw auditError
+
+        return jsonResponse({
+          enrollment_status: 'ACTIVE',
+          provider_request_id: providerResult.request_id,
+        }, 200, corsHeaders)
+      } finally {
+        const { error: cleanupError } = await admin.storage
+          .from('attendance-verifications')
+          .remove([imagePath])
+        if (cleanupError) {
+          console.error('Temporary biometric enrollment image cleanup failed')
+          throw new Error('Enrollment finished or failed, but the temporary selfie could not be deleted')
+        }
+      }
+    }
+
+    if (body.action === 'withdraw') {
+      const revokedAt = employee.biometric_consent_revoked_at ?? new Date().toISOString()
+      const { error: revokeError } = await admin
+        .from('employees')
+        .update({
+          biometric_consent_revoked_at: revokedAt,
+          biometric_enrollment_status: employee.biometric_subject_id ? 'REVOKED' : 'NOT_ENROLLED',
+          biometric_deletion_pending: Boolean(employee.biometric_subject_id),
+        })
+        .eq('id', employee.id)
+        .eq('company_id', companyId)
+        .eq('user_id', userData.user.id)
+      if (revokeError) throw revokeError
+
+      const { error: consentAuditError } = await admin.from('audit_logs').insert({
+        company_id: companyId,
+        actor_id: userData.user.id,
+        action: 'WITHDRAW_BIOMETRIC_ENROLLMENT_CONSENT',
+        entity_type: 'employee',
+        entity_id: employee.id,
+        after_state: { enrollment_status: 'REVOKED', consent_revoked_at: revokedAt },
+      })
+      if (consentAuditError) throw consentAuditError
+
+      if (!employee.biometric_subject_id) {
+        return jsonResponse({ enrollment_status: 'NOT_ENROLLED', provider_deleted: true }, 200, corsHeaders)
+      }
+      if (!providerConfig) {
+        return jsonResponse({
+          error: 'Consent revoked locally; provider deletion is pending because the provider is unavailable',
+          enrollment_status: 'REVOKED',
+          deletion_pending: true,
+        }, 503, corsHeaders)
+      }
+
+      const challengeId = crypto.randomUUID()
+      try {
+        const providerResult = await callFaceProvider(
+          providerConfig,
+          {
+            action: 'delete',
+            challenge_id: challengeId,
+            employee_id: employee.id,
+            company_id: companyId,
+            subject_id: employee.biometric_subject_id,
+          },
+          challengeId,
+        )
+        if (providerResult.deleted !== true) {
+          throw new FaceProviderError('Provider did not confirm biometric template deletion')
+        }
+        const { error: clearError } = await admin
+          .from('employees')
+          .update({
+            biometric_subject_id: null,
+            biometric_enrollment_status: 'NOT_ENROLLED',
+            biometric_deletion_pending: false,
+          })
+          .eq('id', employee.id)
+          .eq('company_id', companyId)
+          .eq('user_id', userData.user.id)
+        if (clearError) throw clearError
+
+        const { error: deletionAuditError } = await admin.from('audit_logs').insert({
+          company_id: companyId,
+          actor_id: userData.user.id,
+          action: 'DELETE_PROVIDER_BIOMETRIC_TEMPLATE',
+          entity_type: 'employee',
+          entity_id: employee.id,
+          after_state: { provider_request_id: providerResult.request_id, provider_deleted: true },
+        })
+        if (deletionAuditError) throw deletionAuditError
+        return jsonResponse({ enrollment_status: 'NOT_ENROLLED', provider_deleted: true }, 200, corsHeaders)
+      } catch (providerError) {
+        const message = providerError instanceof Error
+          ? providerError.message
+          : 'Provider deletion could not be confirmed'
+        return jsonResponse({
+          error: `Consent is revoked locally; provider deletion remains pending: ${message}`,
+          enrollment_status: 'REVOKED',
+          deletion_pending: true,
+        }, providerError instanceof FaceProviderError ? providerError.status : 502, corsHeaders)
+      }
+    }
+
+    return jsonResponse({ error: 'Unsupported biometric enrollment action' }, 400, corsHeaders)
+  } catch (error) {
+    console.error('Biometric enrollment operation failed', error)
+    return jsonResponse({ error: 'Biometric enrollment operation failed' }, 500, corsHeaders)
+  }
+})

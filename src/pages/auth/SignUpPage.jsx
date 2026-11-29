@@ -21,6 +21,7 @@ export default function SignUpPage() {
   const { signUp, signInWithGoogle, resendSignUpConfirmation } = useAuth()
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [showAccountRecovery, setShowAccountRecovery] = useState(false)
   const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState('')
   const [isResendingConfirmation, setIsResendingConfirmation] = useState(false)
   const [resendCooldown, setResendCooldown] = useState(0)
@@ -42,8 +43,14 @@ export default function SignUpPage() {
   async function onSubmit(values) {
     setError('')
     setSuccess('')
+    setShowAccountRecovery(false)
     try {
       const data = await signUp(values)
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setShowAccountRecovery(true)
+        setSuccess('If this email was used before, sign in with its original method or set a password. For a new account, check the confirmation email.')
+        return
+      }
       if (data.session) {
         setPendingConfirmationEmail('')
         setSuccess('Account created. You can now submit a company application.')
@@ -53,7 +60,12 @@ export default function SignUpPage() {
         setSuccess('Account created. A confirmation email was requested. Check your inbox and spam folder; if it does not arrive, use the resend button below.')
       }
     } catch (signUpError) {
-      setError(signUpError.message || 'Unable to create account.')
+      if (signUpError?.code === 'user_already_exists') {
+        setShowAccountRecovery(true)
+        setSuccess('This email may already have an account. Sign in with its original method or request a password setup link.')
+      } else {
+        setError(signUpError.message || 'Unable to create account.')
+      }
     }
   }
 
@@ -119,7 +131,16 @@ export default function SignUpPage() {
           </div>
         )}
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
-        {success && <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
+        {success && (
+          <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">
+            {success}
+            {showAccountRecovery && (
+              <Link className="mt-2 block font-semibold text-cyan-300 hover:text-cyan-200" to="/reset-password">
+                Set or reset password
+              </Link>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-5" noValidate>
           <div>

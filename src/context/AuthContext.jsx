@@ -140,7 +140,10 @@ export function AuthProvider({ children }) {
 
   const signIn = useCallback(async ({ email, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.')
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email?.trim().toLowerCase(),
+      password,
+    })
     if (error) throw error
   }, [])
 
@@ -172,10 +175,10 @@ export function AuthProvider({ children }) {
   const signUp = useCallback(async ({ fullName, email, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.')
     const { data, error } = await supabase.auth.signUp({
-      email,
+      email: email?.trim().toLowerCase(),
       password,
       options: {
-        data: { full_name: fullName },
+        data: { full_name: fullName?.trim() },
         emailRedirectTo: `${window.location.origin}/login`,
       },
     })

@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { callFaceProvider, FaceProviderError, getFaceProviderConfig } from '../_shared/faceProvider.ts'
+import { callFaceProvider, FaceProviderError, getFaceProviderConfig } from './faceProvider.ts'
 
 function getCorsHeaders(request: Request) {
   const allowedOrigins = (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')

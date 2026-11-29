@@ -182,6 +182,8 @@ The final status is NOT PRODUCTION READY because live database, RLS, concurrency
 ### Migration status
 
 - Forward-only remediation migration present: `supabase/migrations/20261130000400_qr_face_remediation.sql`
+- Forward-only attendance read permission remediation migration present: `supabase/migrations/20261130000500_attendance_read_permission_remediation.sql`
+- Attendance read permission migration: **NOT EXECUTED**
 - Migration replay: **NOT EXECUTED**
 - Database deployment: **NOT PERFORMED**
 - Live migration status: **UNKNOWN**

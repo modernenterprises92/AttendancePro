@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserQRCodeReader } from '@zxing/browser'
 import { QRCodeCanvas } from 'qrcode.react'
 import { supabase } from '../../lib/supabase'
+import { getSupabaseFunctionErrorMessage } from '../../lib/functionError'
 import { useAuth } from '../../context/useAuth'
 import OfflineStatus from '../../components/pwa/OfflineStatus'
 import TeamAttendanceManager from '../../components/attendance/TeamAttendanceManager'
@@ -117,6 +118,7 @@ export default function AttendancePage() {
   const [qrToken, setQrToken] = useState('')
   const [qrScannerOpen, setQrScannerOpen] = useState(false)
   const [qrScannerError, setQrScannerError] = useState('')
+  const [qrImageBusy, setQrImageBusy] = useState(false)
   const [generatedQr, setGeneratedQr] = useState(null)
   const [qrRecords, setQrRecords] = useState([])
   const [qrBranches, setQrBranches] = useState([])
@@ -425,6 +427,36 @@ export default function AttendancePage() {
       controls?.stop()
     }
   }, [qrScannerOpen])
+
+  async function scanQrImage(event) {
+    const input = event.currentTarget
+    const image = input.files?.[0]
+    input.value = ''
+    if (!image) return
+    setQrScannerError('')
+    setQrImageBusy(true)
+    const imageUrl = URL.createObjectURL(image)
+    try {
+      const reader = new BrowserQRCodeReader()
+      const result = await reader.decodeFromImageUrl(imageUrl)
+      const scannedToken = result.getText().trim()
+      if (!/^[a-f0-9]{64}$/i.test(scannedToken)) {
+        setQrScannerError('The selected image does not contain a valid Attendance Pro QR token.')
+        return
+      }
+      setQrToken(scannedToken)
+      setQrScannerOpen(false)
+      setQrScannerError('')
+      setSyncMessage('QR token read from the selected image. Capture GPS and submit attendance while online.')
+    } catch (decodeError) {
+      setQrScannerError(decodeError?.name === 'NotFoundException'
+        ? 'No QR code was found in that image.'
+        : 'Unable to read a QR code from that image. Choose a clear, unobstructed QR image.')
+    } finally {
+      URL.revokeObjectURL(imageUrl)
+      setQrImageBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!supabase || !user) return undefined
@@ -1103,7 +1135,7 @@ export default function AttendancePage() {
         storage_path: storagePath,
       },
     })
-    return cleanup.error?.message
+    return cleanup.error ? getSupabaseFunctionErrorMessage(cleanup.error) : undefined
   }
 
   async function submitSelfieVerification() {
@@ -1207,7 +1239,8 @@ export default function AttendancePage() {
         },
       })
       if (verification.error) {
-        throw new Error(`${verification.error.message} The attempt is not recorded; retry verification or start a fresh attempt.`)
+        const verificationErrorMessage = await getSupabaseFunctionErrorMessage(verification.error)
+        throw new Error(`${verificationErrorMessage} The attempt is not recorded; retry verification or start a fresh attempt.`)
       }
       if (verification.data?.verification_status !== 'VERIFIED') {
         const cleanupError = await cleanupSelfieUpload(storagePath, pendingAttendanceAttempt.id)
@@ -1659,19 +1692,29 @@ export default function AttendancePage() {
             <label htmlFor="qrToken" className="mb-2 block text-sm">QR token (optional)</label>
             <input id="qrToken" value={qrToken} disabled={!companyFeatures.qr_attendance_enabled} onChange={(event) => setQrToken(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 disabled:opacity-50" placeholder={companyFeatures.qr_attendance_enabled ? 'Scan or enter the company token' : 'QR attendance is disabled'} />
             <div className="mt-3 flex flex-wrap gap-3">
-              <button type="button" disabled={!companyFeatures.qr_attendance_enabled} onClick={() => {
+              <button type="button" disabled={!companyFeatures.qr_attendance_enabled || qrImageBusy} onClick={() => {
                 setQrScannerError('')
                 setQrScannerOpen((open) => !open)
               }} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">
                 {qrScannerOpen ? 'Close scanner' : 'Scan QR with camera'}
               </button>
+              <label className={`cursor-pointer rounded-lg border border-slate-700 px-4 py-2.5 text-sm ${!companyFeatures.qr_attendance_enabled || qrImageBusy ? 'opacity-50' : ''}`}>
+                {qrImageBusy ? 'Reading image...' : 'Choose QR image'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={!companyFeatures.qr_attendance_enabled || qrImageBusy}
+                  onChange={scanQrImage}
+                  className="sr-only"
+                />
+              </label>
               {qrToken && <button type="button" onClick={() => setQrToken('')} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Clear token</button>}
             </div>
             {qrScannerOpen && (
               <video ref={qrVideoRef} autoPlay muted playsInline className="mt-3 max-h-80 w-full rounded-lg bg-black object-contain" />
             )}
             {qrScannerError && <p role="alert" className="mt-2 text-sm text-red-300">{qrScannerError}</p>}
-            <p className="mt-2 text-xs text-slate-500">Scan a current QR from another screen or enter its token. Camera access requires HTTPS and browser permission; attendance still uses your signed-in employee account.</p>
+            <p className="mt-2 text-xs text-slate-500">Scan with the camera or choose a saved QR image. Image decoding runs on this device and works offline; validating attendance and recording check-in/out still requires internet, GPS, and your signed-in employee account.</p>
           </div>
           <p className="mt-3 text-xs text-slate-400">
             Attendance mode: {attendanceMode === 'GPS_ONLY' ? 'GPS Only' : 'Selfie + GPS'} · GPS {companyFeatures.gps_attendance_enabled ? 'enabled' : 'disabled'} · Geofence {companyFeatures.geofencing_enabled ? (geofenceRequired ? 'required' : 'optional') : 'disabled'}

@@ -70,6 +70,7 @@ GPS capture ke liye browser/device location permission aur secure HTTPS connecti
 
 ### Offline attendance
 
+- PWA shell aur gallery se QR image decoding first online load ke baad offline available hain. Agar app khulne par offline fallback message dikhe, internet par ek baar app reload karein taaki service worker app files cache kar sake.
 - Offline CHECK_IN/CHECK_OUT queue ya replay nahi hote; online wapas aane par naya server attempt required hai (fresh selfie sirf jab face verification required ho).
 - Purane offline CHECK_IN/CHECK_OUT queue items blocked rehte hain, unka reason dikhaya jata hai, aur unhe attendance mein convert nahi kiya jata.
 - Sirf compatible BREAK_START/BREAK_END events offline queue ho sakte hain; replay par server active session aur event sequence dobara validate karta hai.

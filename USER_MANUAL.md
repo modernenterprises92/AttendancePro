@@ -28,7 +28,10 @@ Sidebar mein **Organization** open karein. Is page mein tabs hain:
 - **Branches:** branch ka name, optional code aur address add karein.
 - **Departments:** department ka name aur optional code add karein.
 - **Designations:** designation ka name aur optional code add karein.
-- **Employees:** employee code, full name, verified sign-in email, phone, branch, department, designation aur joining date enter karein.
+- **Employees:** employee code, full name, verified sign-in email, phone, branch, department, designation, joining date, attendance mode, geofence requirement aur optional assigned geofence set karein. List mein in attendance policies ko inline bhi badla ja sakta hai.
+- Attendance mode **Selfie + GPS** provider-verified face flow use karta hai; **GPS Only** active GPS policy follow karta hai aur face verification nahi maangta. Assigned geofence set ho to location usi active fence ke andar honi chahiye.
+- **Feature Controls:** company-wide face enrollment, face verification, GPS, geofencing, QR aur remote attendance switches save karein. Sirf Company Admin ye controls badal sakta hai.
+- Employee row ka **Enroll face** action admin enrollment modal kholta hai. Camera ya photo upload use karein aur save se pehle employee consent confirm karein; configured biometric provider ki zaroorat hoti hai.
 
 Employee ka work email usi verified email se match hona chahiye jisse woh application mein sign in karega. Current UI employee invitation email ya bulk Excel import support nahi karti.
 
@@ -56,12 +59,12 @@ Employee ka access rokne ke liye **Employees** list mein **Deactivate** action u
 
 1. Sidebar se **Attendance** page kholein.
 2. Company ki location policy ke mutabiq **Capture GPS** dabayein aur browser location permission allow karein.
-3. Duty shuru karte waqt **Check in** dabayein. Agar aapke liye face verification required hai, attempt start karke fresh selfie capture karein aur **Verify face & finalize attendance** dabayein. Agar Company Admin ne aapko exempt kiya hai, attempt bina selfie ke server par finalize hoga. Final server confirmation se pehle attendance recorded nahi hoti.
+3. Duty shuru karte waqt **Check in** dabayein. **GPS Only** mode mein current GPS ke saath attempt server par finalize hota hai. **Selfie + GPS** mode mein fresh selfie capture karke **Verify face & finalize attendance** dabayein, jab tak Company Admin ne existing face exemption na di ho. Final server confirmation se pehle attendance recorded nahi hoti.
 4. Break shuru aur khatam karte waqt **Break start** aur **Break end** dabayein.
 5. Duty khatam hone par **Check out** dabayein; face verification required ho to ek alag fresh selfie verify/finalize karein.
 6. **Recent events** section mein apne attendance events aur unka sync status check karein.
 
-GPS capture ke liye browser/device location permission aur secure HTTPS connection zaroori hai. Active geofence ho to ordinary attendance policy ke mutabiq check-in/check-out geofence ke andar GPS se accept hota hai. QR diya ho to QR valid hona aur GPS allowed geofence ke andar hona dono zaroori hain. Site QR ke liye employee ko usi branch se linked hona chahiye aur us site ka geofence match hona chahiye.
+GPS capture ke liye browser/device location permission aur secure HTTPS connection zaroori hai. Company aur employee policy ke mutabiq assigned/required geofence ke andar GPS hona zaroori ho sakta hai. QR diya ho to QR valid hona aur geofencing enabled hone par GPS allowed geofence ke andar hona dono zaroori hain. Site QR ke liye employee ko usi branch se linked hona chahiye aur us site ka geofence match hona chahiye.
 
 **Profile link na hone par:** apne account ka verified email employee record se bilkul match karwayein aur Company Admin se employee ka active status check karne ko kahein.
 

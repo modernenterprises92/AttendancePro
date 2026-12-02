@@ -63,19 +63,56 @@ Deno.serve(async (request) => {
     const admin = createClient(supabaseUrl, serviceRoleKey)
     const providerConfig = getFaceProviderConfig()
     const retryDelete = body.action === 'retry_delete'
+    const employeeId = body.employee_id
+    const targetedAction = ['enroll', 'withdraw', 'retry_delete'].includes(body.action)
+    if (employeeId !== undefined && (
+      typeof employeeId !== 'string' || !uuidPattern.test(employeeId) || !targetedAction
+    )) {
+      return jsonResponse({ error: 'A valid employee ID is required for this action' }, 400, corsHeaders)
+    }
     if (retryDelete && (typeof body.employee_id !== 'string' || !uuidPattern.test(body.employee_id))) {
       return jsonResponse({ error: 'A valid employee ID is required for provider deletion retry' }, 400, corsHeaders)
+    }
+    if (body.action === 'capability' && employeeId !== undefined) {
+      return jsonResponse({ error: 'Capability checks are only available for the signed-in employee' }, 403, corsHeaders)
     }
     let employeeQuery = admin
       .from('employees')
       .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_consent_at,biometric_consent_revoked_at,biometric_enrollment_status,biometric_deletion_pending,attendance_face_verification_required')
       .eq('company_id', companyId)
-    employeeQuery = retryDelete
-      ? employeeQuery.eq('id', body.employee_id)
+    employeeQuery = employeeId !== undefined
+      ? employeeQuery.eq('id', employeeId)
       : employeeQuery.eq('user_id', userData.user.id)
     const { data: employee, error: employeeError } = await employeeQuery.maybeSingle()
     if (employeeError) throw employeeError
     if (!employee) return jsonResponse({ error: 'No employee profile is linked to this account' }, 404, corsHeaders)
+
+    const isSelfAction = employee.user_id === userData.user.id
+    let adminMembership = null
+    if (!isSelfAction) {
+      const { data: membership, error: membershipError } = await admin
+        .from('company_members')
+        .select('id')
+        .eq('company_id', companyId)
+        .eq('user_id', userData.user.id)
+        .eq('role', 'COMPANY_ADMIN')
+        .eq('is_active', true)
+        .maybeSingle()
+      if (membershipError) throw membershipError
+      adminMembership = membership
+      if (!adminMembership || !targetedAction || employeeId === undefined) {
+        return jsonResponse({ error: 'Active Company Admin membership is required to target another employee' }, 403, corsHeaders)
+      }
+      const { data: company, error: companyError } = await admin
+        .from('companies')
+        .select('status')
+        .eq('id', companyId)
+        .maybeSingle()
+      if (companyError) throw companyError
+      if (company?.status !== 'ACTIVE') {
+        return jsonResponse({ error: 'Active company membership is required' }, 403, corsHeaders)
+      }
+    }
 
     if (body.action === 'capability') {
       return jsonResponse({
@@ -91,18 +128,6 @@ Deno.serve(async (request) => {
     }
 
     if (retryDelete) {
-      const { data: adminMembership, error: adminMembershipError } = await admin
-        .from('company_members')
-        .select('id')
-        .eq('company_id', companyId)
-        .eq('user_id', userData.user.id)
-        .eq('role', 'COMPANY_ADMIN')
-        .eq('is_active', true)
-        .maybeSingle()
-      if (adminMembershipError) throw adminMembershipError
-      if (employee.user_id !== userData.user.id && !adminMembership) {
-        return jsonResponse({ error: 'Only the employee or a Company Admin can retry provider deletion' }, 403, corsHeaders)
-      }
       if (!employee.biometric_deletion_pending || !employee.biometric_subject_id) {
         return jsonResponse({ enrollment_status: employee.biometric_enrollment_status, deletion_pending: false }, 200, corsHeaders)
       }
@@ -179,6 +204,15 @@ Deno.serve(async (request) => {
       if (!providerConfig) {
         return jsonResponse({ error: 'Face verification provider is unavailable; enrollment was not stored' }, 503, corsHeaders)
       }
+      const { data: settings, error: settingsError } = await admin
+        .from('company_settings')
+        .select('face_enrollment_enabled')
+        .eq('company_id', companyId)
+        .maybeSingle()
+      if (settingsError) throw settingsError
+      if (settings?.face_enrollment_enabled !== true) {
+        return jsonResponse({ error: 'Face enrollment is disabled by the company' }, 403, corsHeaders)
+      }
       if (typeof body.image_base64 !== 'string' || body.image_base64.length > 2_100_000) {
         return jsonResponse({ error: 'A compressed JPEG selfie under 1.5 MB is required' }, 400, corsHeaders)
       }
@@ -199,13 +233,14 @@ Deno.serve(async (request) => {
         return jsonResponse({ error: 'A valid compressed JPEG selfie under 1.5 MB is required' }, 400, corsHeaders)
       }
 
-      const membershipResult = await admin
+      let membershipQuery = admin
         .from('company_members')
         .select('id')
         .eq('company_id', companyId)
         .eq('user_id', userData.user.id)
         .eq('is_active', true)
-        .maybeSingle()
+      if (!isSelfAction) membershipQuery = membershipQuery.eq('role', 'COMPANY_ADMIN')
+      const membershipResult = await membershipQuery.maybeSingle()
       const companyResult = await admin
         .from('companies')
         .select('status')
@@ -269,8 +304,8 @@ Deno.serve(async (request) => {
           })
           .eq('id', employee.id)
           .eq('company_id', companyId)
-          .eq('user_id', userData.user.id)
           .eq('employment_status', 'ACTIVE')
+        if (isSelfAction) updateQuery = updateQuery.eq('user_id', userData.user.id)
         updateQuery = employee.biometric_consent_revoked_at === null
           ? updateQuery.is('biometric_consent_revoked_at', null)
           : updateQuery.eq('biometric_consent_revoked_at', employee.biometric_consent_revoked_at)
@@ -313,7 +348,7 @@ Deno.serve(async (request) => {
 
     if (body.action === 'withdraw') {
       const revokedAt = new Date().toISOString()
-      const { error: revokeError } = await admin
+      let revokeQuery = admin
         .from('employees')
         .update({
           biometric_consent_revoked_at: revokedAt,
@@ -322,7 +357,8 @@ Deno.serve(async (request) => {
         })
         .eq('id', employee.id)
         .eq('company_id', companyId)
-        .eq('user_id', userData.user.id)
+      if (isSelfAction) revokeQuery = revokeQuery.eq('user_id', userData.user.id)
+      const { error: revokeError } = await revokeQuery
       if (revokeError) throw revokeError
 
       const { error: consentAuditError } = await admin.from('audit_logs').insert({
@@ -362,7 +398,7 @@ Deno.serve(async (request) => {
         if (providerResult.deleted !== true) {
           throw new FaceProviderError('Provider did not confirm biometric template deletion')
         }
-        const { error: clearError } = await admin
+        let clearQuery = admin
           .from('employees')
           .update({
             biometric_subject_id: null,
@@ -371,7 +407,8 @@ Deno.serve(async (request) => {
           })
           .eq('id', employee.id)
           .eq('company_id', companyId)
-          .eq('user_id', userData.user.id)
+        if (isSelfAction) clearQuery = clearQuery.eq('user_id', userData.user.id)
+        const { error: clearError } = await clearQuery
         if (clearError) throw clearError
 
         const { error: deletionAuditError } = await admin.from('audit_logs').insert({

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BrowserQRCodeReader } from '@zxing/browser'
 import { QRCodeCanvas } from 'qrcode.react'
 import { supabase } from '../../lib/supabase'
 import { getSupabaseFunctionErrorMessage } from '../../lib/functionError'
@@ -398,29 +397,35 @@ export default function AttendancePage() {
 
     let active = true
     let controls
-    const reader = new BrowserQRCodeReader()
-    reader.decodeFromConstraints({
-      video: { facingMode: { ideal: 'environment' } },
-      audio: false,
-    }, qrVideoRef.current, (result) => {
-      if (!active || !result) return
-      const scannedToken = result.getText().trim()
-      if (!/^[a-f0-9]{64}$/i.test(scannedToken)) {
-        setQrScannerError('This QR code is not an Attendance Pro token.')
-        return
+    async function startQrScanner() {
+      try {
+        const { BrowserQRCodeReader } = await import('@zxing/browser')
+        if (!active || !qrVideoRef.current) return
+        const reader = new BrowserQRCodeReader()
+        controls = await reader.decodeFromConstraints({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        }, qrVideoRef.current, (result) => {
+          if (!active || !result) return
+          const scannedToken = result.getText().trim()
+          if (!/^[a-f0-9]{64}$/i.test(scannedToken)) {
+            setQrScannerError('This QR code is not an Attendance Pro token.')
+            return
+          }
+          setQrToken(scannedToken)
+          setQrScannerError('')
+          setQrScannerOpen(false)
+        })
+        if (!active) controls.stop()
+      } catch (scannerError) {
+        if (active) {
+          setQrScannerError(scannerError.message || 'Unable to start the QR scanner. Check camera permission and HTTPS.')
+          setQrScannerOpen(false)
+        }
       }
-      setQrToken(scannedToken)
-      setQrScannerError('')
-      setQrScannerOpen(false)
-    }).then((scannerControls) => {
-      if (active) controls = scannerControls
-      else scannerControls.stop()
-    }).catch((scannerError) => {
-      if (active) {
-        setQrScannerError(scannerError.message || 'Unable to start the QR scanner. Check camera permission and HTTPS.')
-        setQrScannerOpen(false)
-      }
-    })
+    }
+
+    startQrScanner()
 
     return () => {
       active = false
@@ -437,6 +442,7 @@ export default function AttendancePage() {
     setQrImageBusy(true)
     const imageUrl = URL.createObjectURL(image)
     try {
+      const { BrowserQRCodeReader } = await import('@zxing/browser')
       const reader = new BrowserQRCodeReader()
       const result = await reader.decodeFromImageUrl(imageUrl)
       const scannedToken = result.getText().trim()
@@ -469,13 +475,15 @@ export default function AttendancePage() {
     supabase.functions.invoke('manage-biometric-enrollment', {
       body: { action: 'capability', company_id: companyId },
     })
-      .then(({ data, error: capabilityError }) => {
-        if (!active) return
+      .then(async ({ data, error: capabilityError }) => {
         if (capabilityError) {
-          setSelfieProviderError(capabilityError.message)
+          const errorMessage = await getSupabaseFunctionErrorMessage(capabilityError)
+          if (!active) return
+          setSelfieProviderError(errorMessage)
           setSelfieProviderConfigured(false)
           return
         }
+        if (!active) return
         setSelfieProviderError('')
         setSelfieProviderConfigured(data?.provider_configured === true)
         setFaceEnrolled(data?.employee_enrolled === true)
@@ -1319,7 +1327,9 @@ export default function AttendancePage() {
       const result = await supabase.functions.invoke('manage-biometric-enrollment', {
         body: { action: 'enroll', company_id: companyId, consent: true, image_base64: imageBase64 },
       })
-      if (result.error) throw new Error(result.error.message)
+      if (result.error) {
+        throw new Error(await getSupabaseFunctionErrorMessage(result.error))
+      }
       setFaceEnrolled(result.data?.enrollment_status === 'ACTIVE')
       setBiometricDeletionPending(false)
       setEnrollmentConsent(false)

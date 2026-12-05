@@ -2,15 +2,12 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { callFaceProvider, FaceProviderError, getFaceProviderConfig } from './faceProvider.ts'
 
 function getCorsHeaders(request: Request) {
-  const allowedOrigins = (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean)
   const origin = request.headers.get('Origin') ?? ''
   return {
-    'Access-Control-Allow-Origin': allowedOrigins.includes(origin) ? origin : '',
+    'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
   }
 }
 
@@ -23,14 +20,18 @@ function jsonResponse(body: Record<string, unknown>, status: number, headers: He
 
 Deno.serve(async (request) => {
   const corsHeaders = getCorsHeaders(request)
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+
+  const allowedOrigins = (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
   if (
-    (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '').trim() &&
     request.headers.get('Origin') &&
-    !corsHeaders['Access-Control-Allow-Origin']
+    !allowedOrigins.includes(request.headers.get('Origin') ?? '')
   ) {
     return jsonResponse({ error: 'Origin not allowed' }, 403, corsHeaders)
   }
-  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, corsHeaders)
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')

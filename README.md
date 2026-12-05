@@ -40,7 +40,9 @@ Deploy ke liye 3 cheezein chahiye: **GitHub** (code rakhne ke liye), **Supabase*
 
 Supabase Dashboard mein apna project kholein aur Project Reference copy karein. Production database ka backup lein.
 
-Migrations ko SQL Editor mein alag-alag file ya statement ke roop mein na chalayein. Jaise, `20261126000200_company_application_hardening.sql` `subscription_plans` mein data insert karti hai, lekin table usse pehle `20261126000000_multi_tenant_foundation.sql` banati hai. Agar seed ko base schema se pehle chalaya to `relation "public.subscription_plans" does not exist` error aayega.
+Recommended tareeqa Supabase CLI se migrations apply karna hai; isse migration history bhi track hoti hai. SQL Editor mein run karne ke liye sabhi migrations ka ordered bundle [supabase/master.sql](./supabase/master.sql) bhi diya gaya hai. Is bundle ko sirf bilkul naye Supabase project par ek baar chalayein—existing ya production database par nahi, warna migration history aur schema mismatch ho sakte hain. Isme pehle Super Admin banane wali one-time script shamil nahi hai.
+
+Alag-alag migration files ya statements ko SQL Editor mein na chalayein. Jaise, `20261126000200_company_application_hardening.sql` `subscription_plans` mein data insert karti hai, lekin table usse pehle `20261126000000_multi_tenant_foundation.sql` banati hai.
 
 VS Code terminal mein project folder kholkar pehle remote project link karein aur migration history check karein:
 
@@ -51,7 +53,7 @@ npx supabase migration list --remote
 npx supabase db push --dry-run
 ```
 
-Dry-run mein target project aur pending migrations verify karein. Pehla migration `20261126000000_multi_tenant_foundation.sql` hona chahiye; Company Admin deactivation aur Super Admin direct company creation ke latest migrations `20261129000700` aur `20261129000800` hain. Phir actual migrations apply karein:
+Dry-run mein target project aur pending migrations verify karein. Pehla migration `20261126000000_multi_tenant_foundation.sql` hona chahiye; latest migration `20261202000000_admin_feature_controls_and_enrollment.sql` hai. Phir actual migrations apply karein:
 
 ```powershell
 npx supabase db push

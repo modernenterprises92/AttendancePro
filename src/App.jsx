@@ -1,55 +1,66 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { PublicOnlyRoute } from './components/auth/PublicOnlyRoute'
-import AppLayout from './layouts/AppLayout'
-import LoginPage from './pages/auth/LoginPage'
-import PasswordResetPage from './pages/auth/PasswordResetPage'
-import SignUpPage from './pages/auth/SignUpPage'
-import DashboardPage from './pages/app/DashboardPage'
-import CompanyApplicationPage from './pages/app/CompanyApplicationPage'
-import SuperAdminApplicationsPage from './pages/app/SuperAdminApplicationsPage'
-import PlatformPlansPage from './pages/app/PlatformPlansPage'
-import PlatformCompaniesPage from './pages/app/PlatformCompaniesPage'
-import OrganizationPage from './pages/app/OrganizationPage'
-import AttendancePage from './pages/app/AttendancePage'
-import LeaveShiftPage from './pages/app/LeaveShiftPage'
-import PayrollPage from './pages/app/PayrollPage'
-import SubscriptionPage from './pages/app/SubscriptionPage'
+
+const AppLayout = lazy(() => import('./layouts/AppLayout'))
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'))
+const PasswordResetPage = lazy(() => import('./pages/auth/PasswordResetPage'))
+const SignUpPage = lazy(() => import('./pages/auth/SignUpPage'))
+const DashboardPage = lazy(() => import('./pages/app/DashboardPage'))
+const CompanyApplicationPage = lazy(() => import('./pages/app/CompanyApplicationPage'))
+const SuperAdminApplicationsPage = lazy(() => import('./pages/app/SuperAdminApplicationsPage'))
+const PlatformPlansPage = lazy(() => import('./pages/app/PlatformPlansPage'))
+const PlatformCompaniesPage = lazy(() => import('./pages/app/PlatformCompaniesPage'))
+const OrganizationPage = lazy(() => import('./pages/app/OrganizationPage'))
+const AttendancePage = lazy(() => import('./pages/app/AttendancePage'))
+const LeaveShiftPage = lazy(() => import('./pages/app/LeaveShiftPage'))
+const PayrollPage = lazy(() => import('./pages/app/PayrollPage'))
+const SubscriptionPage = lazy(() => import('./pages/app/SubscriptionPage'))
 
 export default function App() {
   return (
     <ThemeProvider>
       <BrowserRouter>
         <AuthProvider>
-          <Routes>
-          <Route path="/reset-password" element={<PasswordResetPage />} />
-          <Route element={<PublicOnlyRoute />}>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/signup" element={<SignUpPage />} />
-          </Route>
-          <Route element={<ProtectedRoute />}>
-            <Route path="/app" element={<AppLayout />}>
-              <Route index element={<DashboardPage />} />
-              <Route path="company/application" element={<CompanyApplicationPage />} />
-              <Route path="attendance" element={<AttendancePage />} />
-              <Route path="leave" element={<LeaveShiftPage />} />
-              <Route element={<ProtectedRoute roles={['COMPANY_ADMIN']} />}>
-                <Route path="company/organization" element={<OrganizationPage />} />
-                <Route path="payroll" element={<PayrollPage />} />
-                <Route path="subscription" element={<SubscriptionPage />} />
+          <Suspense
+            fallback={(
+              <div className="flex min-h-screen items-center justify-center bg-slate-950">
+                <div className="h-9 w-9 animate-spin rounded-full border-2 border-slate-700 border-t-cyan-400" />
+                <span className="sr-only">Loading page</span>
+              </div>
+            )}
+          >
+            <Routes>
+              <Route path="/reset-password" element={<PasswordResetPage />} />
+              <Route element={<PublicOnlyRoute />}>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/signup" element={<SignUpPage />} />
               </Route>
-              <Route element={<ProtectedRoute superAdmin />}>
-                <Route path="platform/companies" element={<PlatformCompaniesPage />} />
-                <Route path="platform/applications" element={<SuperAdminApplicationsPage />} />
-                <Route path="platform/plans" element={<PlatformPlansPage />} />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/app" element={<AppLayout />}>
+                  <Route index element={<DashboardPage />} />
+                  <Route path="company/application" element={<CompanyApplicationPage />} />
+                  <Route path="attendance" element={<AttendancePage />} />
+                  <Route path="leave" element={<LeaveShiftPage />} />
+                  <Route element={<ProtectedRoute roles={['COMPANY_ADMIN']} />}>
+                    <Route path="company/organization" element={<OrganizationPage />} />
+                    <Route path="payroll" element={<PayrollPage />} />
+                    <Route path="subscription" element={<SubscriptionPage />} />
+                  </Route>
+                  <Route element={<ProtectedRoute superAdmin />}>
+                    <Route path="platform/companies" element={<PlatformCompaniesPage />} />
+                    <Route path="platform/applications" element={<SuperAdminApplicationsPage />} />
+                    <Route path="platform/plans" element={<PlatformPlansPage />} />
+                  </Route>
+                </Route>
               </Route>
-            </Route>
-          </Route>
-          <Route path="/" element={<Navigate to="/app" replace />} />
-          <Route path="*" element={<Navigate to="/app" replace />} />
-          </Routes>
+              <Route path="/" element={<Navigate to="/app" replace />} />
+              <Route path="*" element={<Navigate to="/app" replace />} />
+            </Routes>
+          </Suspense>
         </AuthProvider>
       </BrowserRouter>
     </ThemeProvider>

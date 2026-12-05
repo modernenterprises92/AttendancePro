@@ -1252,9 +1252,11 @@ export default function AttendancePage() {
       }
       if (verification.data?.verification_status !== 'VERIFIED') {
         const cleanupError = await cleanupSelfieUpload(storagePath, pendingAttendanceAttempt.id)
-        setError(cleanupError
-          ? `Face verification ${verification.data?.verification_status ?? 'failed'}; no attendance was recorded. Image cleanup failed: ${cleanupError}`
-          : `Face verification ${verification.data?.verification_status ?? 'failed'}; no attendance was recorded.`)
+        const failureReason = typeof verification.data?.failure_reason === 'string'
+          ? `${verification.data.failure_reason}. `
+          : ''
+        const statusMessage = `${failureReason}Face verification ${verification.data?.verification_status ?? 'failed'}; no attendance was recorded.`
+        setError(cleanupError ? `${statusMessage} Image cleanup failed: ${cleanupError}` : statusMessage)
         setSyncMessage('The attendance attempt was rejected. Start a new attempt and capture a fresh selfie.')
         setPendingAttendanceAttempt(null)
         setSelfieBlob(null)

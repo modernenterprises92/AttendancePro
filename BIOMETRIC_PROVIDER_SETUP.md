@@ -103,8 +103,11 @@ Dobara enrollment ke waqt pehle se maujood subject ID bhi bheji jati hai. Provid
   "challenge_id": "request-specific-uuid",
   "image_url": "short-lived-private-signed-url",
   "employee_id": "employee-uuid",
-  "attendance_record_id": "attendance-record-uuid",
-  "company_id": "company-uuid"
+  "expected_subject_id": "same-opaque-provider-subject-as-enrollment",
+  "company_id": "company-uuid",
+  "attendance_attempt_id": "attendance-attempt-uuid",
+  "event_type": "CHECK_IN",
+  "idempotency_key": "attempt-specific-key"
 }
 ```
 
@@ -124,7 +127,7 @@ Match kamyaab ho to response body:
 }
 ```
 
-Edge Function alag se check karta hai ke response mein aane wali subject ID employee ki mojooda enrolled subject ID ke barabar ho aur confidence configured threshold tak pohanchta ho. Client bheji hui values se trusted verification fields set nahi kiye ja sakte.
+Provider ko selfie ko sirf `expected_subject_id` ke enrolled template ke khilaf verify karna chahiye. Agar template maujood na ho ya selfie us se match na kare, provider ko `verified: false` aur `identity_verified: false` dena chahiye; verify action mein naya template enroll ya match ko bypass na kare. Edge Function response ke subject ID ko employee ke current enrolled subject ID se compare karta hai aur confidence threshold enforce karta hai. Client bheji hui values se trusted verification fields set nahi kiye ja sakte.
 
 ### Template delete karna
 
@@ -178,6 +181,7 @@ Response body ki maximum size 32 KiB hai. Provider requests 15 seconds ke baad t
 
 - Biometric templates provider ke paas protected aur tenant-safe storage mein rakhein.
 - Subject IDs ko server se milne wale employee aur company identifiers ke saath bind karein.
+- Verify action mein selfie ko `expected_subject_id` ke exact enrolled template ke saath compare karein; face detection, liveness alone, ya client ke employee ID ko identity match na samjhein.
 - Client se bheji gayi confidence, identity, liveness, ya verified values par bharosa na karein.
 - Processing ke baad temporary selfies ko mehfooz tareeqe se delete karein, siwaye is surat ke ke alag se manzoor-shuda retention policy laagu ho.
 - Signed URLs, image data, secrets, ya templates ko logs mein na likhein.

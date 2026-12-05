@@ -265,6 +265,7 @@ Deno.serve(async (request) => {
           image_url: signed.data.signedUrl,
           employee_id: employee.id,
           company_id: companyId,
+          expected_subject_id: employee.biometric_subject_id,
           attendance_attempt_id: attempt.id,
           event_type: attempt.event_type,
           idempotency_key: attempt.idempotency_key,
@@ -304,6 +305,19 @@ Deno.serve(async (request) => {
       && livenessVerified
       && confidence !== null
       && confidence >= providerConfig.minimumConfidence
+    const failureReason = verified
+      ? undefined
+      : !identityVerified
+        ? 'Selfie did not match the enrolled face template'
+        : subjectId !== employee.biometric_subject_id
+          ? 'Provider returned a different enrolled face template'
+          : !livenessVerified
+            ? 'Liveness check failed'
+            : confidence === null
+              ? 'Provider returned an invalid confidence score'
+              : confidence < providerConfig.minimumConfidence
+                ? 'Face match score was below the required threshold'
+                : 'Provider did not confirm the face match'
     const providerModel = typeof providerPayload.model === 'string' ? providerPayload.model.slice(0, 100) : null
     const requestId = typeof providerPayload.request_id === 'string' ? providerPayload.request_id : null
     const completionStatus = await completeAttempt(verified ? 'VERIFIED' : 'FAILED', {
@@ -325,7 +339,7 @@ Deno.serve(async (request) => {
         challenge_id: providerPayload.challenge_id,
         issued_at: providerPayload.issued_at,
       },
-      failureReason: verified ? undefined : 'Provider did not verify identity, liveness, subject, and confidence',
+      failureReason,
     })
 
     return jsonResponse({
@@ -336,6 +350,7 @@ Deno.serve(async (request) => {
       confidence,
       minimum_confidence_used: providerConfig.minimumConfidence,
       request_id: requestId,
+      failure_reason: verified ? null : failureReason,
     }, 200, corsHeaders)
   } catch (error) {
     console.error('Attendance attempt verification failed', error)

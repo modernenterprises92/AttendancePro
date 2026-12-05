@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { callFaceProvider, FaceProviderError, getFaceProviderConfig } from './faceProvider.ts'
+import { evaluateFaceVerification } from './verificationPolicy.js'
 
 function getCorsHeaders(request: Request) {
   const allowedOrigins = (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')
@@ -298,36 +299,20 @@ Deno.serve(async (request) => {
       }, providerError instanceof FaceProviderError ? providerError.status : 502, corsHeaders)
     }
 
-    const identityVerified = providerPayload.identity_verified === true
-    const subjectId = typeof providerPayload.subject_id === 'string' && providerPayload.subject_id.trim()
-      ? providerPayload.subject_id.trim()
-      : null
-    const livenessVerified = providerPayload.liveness_verified === true
-    const confidence = typeof providerPayload.confidence === 'number'
-      && Number.isFinite(providerPayload.confidence)
-      && providerPayload.confidence >= 0
-      && providerPayload.confidence <= 1
-      ? providerPayload.confidence
-      : null
-    const verified = providerPayload.verified === true
-      && identityVerified
-      && subjectId === employee.biometric_subject_id
-      && livenessVerified
-      && confidence !== null
-      && confidence >= providerConfig.minimumConfidence
-    const failureReason = verified
-      ? undefined
-      : !identityVerified
-        ? 'Selfie did not match the enrolled face template'
-        : subjectId !== employee.biometric_subject_id
-          ? 'Provider returned a different enrolled face template'
-          : !livenessVerified
-            ? 'Liveness check failed'
-            : confidence === null
-              ? 'Provider returned an invalid confidence score'
-              : confidence < providerConfig.minimumConfidence
-                ? 'Face match score was below the required threshold'
-                : 'Provider did not confirm the face match'
+    const faceVerificationResult = evaluateFaceVerification(
+      providerPayload,
+      employee.biometric_subject_id,
+      providerConfig.minimumConfidence,
+    )
+    const {
+      faceMatchVerified,
+      identityVerified,
+      subjectId,
+      livenessVerified,
+      confidence,
+      verified,
+      failureReason,
+    } = faceVerificationResult
     const providerModel = typeof providerPayload.model === 'string' ? providerPayload.model.slice(0, 100) : null
     const requestId = typeof providerPayload.request_id === 'string' ? providerPayload.request_id : null
     const completionStatus = await completeAttempt(verified ? 'VERIFIED' : 'FAILED', {
@@ -340,6 +325,7 @@ Deno.serve(async (request) => {
       model: providerModel,
       providerPayload: {
         verified: providerPayload.verified === true,
+        face_match_verified: faceMatchVerified,
         identity_verified: identityVerified,
         subject_id: subjectId,
         liveness_verified: livenessVerified,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getSupabaseFunctionErrorMessage } from '../../lib/functionError'
 import { useAuth } from '../../context/useAuth'
 
 const tabs = [
@@ -197,7 +198,9 @@ export default function OrganizationPage() {
           image_base64: imageBase64,
         },
       })
-      if (result.error) throw new Error(result.data?.error || result.error.message)
+      if (result.error) {
+        throw new Error(await getSupabaseFunctionErrorMessage(result.error))
+      }
       setSuccess(`Face enrollment saved for ${enrollmentTarget.full_name}.`)
       closeEnrollmentModal()
       await loadRows('employees')

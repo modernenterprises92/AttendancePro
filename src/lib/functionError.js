@@ -9,7 +9,10 @@ export async function getSupabaseFunctionErrorMessage(error, fallback = 'Edge Fu
     }
   }
 
-  return typeof error?.message === 'string' && error.message.trim()
-    ? error.message
-    : fallback
+  const message = typeof error?.message === 'string' ? error.message.trim() : ''
+  if (/failed to send a request to the edge function/i.test(message)) {
+    return "Could not reach the enrollment service. Confirm the Edge Function is deployed and ALLOWED_APP_ORIGINS includes this website's exact origin."
+  }
+
+  return message || fallback
 }

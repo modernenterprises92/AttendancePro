@@ -84,17 +84,27 @@ Deno.serve(async (request) => {
     const verificationId = body.verification_id
     const storagePath = body.storage_path
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    const storagePathParts = typeof storagePath === 'string' ? storagePath.split('/') : []
+    const imageId = storagePathParts[2]?.replace(/\.jpg$/i, '') ?? ''
+    const invalidFields = [
+      ...(typeof companyId === 'string' && uuidPattern.test(companyId) ? [] : ['company_id']),
+      ...(typeof attemptId === 'string' && uuidPattern.test(attemptId) ? [] : ['attempt_id']),
+      ...(typeof verificationId === 'string' && uuidPattern.test(verificationId) ? [] : ['verification_id']),
+      ...(
+        storagePathParts.length === 3 &&
+        storagePathParts[0].toLowerCase() === String(companyId).toLowerCase() &&
+        storagePathParts[1].toLowerCase() === String(attemptId).toLowerCase() &&
+        uuidPattern.test(imageId)
+          ? []
+          : ['storage_path']
+      ),
+    ]
     if (
-      typeof companyId !== 'string' ||
-      typeof attemptId !== 'string' ||
-      typeof verificationId !== 'string' ||
-      typeof storagePath !== 'string' ||
-      !uuidPattern.test(companyId) ||
-      !uuidPattern.test(attemptId) ||
-      !uuidPattern.test(verificationId) ||
-      !new RegExp(`^${companyId}/${attemptId}/[0-9a-f-]{36}\\.jpg$`, 'i').test(storagePath)
+      invalidFields.length > 0
     ) {
-      return jsonResponse({ error: 'Valid attempt-scoped verification parameters are required' }, 400, corsHeaders)
+      return jsonResponse({
+        error: `Invalid attempt-scoped verification parameters: ${invalidFields.join(', ')}`,
+      }, 400, corsHeaders)
     }
 
     const { data: attempt, error: attemptError } = await admin

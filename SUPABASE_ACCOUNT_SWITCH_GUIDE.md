@@ -26,6 +26,8 @@ Purana data chahiye ho to pehle supported Supabase backup/restore ya reviewed da
 
 Repo mein abhi 43 ordered migrations hain. Pehli migration `20261126000000_multi_tenant_foundation.sql` hai aur is checkout ki latest migration `20261207000400_salary_advance_ledger.sql` hai. Recent migrations `QR_GPS` attendance mode, employee ke apne locked payslip period, RLS-scoped payroll reads, audited payroll unlock, aur audited salary advance ledger ko enable karti hain.
 
+Har Supabase project ki apni migration history hoti hai. Naye empty project par pehli baar sab pending migrations order mein apply hongi; pehle se migrated project par sirf us project ki pending migrations. Har account switch par SQL files manually dobara run na karein, aur existing project ko reset na karein. Migrations schema/code setup karti hain; purana business data khud se copy nahi karti.
+
 Recommended tareeqa Supabase CLI hai. Project root ke terminal mein:
 
 ```powershell

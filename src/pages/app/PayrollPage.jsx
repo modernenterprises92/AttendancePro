@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { formatMinor, formatMinorForPdf } from '../../lib/formatCurrency'
 import { useAuth } from '../../context/useAuth'
+
+function getLocalDateInputValue() {
+  const date = new Date()
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
+  return date.toISOString().slice(0, 10)
+}
+
+const defaultAdvancePaidOn = getLocalDateInputValue()
 
 export default function PayrollPage() {
   const { activeMembership } = useAuth()
@@ -18,6 +27,7 @@ export default function PayrollPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const selectedPeriodStatus = periods.find((period) => period.id === selectedPeriod)?.status
+  const activeEmployees = employees.filter((employee) => employee.employment_status === 'ACTIVE')
 
   const loadData = useCallback(async () => {
     if (!companyId) {
@@ -30,7 +40,7 @@ export default function PayrollPage() {
     setError('')
     const [periodResult, employeeResult, salaryResult, advanceResult] = await Promise.all([
       supabase.from('payroll_periods').select('id,period_start,period_end,status,locked_at').eq('company_id', companyId).order('period_start', { ascending: false }),
-      supabase.from('employees').select('id,employee_code,full_name,email,employment_status').eq('company_id', companyId).eq('employment_status', 'ACTIVE').order('full_name'),
+      supabase.from('employees').select('id,employee_code,full_name,email,employment_status').eq('company_id', companyId).order('full_name'),
       supabase.from('salary_structures').select('id,employee_id,base_amount_minor,effective_from,effective_to,is_locked').eq('company_id', companyId).order('effective_from', { ascending: false }),
       supabase.from('salary_advances').select('id,employee_id,amount_minor,paid_on,payment_reference,reason,created_at,salary_advance_applications(amount_minor)').eq('company_id', companyId).order('paid_on', { ascending: false }).limit(50),
     ])
@@ -58,13 +68,7 @@ export default function PayrollPage() {
   }
 
   useEffect(() => {
-    setPeriods([])
-    setEmployees([])
-    setSalaryStructures([])
-    setSalaryAdvances([])
-    setSelectedPeriod('')
-    setRecords([])
-    if (companyId) void loadData()
+    if (companyId) void Promise.resolve().then(loadData)
   }, [companyId, loadData])
 
   useEffect(() => {
@@ -276,10 +280,6 @@ export default function PayrollPage() {
     }
   }
 
-  function formatMinor(amount) {
-    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((amount || 0) / 100)
-  }
-
   function employeeName(employeeId) {
     return employees.find((employee) => employee.id === employeeId)?.full_name ?? 'Employee'
   }
@@ -310,13 +310,13 @@ export default function PayrollPage() {
         ...(snapshot.present_days !== undefined && snapshot.calendar_working_days !== undefined
           ? [['Present days', `${snapshot.present_days} / ${snapshot.calendar_working_days}`]]
           : []),
-        ['Gross pay', formatMinor(record.gross_amount_minor)],
-        ['Deductions', formatMinor(record.deductions_minor)],
+        ['Gross pay', formatMinorForPdf(record.gross_amount_minor)],
+        ['Deductions', formatMinorForPdf(record.deductions_minor)],
         ...(snapshot.salary_advance_deduction_minor !== undefined
-          ? [['Salary advance recovered', formatMinor(snapshot.salary_advance_deduction_minor)]]
+          ? [['Salary advance recovered', formatMinorForPdf(snapshot.salary_advance_deduction_minor)]]
           : []),
-        ['Overtime', formatMinor(record.overtime_amount_minor)],
-        ['Net pay', formatMinor(record.net_amount_minor)],
+        ['Overtime', formatMinorForPdf(record.overtime_amount_minor)],
+        ['Net pay', formatMinorForPdf(record.net_amount_minor)],
       ],
     })
     doc.save(`payslip-${record.employee_id}-${selectedPeriod}.pdf`)
@@ -344,7 +344,7 @@ export default function PayrollPage() {
             <form key={editingSalary?.id ?? 'new-salary'} onSubmit={addSalary} className="mt-4 space-y-3">
               <select name="employeeId" required disabled={Boolean(editingSalary)} defaultValue={editingSalary?.employee_id ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 disabled:opacity-70">
                 <option value="">Employee</option>
-                {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name}</option>)}
+                {employees.filter((employee) => employee.employment_status === 'ACTIVE' || employee.id === editingSalary?.employee_id).map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name}</option>)}
               </select>
               <input name="baseAmount" type="number" min="0" step="0.01" required defaultValue={editingSalary ? (editingSalary.base_amount_minor / 100).toFixed(2) : ''} placeholder="Monthly base amount" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               <input name="effectiveFrom" type="date" required defaultValue={editingSalary?.effective_from ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
@@ -358,13 +358,13 @@ export default function PayrollPage() {
             <form key={companyId} onSubmit={addSalaryAdvance} className="mt-4 space-y-3">
               <select name="employeeId" required defaultValue="" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                 <option value="">Employee</option>
-                {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name}</option>)}
+                {activeEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name}</option>)}
               </select>
               <input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" required placeholder="Amount paid (INR)" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-              <input name="paidOn" type="date" required defaultValue={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <input name="paidOn" type="date" required defaultValue={defaultAdvancePaidOn} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               <input name="paymentReference" type="text" maxLength="120" placeholder="Payment reference (optional)" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               <textarea name="reason" required minLength="5" maxLength="500" rows="2" placeholder="Reason / payment note (5-500 characters)" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-              <button type="submit" disabled={isSavingAdvance || employees.length === 0} className="w-full rounded-lg border border-cyan-700 px-4 py-2.5 font-semibold text-cyan-300 disabled:opacity-50">
+              <button type="submit" disabled={isSavingAdvance || activeEmployees.length === 0} className="w-full rounded-lg border border-cyan-700 px-4 py-2.5 font-semibold text-cyan-300 disabled:opacity-50">
                 {isSavingAdvance ? 'Recording advance...' : 'Record advance'}
               </button>
             </form>

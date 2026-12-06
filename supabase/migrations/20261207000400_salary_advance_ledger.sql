@@ -36,7 +36,7 @@ create table public.salary_advance_applications (
   created_at timestamptz not null default now(),
   constraint salary_advance_applications_advance_fkey
     foreign key (salary_advance_id, company_id, employee_id)
-    references public.salary_advances(id, company_id, employee_id) on delete restrict,
+    references public.salary_advances(id, company_id, employee_id) on delete cascade,
   constraint salary_advance_applications_payroll_record_fkey
     foreign key (payroll_record_id, company_id, employee_id)
     references public.payroll_records(id, company_id, employee_id) on delete cascade,
@@ -436,8 +436,19 @@ begin
   from public.payroll_periods
   where id = v_record.payroll_period_id and company_id = p_company_id
   for update;
+  if not found then
+    raise exception 'Payroll period not found';
+  end if;
   if v_period.status = 'LOCKED' then
     raise exception 'Locked payroll records cannot be edited';
+  end if;
+  perform 1
+  from public.employees
+  where id = v_record.employee_id
+    and company_id = p_company_id
+  for update;
+  if not found then
+    raise exception 'Payroll employee does not belong to this company';
   end if;
   if exists (
     select 1 from public.salary_payments

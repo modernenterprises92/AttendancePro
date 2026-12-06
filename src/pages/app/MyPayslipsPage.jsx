@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { formatMinor, formatMinorForPdf } from '../../lib/formatCurrency'
 import { useAuth } from '../../context/useAuth'
-
-function formatMinor(amount) {
-  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format((amount || 0) / 100)
-}
 
 export default function MyPayslipsPage() {
   const { activeMembership, user } = useAuth()
@@ -113,13 +110,13 @@ export default function MyPayslipsPage() {
         ...(snapshot.present_days !== undefined && snapshot.calendar_working_days !== undefined
           ? [['Present days', `${snapshot.present_days} / ${snapshot.calendar_working_days}`]]
           : []),
-        ['Gross pay', formatMinor(record.gross_amount_minor)],
-        ['Deductions', formatMinor(record.deductions_minor)],
+        ['Gross pay', formatMinorForPdf(record.gross_amount_minor)],
+        ['Deductions', formatMinorForPdf(record.deductions_minor)],
         ...(snapshot.salary_advance_deduction_minor !== undefined
-          ? [['Salary advance recovered', formatMinor(snapshot.salary_advance_deduction_minor)]]
+          ? [['Salary advance recovered', formatMinorForPdf(snapshot.salary_advance_deduction_minor)]]
           : []),
-        ['Overtime', formatMinor(record.overtime_amount_minor)],
-        ['Net pay', formatMinor(record.net_amount_minor)],
+        ['Overtime', formatMinorForPdf(record.overtime_amount_minor)],
+        ['Net pay', formatMinorForPdf(record.net_amount_minor)],
       ],
     })
     doc.save(`payslip-${record.period.period_start}-${record.period.period_end}.pdf`)

@@ -45,9 +45,48 @@ export default function OrganizationPage() {
   const [enrollmentError, setEnrollmentError] = useState('')
   const [enrollmentCameraOpen, setEnrollmentCameraOpen] = useState(false)
   const [enrollmentCameraReady, setEnrollmentCameraReady] = useState(false)
+  const [locatingGeofence, setLocatingGeofence] = useState(false)
   const enrollmentVideoRef = useRef(null)
   const enrollmentStreamRef = useRef(null)
   const enrollmentSubmitLockRef = useRef(false)
+  const geofenceLatitudeRef = useRef(null)
+  const geofenceLongitudeRef = useRef(null)
+
+  function useCurrentGeofenceLocation() {
+    if (!navigator.geolocation) {
+      setError('Location access is unavailable in this browser. Enter the coordinates manually.')
+      return
+    }
+
+    setError('')
+    setSuccess('')
+    setLocatingGeofence(true)
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (
+          !Number.isFinite(coords.latitude) || coords.latitude < -90 || coords.latitude > 90 ||
+          !Number.isFinite(coords.longitude) || coords.longitude < -180 || coords.longitude > 180
+        ) {
+          setError('The device returned invalid coordinates. Try again or enter them manually.')
+        } else {
+          if (geofenceLatitudeRef.current) geofenceLatitudeRef.current.value = coords.latitude.toFixed(6)
+          if (geofenceLongitudeRef.current) geofenceLongitudeRef.current.value = coords.longitude.toFixed(6)
+          setSuccess('Current device location filled in the latitude and longitude fields. Verify the pin location before saving.')
+        }
+        setLocatingGeofence(false)
+      },
+      (locationError) => {
+        const message = locationError.code === locationError.PERMISSION_DENIED
+          ? 'Location permission was denied. Allow location access in browser settings and try again.'
+          : locationError.code === locationError.POSITION_UNAVAILABLE
+            ? 'The device could not determine its location. Check GPS/location services and try again.'
+            : 'Location lookup timed out. Move to an open area and try again.'
+        setError(message)
+        setLocatingGeofence(false)
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 },
+    )
+  }
 
   function stopEnrollmentCamera() {
     enrollmentStreamRef.current?.getTracks().forEach((track) => track.stop())
@@ -699,6 +738,15 @@ export default function OrganizationPage() {
                 </>
               ) : tab === 'geofences' ? (
                 <>
+                  <button
+                    type="button"
+                    onClick={useCurrentGeofenceLocation}
+                    disabled={locatingGeofence}
+                    className="w-full rounded-lg border border-cyan-800 px-4 py-2.5 text-sm text-cyan-300 disabled:opacity-50"
+                  >
+                    {locatingGeofence ? 'Finding current location...' : 'Use current device location'}
+                  </button>
+                  <p className="-mt-1 text-xs text-slate-400">Allow browser location permission. Coordinates fill in locally; check accuracy before saving.</p>
                   <label className="block text-sm">Geofence name
                     <input name="name" required maxLength="120" defaultValue={editingRow?.name ?? ''} placeholder="Main office" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
@@ -710,10 +758,10 @@ export default function OrganizationPage() {
                   </label>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="block text-sm">Latitude
-                      <input name="latitude" type="number" step="any" min="-90" max="90" required defaultValue={editingRow?.latitude ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                      <input ref={geofenceLatitudeRef} name="latitude" type="number" step="any" min="-90" max="90" required defaultValue={editingRow?.latitude ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                     </label>
                     <label className="block text-sm">Longitude
-                      <input name="longitude" type="number" step="any" min="-180" max="180" required defaultValue={editingRow?.longitude ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                      <input ref={geofenceLongitudeRef} name="longitude" type="number" step="any" min="-180" max="180" required defaultValue={editingRow?.longitude ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                     </label>
                   </div>
                   <label className="block text-sm">Radius (meters)

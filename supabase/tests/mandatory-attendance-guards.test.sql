@@ -1,6 +1,6 @@
 begin;
 
-select plan(8);
+select plan(9);
 
 select set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
@@ -77,6 +77,17 @@ select throws_ok(
   'P0001',
   'A reason between 5 and 500 characters is required',
   'face-verification exemption audit reason must contain 5 to 500 characters'
+);
+
+select ok(
+  exists (
+    select 1
+    from pg_constraint
+    where conname = 'employees_attendance_mode_check'
+      and conrelid = 'public.employees'::regclass
+      and pg_get_constraintdef(oid) like '%QR_GPS%'
+  ),
+  'QR + GPS is allowed by the employee attendance mode constraint'
 );
 
 select * from finish();

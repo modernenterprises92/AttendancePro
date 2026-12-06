@@ -45,11 +45,11 @@ begin
   end if;
 
   if v_employee.attendance_face_verification_required is distinct from p_required
-     or (p_required and v_employee.attendance_mode = 'GPS_ONLY') then
+     or (p_required and v_employee.attendance_mode in ('GPS_ONLY', 'QR_GPS')) then
     update public.employees
     set attendance_face_verification_required = p_required,
         attendance_mode = case
-          when p_required and attendance_mode = 'GPS_ONLY' then 'SELFIE_GPS'
+          when p_required and attendance_mode in ('GPS_ONLY', 'QR_GPS') then 'SELFIE_GPS'
           else attendance_mode
         end,
         updated_at = now()
@@ -71,7 +71,7 @@ begin
       jsonb_build_object(
         'attendance_face_verification_required', p_required,
         'attendance_mode',
-          case when p_required and v_employee.attendance_mode = 'GPS_ONLY'
+          case when p_required and v_employee.attendance_mode in ('GPS_ONLY', 'QR_GPS')
                then 'SELFIE_GPS'
                else v_employee.attendance_mode end,
         'reason', btrim(p_reason)
@@ -129,6 +129,9 @@ begin
   if p_qr_token_id is not null and v_settings.qr_attendance_enabled is distinct from true then
     raise exception 'QR attendance is disabled by the company';
   end if;
+  if v_employee.attendance_mode = 'QR_GPS' and p_qr_token_id is null then
+    raise exception 'QR + GPS attendance requires a valid QR token';
+  end if;
   if v_employee.attendance_mode = 'SELFIE_GPS'
      and v_employee.attendance_face_verification_required
      and v_settings.face_verification_enabled is distinct from true then
@@ -183,5 +186,54 @@ $$;
 revoke all on function public.enforce_employee_attendance_policy(
   uuid, uuid, text, double precision, double precision, uuid
 ) from public, anon, authenticated;
+
+alter table public.employees
+  drop constraint if exists employees_attendance_mode_check;
+
+alter table public.employees
+  add constraint employees_attendance_mode_check
+  check (attendance_mode in ('SELFIE_GPS', 'GPS_ONLY', 'QR_GPS'));
+
+comment on column public.employees.attendance_mode is
+  'Attendance verification mode: SELFIE_GPS requires verified face evidence; GPS_ONLY uses GPS and the assigned attendance location policy; QR_GPS requires a valid QR token plus GPS and geofence policy.';
+
+create or replace function public.validate_employee_attendance_policy()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_geofence_company_id uuid;
+begin
+  if new.attendance_mode not in ('SELFIE_GPS', 'GPS_ONLY', 'QR_GPS') then
+    raise exception 'Unsupported employee attendance mode';
+  end if;
+  if new.assigned_geofence_id is not null then
+    select company_id into v_geofence_company_id
+    from public.geofences
+    where id = new.assigned_geofence_id;
+    if not found or v_geofence_company_id <> new.company_id then
+      raise exception 'Assigned geofence must belong to the employee company';
+    end if;
+  end if;
+  if new.attendance_mode in ('GPS_ONLY', 'QR_GPS') then
+    new.attendance_face_verification_required := false;
+  elsif tg_op = 'UPDATE' then
+    if old.attendance_mode in ('GPS_ONLY', 'QR_GPS') then
+      new.attendance_face_verification_required := true;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists employees_validate_attendance_policy on public.employees;
+create trigger employees_validate_attendance_policy
+before insert or update
+on public.employees
+for each row execute function public.validate_employee_attendance_policy();
+
+revoke all on function public.validate_employee_attendance_policy() from public, anon, authenticated;
 
 notify pgrst, 'reload schema';

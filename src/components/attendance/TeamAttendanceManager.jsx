@@ -191,7 +191,7 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
       setError(requirementError.message)
     } else {
       onFaceRequirementChanged?.(employee.id, nextRequired)
-      setSuccess(nextRequired && employee.attendance_mode === 'GPS_ONLY'
+      setSuccess(nextRequired && ['GPS_ONLY', 'QR_GPS'].includes(employee.attendance_mode)
         ? `Face verification is now required for ${employee.full_name}; their attendance mode is set to Selfie + GPS. The change was audit logged.`
         : `Face verification is now ${nextRequired ? 'required' : 'not required'} for ${employee.full_name}. The change was audit logged.`)
       await loadAttendance()

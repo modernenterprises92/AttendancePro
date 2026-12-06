@@ -271,6 +271,7 @@ export default function AttendancePage() {
       setCompanyFeatures(featureResult.data)
       setFaceVerificationRequired(
         employee.data.attendance_mode !== 'GPS_ONLY'
+        && employee.data.attendance_mode !== 'QR_GPS'
         && featureResult.data.face_verification_enabled !== false
         && employee.data.attendance_face_verification_required !== false,
       )
@@ -584,6 +585,7 @@ export default function AttendancePage() {
         setFaceEnrolled(data?.employee_enrolled === true)
         setFaceVerificationRequired(
           attendanceMode !== 'GPS_ONLY'
+          && attendanceMode !== 'QR_GPS'
           && companyFeatures.face_verification_enabled !== false
           && data?.face_verification_required !== false,
         )
@@ -746,6 +748,8 @@ export default function AttendancePage() {
     setPendingAttendanceAttempt(null)
     setSyncMessage(attendanceMode === 'GPS_ONLY'
       ? `${attempt.eventType.replace('_', ' ')} recorded using GPS-only attendance policy.`
+      : attendanceMode === 'QR_GPS'
+        ? `${attempt.eventType.replace('_', ' ')} recorded using QR + GPS attendance policy.`
       : `${attempt.eventType.replace('_', ' ')} recorded under the company-admin face-verification exemption.`)
     setBusy('')
     await loadAttendance()
@@ -792,6 +796,12 @@ export default function AttendancePage() {
         attendanceAttemptSubmitLockRef.current = false
         return
       }
+      if (attendanceMode === 'QR_GPS' && !qrToken.trim()) {
+        setError('QR + GPS mode requires a valid QR token. Scan a QR, choose a QR image, or enter the token manually.')
+        setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
+        return
+      }
       if (pendingAttendanceAttempt && !currentPendingAttendanceAttempt) {
         setPendingAttendanceAttempt(null)
         setSelfieBlob(null)
@@ -803,7 +813,7 @@ export default function AttendancePage() {
         attendanceAttemptSubmitLockRef.current = false
         return
       }
-      if (attendanceMode !== 'GPS_ONLY' && companyFeatures.face_verification_enabled !== true) {
+      if (!['GPS_ONLY', 'QR_GPS'].includes(attendanceMode) && companyFeatures.face_verification_enabled !== true) {
         setError('Face verification is disabled by your company admin. Ask them to enable it or assign GPS Only mode.')
         setBusy('')
         attendanceAttemptSubmitLockRef.current = false
@@ -854,7 +864,7 @@ export default function AttendancePage() {
         storagePath: null,
       }
       setPendingAttendanceAttempt(attendanceAttempt)
-      if (attendanceMode === 'GPS_ONLY' || !faceVerificationRequired) {
+      if (['GPS_ONLY', 'QR_GPS'].includes(attendanceMode) || !faceVerificationRequired) {
         await finalizeExemptAttendanceAttempt(attendanceAttempt)
         attendanceAttemptSubmitLockRef.current = false
         return
@@ -1929,7 +1939,7 @@ export default function AttendancePage() {
             <p className="mt-2 text-xs text-slate-500">Scan with the camera or choose a saved QR image. Image decoding runs on this device and works offline; validating attendance and recording check-in/out still requires internet, GPS, and your signed-in employee account.</p>
           </div>
           <p className="mt-3 text-xs text-slate-400">
-            Attendance mode: {attendanceMode === 'GPS_ONLY' ? 'GPS Only' : 'Selfie + GPS'} · GPS {companyFeatures.gps_attendance_enabled ? 'enabled' : 'disabled'} · Geofence {companyFeatures.geofencing_enabled ? (geofenceRequired ? 'required' : 'optional') : 'disabled'}
+            Attendance mode: {attendanceMode === 'GPS_ONLY' ? 'GPS Only' : attendanceMode === 'QR_GPS' ? 'QR + GPS' : 'Selfie + GPS'} · GPS {companyFeatures.gps_attendance_enabled ? 'enabled' : 'disabled'} · Geofence {companyFeatures.geofencing_enabled ? (geofenceRequired ? 'required' : 'optional') : 'disabled'}
             {assignedGeofenceId ? ' · Assigned geofence required' : ''}
           </p>
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1953,6 +1963,8 @@ export default function AttendancePage() {
                 ? `is awaiting face verification (${currentPendingAttendanceAttempt.state || 'STARTED'}). No attendance has been recorded.`
                 : attendanceMode === 'GPS_ONLY'
                   ? 'is ready for GPS-only finalization. No attendance has been recorded yet.'
+                  : attendanceMode === 'QR_GPS'
+                    ? 'is ready for QR + GPS finalization. No attendance has been recorded yet.'
                   : 'is ready for admin-exempt finalization. No attendance has been recorded yet.'}
             </p>
           )}
@@ -1963,6 +1975,8 @@ export default function AttendancePage() {
           <p className="mt-2 text-sm text-slate-400">
             {attendanceMode === 'GPS_ONLY'
               ? 'GPS-only attendance requires a current GPS location and follows your assigned company geofence or QR policy. Face verification is not required.'
+              : attendanceMode === 'QR_GPS'
+                ? 'QR + GPS attendance requires a valid QR token and current GPS location inside the applicable QR/site policy and geofence. Face verification is not required.'
               : 'Selfie + GPS attendance requires active enrollment, explicit selfie consent, and a fresh provider-verified identity and liveness result unless a company admin has applied an employee exemption.'}
           </p>
           <p className="mt-3 text-sm text-slate-300">
@@ -1974,6 +1988,8 @@ export default function AttendancePage() {
           <p className="mt-1 text-sm text-slate-300">
             Attendance face verification: {attendanceMode === 'GPS_ONLY'
               ? 'Not required for GPS Only mode'
+              : attendanceMode === 'QR_GPS'
+                ? 'Not required for QR + GPS mode'
               : faceVerificationRequired
                 ? 'Required by company policy'
                 : companyFeatures.face_verification_enabled

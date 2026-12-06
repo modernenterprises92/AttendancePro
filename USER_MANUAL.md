@@ -33,6 +33,7 @@ The employee's attendance mode is set under **Organization > Employees**:
 
 - **Selfie + GPS:** Check-in and check-out require a current GPS location. When face verification is required, the employee must have an active face enrollment, give explicit consent for attendance selfie processing, capture a fresh selfie, and pass the configured provider's identity-match, liveness, and confidence checks. Starting an attempt is not the same as recording attendance; it is recorded only after successful verification and finalization.
 - **GPS Only:** Check-in and check-out still require GPS and an online server finalization, but do not require face enrollment or a face check.
+- **QR + GPS:** Check-in and check-out require a valid QR token, current GPS, and applicable QR/site/geofence policy. Face capture is not required.
 - **Admin face-verification exemption:** A Company Admin can turn off the face requirement for an active employee with an audit reason. This is not a GPS bypass: GPS attendance and the applicable geofence policy still apply. The employee can see that the requirement is exempted by an admin.
 
 Company-wide controls can disable face enrollment, face verification, GPS attendance, geofencing, or QR attendance. The Employee screen will block actions that are disabled by company policy. An employee-level face exemption is separate from changing the attendance mode to **GPS Only**.
@@ -84,7 +85,7 @@ There is no role dropdown in the Employees form. Employee accounts are linked wi
 
 On an employee row, set:
 
-- **Attendance mode:** **Selfie + GPS** or **GPS Only**.
+- **Attendance mode:** **Selfie + GPS**, **GPS Only**, or **QR + GPS**.
 - **Enforce geofence:** Whether the employee must be inside an allowed active geofence when geofencing is enabled.
 - **Assigned geofence:** Choose a particular allowed geofence or use the company/employee policy.
 
@@ -216,7 +217,7 @@ For a face-required **Selfie + GPS** employee:
 
 The provider must confirm both identity match and liveness and meet the configured confidence threshold. If verification fails or is unavailable, the attempt is not recorded. Retry with a fresh attempt and selfie after addressing the displayed error.
 
-For **GPS Only** or an admin-approved face exemption, capture GPS and click **Check in** or **Check out**. Face capture is skipped, but GPS, internet, active company membership, and applicable geofence rules still apply. An admin exemption does not change your attendance mode.
+For **GPS Only**, **QR + GPS**, or an admin-approved face exemption, capture GPS and click **Check in** or **Check out**. Face capture is skipped, but GPS, internet, active company membership, and applicable geofence rules still apply. **QR + GPS** additionally requires a valid QR token. An admin exemption does not change your attendance mode.
 
 ### 3.4 QR attendance
 

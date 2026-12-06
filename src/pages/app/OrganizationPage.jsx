@@ -744,6 +744,7 @@ export default function OrganizationPage() {
                     <select name="attendanceMode" defaultValue={editingRow?.attendance_mode ?? 'SELFIE_GPS'} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                       <option value="SELFIE_GPS">Selfie + GPS</option>
                       <option value="GPS_ONLY">GPS Only</option>
+                      <option value="QR_GPS">QR + GPS</option>
                     </select>
                   </label>
                   <label className="flex items-start gap-3 text-sm text-slate-300">
@@ -859,6 +860,7 @@ export default function OrganizationPage() {
                               <select value={row.attendance_mode ?? 'SELFIE_GPS'} onChange={(event) => updateEmployeeAttendancePolicy(row, { attendance_mode: event.target.value })} className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5">
                                 <option value="SELFIE_GPS">Selfie + GPS</option>
                                 <option value="GPS_ONLY">GPS Only</option>
+                                <option value="QR_GPS">QR + GPS</option>
                               </select>
                             </label>
                             <label className="flex items-center gap-2">

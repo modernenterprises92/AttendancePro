@@ -217,6 +217,13 @@ Office teams planned personal ya travel leave pehle maangein. Site aur field tea
 
 ### 2.9 Payroll period lock aur audited unlock
 
+**Mid-month salary advance (Company Admin):**
+
+1. **Payroll > Record salary advance** mein active employee, pehle se paid amount, payment date, optional reference, aur 5-500 character ka reason bharein. Sirf employee ko waqai diya gaya paisa record karein.
+2. Yeh entry audit logged hai aur edit/delete nahi hoti. Submit se pehle employee, amount, date, aur reference verify karein.
+3. Advance us payroll calculation mein eligible hota hai jiska period end payment date ke barabar ya baad ho. Calculation pehle purane advances recover karti hai, lekin recovery net pay se zyada nahi ho sakti; baaki outstanding balance future payrolls mein carry hota hai.
+4. Advance period calculate hone ke baad diya gaya ho to unlocked period ko dobara **Calculate** karein. Recalculation advances ko dobara allocate karti hai, lekin payment ledger nahi mitati. **Advance recovery** column aur payslip mein amount verify karke period lock karein.
+
 1. **Payroll** mein sahi company aur period select karein. Pehle calculation aur records review karein, phir **Lock period** use karein. Locked period ke employees ko **My payslips** mein PDF milti hai.
 2. Galti se lock hua period kholna ho to **Unlock period** dabakar 5-500 characters ka reason dein. Unlock ke baad existing payroll records preserve hote hain; records hon to period `CALCULATED`, records na hon to `DRAFT` state mein aata hai.
 3. Unlock aur reason audit log mein record hote hain. Period mein salary payment ya issued payslip ho to unlock block hota hai. Unlock ke baad employees ko payslip tab tak nahi dikhegi jab tak admin period dobara lock na kare.

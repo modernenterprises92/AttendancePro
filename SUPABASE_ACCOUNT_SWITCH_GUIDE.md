@@ -24,7 +24,7 @@ Purana data chahiye ho to pehle supported Supabase backup/restore ya reviewed da
 
 ## 2. Database migrations apply karein
 
-Repo mein abhi 42 ordered migrations hain. Pehli migration `20261126000000_multi_tenant_foundation.sql` hai aur is checkout ki latest migration `20261207000300_audited_payroll_unlock.sql` hai. Recent migrations `QR_GPS` attendance mode, employee ke apne locked payslip period, RLS-scoped payroll reads, aur audited payroll unlock ko enable karti hain.
+Repo mein abhi 43 ordered migrations hain. Pehli migration `20261126000000_multi_tenant_foundation.sql` hai aur is checkout ki latest migration `20261207000400_salary_advance_ledger.sql` hai. Recent migrations `QR_GPS` attendance mode, employee ke apne locked payslip period, RLS-scoped payroll reads, audited payroll unlock, aur audited salary advance ledger ko enable karti hain.
 
 Recommended tareeqa Supabase CLI hai. Project root ke terminal mein:
 
@@ -35,7 +35,7 @@ npx supabase migration list --remote
 npx supabase db push --dry-run
 ```
 
-`NEW_PROJECT_REF` ko naye project ke actual reference se badlein. Dry-run output mein sahi project aur expected pending migration list verify karein. Fresh project ke liye pehli pending migration foundation honi chahiye aur latest `20261207000300_audited_payroll_unlock.sql` honi chahiye. Sab sahi ho tabhi migrations apply karein:
+`NEW_PROJECT_REF` ko naye project ke actual reference se badlein. Dry-run output mein sahi project aur expected pending migration list verify karein. Fresh project ke liye pehli pending migration foundation honi chahiye aur latest `20261207000400_salary_advance_ledger.sql` honi chahiye. Sab sahi ho tabhi migrations apply karein:
 
 ```powershell
 npx supabase db push
@@ -131,7 +131,7 @@ Values badalne ke baad Vercel redeploy karein. Vercel deployment par site URL ko
 ## 8. Go-live se pehle jaanch
 
 - [ ] Supabase Dashboard ka Project Reference expected naye project se match karta hai.
-- [ ] `migration list --remote` aur dry-run reviewed hain; final migration `20261207000300_audited_payroll_unlock.sql` apply hai.
+- [ ] `migration list --remote` aur dry-run reviewed hain; final migration `20261207000400_salary_advance_ledger.sql` apply hai.
 - [ ] Storage mein `attendance-verifications` bucket private hai; public na karein.
 - [ ] Vercel mein URL aur public anon/publishable key naye project ki hain; frontend mein koi secret nahi.
 - [ ] Auth Site URL, redirect URLs, aur zaroori OAuth provider callback naye app/project se match karte hain.

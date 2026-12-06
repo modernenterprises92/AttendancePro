@@ -115,6 +115,9 @@ export default function MyPayslipsPage() {
           : []),
         ['Gross pay', formatMinor(record.gross_amount_minor)],
         ['Deductions', formatMinor(record.deductions_minor)],
+        ...(snapshot.salary_advance_deduction_minor !== undefined
+          ? [['Salary advance recovered', formatMinor(snapshot.salary_advance_deduction_minor)]]
+          : []),
         ['Overtime', formatMinor(record.overtime_amount_minor)],
         ['Net pay', formatMinor(record.net_amount_minor)],
       ],

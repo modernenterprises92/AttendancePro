@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
 
@@ -8,28 +8,39 @@ export default function PayrollPage() {
   const [periods, setPeriods] = useState([])
   const [employees, setEmployees] = useState([])
   const [salaryStructures, setSalaryStructures] = useState([])
+  const [salaryAdvances, setSalaryAdvances] = useState([])
   const [selectedPeriod, setSelectedPeriod] = useState('')
   const [records, setRecords] = useState([])
   const [editingSalary, setEditingSalary] = useState(null)
   const [editingRecord, setEditingRecord] = useState(null)
+  const [advanceRequestId, setAdvanceRequestId] = useState(() => crypto.randomUUID())
+  const [isSavingAdvance, setIsSavingAdvance] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const selectedPeriodStatus = periods.find((period) => period.id === selectedPeriod)?.status
 
-  async function loadData() {
-    if (!companyId) return
+  const loadData = useCallback(async () => {
+    if (!companyId) {
+      setPeriods([])
+      setEmployees([])
+      setSalaryStructures([])
+      setSalaryAdvances([])
+      return
+    }
     setError('')
-    const [periodResult, employeeResult, salaryResult] = await Promise.all([
+    const [periodResult, employeeResult, salaryResult, advanceResult] = await Promise.all([
       supabase.from('payroll_periods').select('id,period_start,period_end,status,locked_at').eq('company_id', companyId).order('period_start', { ascending: false }),
       supabase.from('employees').select('id,employee_code,full_name,email,employment_status').eq('company_id', companyId).eq('employment_status', 'ACTIVE').order('full_name'),
       supabase.from('salary_structures').select('id,employee_id,base_amount_minor,effective_from,effective_to,is_locked').eq('company_id', companyId).order('effective_from', { ascending: false }),
+      supabase.from('salary_advances').select('id,employee_id,amount_minor,paid_on,payment_reference,reason,created_at,salary_advance_applications(amount_minor)').eq('company_id', companyId).order('paid_on', { ascending: false }).limit(50),
     ])
     setPeriods(periodResult.data ?? [])
     setEmployees(employeeResult.data ?? [])
     setSalaryStructures(salaryResult.data ?? [])
-    const readErrors = [periodResult.error, employeeResult.error, salaryResult.error].filter(Boolean)
+    setSalaryAdvances(advanceResult.data ?? [])
+    const readErrors = [periodResult.error, employeeResult.error, salaryResult.error, advanceResult.error].filter(Boolean)
     if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
-  }
+  }, [companyId])
 
   async function loadRecords(periodId) {
     if (!periodId) {
@@ -47,19 +58,14 @@ export default function PayrollPage() {
   }
 
   useEffect(() => {
-    if (!companyId) return
-    Promise.all([
-      supabase.from('payroll_periods').select('id,period_start,period_end,status,locked_at').eq('company_id', companyId).order('period_start', { ascending: false }),
-      supabase.from('employees').select('id,employee_code,full_name,email,employment_status').eq('company_id', companyId).eq('employment_status', 'ACTIVE').order('full_name'),
-      supabase.from('salary_structures').select('id,employee_id,base_amount_minor,effective_from,effective_to,is_locked').eq('company_id', companyId).order('effective_from', { ascending: false }),
-    ]).then(([periodResult, employeeResult, salaryResult]) => {
-      setPeriods(periodResult.data ?? [])
-      setEmployees(employeeResult.data ?? [])
-      setSalaryStructures(salaryResult.data ?? [])
-      const readErrors = [periodResult.error, employeeResult.error, salaryResult.error].filter(Boolean)
-      if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
-    })
-  }, [companyId])
+    setPeriods([])
+    setEmployees([])
+    setSalaryStructures([])
+    setSalaryAdvances([])
+    setSelectedPeriod('')
+    setRecords([])
+    if (companyId) void loadData()
+  }, [companyId, loadData])
 
   useEffect(() => {
     if (!selectedPeriod || !companyId) return
@@ -177,6 +183,41 @@ export default function PayrollPage() {
     }
   }
 
+  async function addSalaryAdvance(event) {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    const amount = Number(form.get('amount') || 0)
+    const amountMinor = Math.round(amount * 100)
+    if (!Number.isFinite(amount) || amountMinor <= 0) {
+      setError('Enter an advance amount greater than zero.')
+      return
+    }
+    setError('')
+    setSuccess('')
+    setIsSavingAdvance(true)
+    try {
+      const { error: saveError } = await supabase.rpc('record_salary_advance', {
+        p_company_id: companyId,
+        p_employee_id: form.get('employeeId'),
+        p_amount_minor: amountMinor,
+        p_paid_on: form.get('paidOn'),
+        p_payment_reference: form.get('paymentReference')?.toString().trim() || null,
+        p_reason: form.get('reason')?.toString().trim(),
+        p_idempotency_key: advanceRequestId,
+      })
+      if (saveError) setError(saveError.message)
+      else {
+        setSuccess('Salary advance recorded. It will be recovered from eligible payroll net pay, with any balance carried forward.')
+        formElement.reset()
+        setAdvanceRequestId(crypto.randomUUID())
+        await loadData()
+      }
+    } finally {
+      setIsSavingAdvance(false)
+    }
+  }
+
   async function deleteSalary(structure) {
     const name = employeeName(structure.employee_id)
     if (!window.confirm(`Permanently delete the salary structure for ${name}? Linked payroll history will be protected.`)) return
@@ -243,6 +284,12 @@ export default function PayrollPage() {
     return employees.find((employee) => employee.id === employeeId)?.full_name ?? 'Employee'
   }
 
+  const appliedMinorByAdvance = salaryAdvances.reduce((totals, advance) => {
+    totals[advance.id] = (advance.salary_advance_applications ?? [])
+      .reduce((sum, application) => sum + application.amount_minor, 0)
+    return totals
+  }, {})
+
   async function downloadPayslip(record) {
     const [{ jsPDF }, { default: autoTable }] = await Promise.all([
       import('jspdf'),
@@ -265,6 +312,9 @@ export default function PayrollPage() {
           : []),
         ['Gross pay', formatMinor(record.gross_amount_minor)],
         ['Deductions', formatMinor(record.deductions_minor)],
+        ...(snapshot.salary_advance_deduction_minor !== undefined
+          ? [['Salary advance recovered', formatMinor(snapshot.salary_advance_deduction_minor)]]
+          : []),
         ['Overtime', formatMinor(record.overtime_amount_minor)],
         ['Net pay', formatMinor(record.net_amount_minor)],
       ],
@@ -302,6 +352,39 @@ export default function PayrollPage() {
               <button type="submit" className="w-full rounded-lg border border-cyan-700 px-4 py-2.5 font-semibold text-cyan-300">{editingSalary ? 'Save salary changes' : 'Save salary'}</button>
               {editingSalary && <button type="button" onClick={() => setEditingSalary(null)} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel edit</button>}
             </form>
+
+            <h2 className="mt-7 text-xl font-semibold">Record salary advance</h2>
+            <p className="mt-2 text-xs text-slate-400">Record money already paid to an employee. The next eligible payroll calculation deducts it from net pay; any unpaid balance carries forward.</p>
+            <form key={companyId} onSubmit={addSalaryAdvance} className="mt-4 space-y-3">
+              <select name="employeeId" required defaultValue="" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                <option value="">Employee</option>
+                {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name}</option>)}
+              </select>
+              <input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" required placeholder="Amount paid (INR)" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <input name="paidOn" type="date" required defaultValue={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <input name="paymentReference" type="text" maxLength="120" placeholder="Payment reference (optional)" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <textarea name="reason" required minLength="5" maxLength="500" rows="2" placeholder="Reason / payment note (5-500 characters)" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <button type="submit" disabled={isSavingAdvance || employees.length === 0} className="w-full rounded-lg border border-cyan-700 px-4 py-2.5 font-semibold text-cyan-300 disabled:opacity-50">
+                {isSavingAdvance ? 'Recording advance...' : 'Record advance'}
+              </button>
+            </form>
+            {salaryAdvances.length > 0 && (
+              <div className="mt-5 space-y-2 border-t border-slate-800 pt-4">
+                <h3 className="text-sm font-semibold">Recent salary advances</h3>
+                {salaryAdvances.map((advance) => {
+                  const appliedMinor = appliedMinorByAdvance[advance.id] ?? 0
+                  const outstandingMinor = Math.max(advance.amount_minor - appliedMinor, 0)
+                  return (
+                    <article key={advance.id} className="rounded-lg border border-slate-800 p-3 text-sm">
+                      <p className="font-medium">{employeeName(advance.employee_id)} · {formatMinor(advance.amount_minor)}</p>
+                      <p className="mt-1 text-xs text-slate-400">Paid {advance.paid_on} · Applied {formatMinor(appliedMinor)} · Remaining {formatMinor(outstandingMinor)}</p>
+                      {advance.payment_reference && <p className="mt-1 text-xs text-slate-500">Reference: {advance.payment_reference}</p>}
+                      <p className="mt-1 text-xs text-slate-500">{advance.reason}</p>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
 
             {salaryStructures.length > 0 && (
               <div className="mt-5 space-y-2 border-t border-slate-800 pt-4">
@@ -361,7 +444,7 @@ export default function PayrollPage() {
               <div className="mt-5 overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="text-slate-400">
-                    <tr><th className="p-2">Employee</th><th className="p-2">Gross</th><th className="p-2">Deductions</th><th className="p-2">Net</th><th className="p-2">Payslip</th><th className="p-2">Actions</th></tr>
+                    <tr><th className="p-2">Employee</th><th className="p-2">Gross</th><th className="p-2">Deductions</th><th className="p-2">Advance recovery</th><th className="p-2">Net</th><th className="p-2">Payslip</th><th className="p-2">Actions</th></tr>
                   </thead>
                   <tbody>
                     {records.map((record) => (
@@ -369,6 +452,7 @@ export default function PayrollPage() {
                         <td className="p-2">{employeeName(record.employee_id)}</td>
                         <td className="p-2">{formatMinor(record.gross_amount_minor)}</td>
                         <td className="p-2">{formatMinor(record.deductions_minor)}</td>
+                        <td className="p-2">{formatMinor(record.calculation_snapshot?.salary_advance_deduction_minor ?? 0)}</td>
                         <td className="p-2 font-semibold">{formatMinor(record.net_amount_minor)}</td>
                         <td className="p-2">
                           <button type="button" onClick={() => downloadPayslip(record)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">PDF</button>
@@ -392,7 +476,10 @@ export default function PayrollPage() {
             {editingRecord && (
               <form onSubmit={correctPayrollRecord} className="mt-5 rounded-xl border border-amber-700 p-4">
                 <h3 className="font-semibold">Correct payroll record — {employeeName(editingRecord.employee_id)}</h3>
-                <p className="mt-1 text-xs text-slate-400">Financial corrections are audit logged. Records with a payment or issued payslip are locked.</p>
+                <p className="mt-1 text-xs text-slate-400">Financial corrections are audit logged. Salary advance recovery is preserved and reduced only if corrected net pay requires it.</p>
+                {editingRecord.calculation_snapshot?.salary_advance_deduction_minor > 0 && (
+                  <p className="mt-1 text-xs text-amber-300">Current advance recovery: {formatMinor(editingRecord.calculation_snapshot.salary_advance_deduction_minor)}</p>
+                )}
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
                   <label className="text-sm">Gross
                     <input name="grossAmount" type="number" min="0" step="0.01" required defaultValue={(editingRecord.gross_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />

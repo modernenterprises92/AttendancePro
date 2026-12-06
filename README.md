@@ -11,7 +11,7 @@ Yeh attendance aur HR app hai. Website Vercel par chalegi; login aur database Su
 
 Supabase migrations, Auth redirects, Edge Function secrets, Vercel variables, initial Super Admin, aur safe cutover ke steps [Supabase account/project switch guide](./SUPABASE_ACCOUNT_SWITCH_GUIDE.md) mein rakhe gaye hain.
 
-Is repository mein 42 ordered migrations hain; filhaal latest `20261207000300_audited_payroll_unlock.sql` hai. Purane `supabase/master*.sql` bundles ko current migrations ka substitute na samjhein. Migrations ko target project ki history verify karke Supabase CLI se apply karein. Naye project par bhi purana data apne aap copy nahi hota.
+Is repository mein 43 ordered migrations hain; filhaal latest `20261207000400_salary_advance_ledger.sql` hai. Purane `supabase/master*.sql` bundles ko current migrations ka substitute na samjhein. Migrations ko target project ki history verify karke Supabase CLI se apply karein. Naye project par bhi purana data apne aap copy nahi hota.
 
 ## Local development
 

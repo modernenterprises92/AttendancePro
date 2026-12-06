@@ -26,6 +26,8 @@ export default function PayrollPage() {
     setPeriods(periodResult.data ?? [])
     setEmployees(employeeResult.data ?? [])
     setSalaryStructures(salaryResult.data ?? [])
+    const readErrors = [periodResult.error, employeeResult.error, salaryResult.error].filter(Boolean)
+    if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
   }
 
   async function loadRecords(periodId) {
@@ -53,6 +55,8 @@ export default function PayrollPage() {
       setPeriods(periodResult.data ?? [])
       setEmployees(employeeResult.data ?? [])
       setSalaryStructures(salaryResult.data ?? [])
+      const readErrors = [periodResult.error, employeeResult.error, salaryResult.error].filter(Boolean)
+      if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
     })
   }, [companyId])
 
@@ -99,7 +103,9 @@ export default function PayrollPage() {
     })
     if (rpcError) setError(rpcError.message)
     else {
-      setSuccess(`Calculated ${data} payroll records.`)
+      setSuccess(data > 0
+        ? `Calculated ${data} payroll records.`
+        : 'No records created. Add an active employee salary structure whose effective dates overlap this payroll period, then calculate again.')
       await loadData()
       await loadRecords(selectedPeriod)
     }
@@ -311,7 +317,13 @@ export default function PayrollPage() {
                 <button type="button" onClick={lockPeriod} className="rounded-lg border border-amber-700 px-3 py-2 text-sm text-amber-300">Lock period</button>
               </div>
             )}
-            {records.length === 0 ? <p className="mt-5 text-sm text-slate-400">No payroll records.</p> : (
+            {records.length === 0 ? (
+              <p className="mt-5 text-sm text-slate-400">
+                {selectedPeriod
+                  ? 'No records for this period. Set up salary structures for active employees with dates overlapping the period, then select Calculate.'
+                  : 'Select a payroll period to view its records.'}
+              </p>
+            ) : (
               <div className="mt-5 overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="text-slate-400">

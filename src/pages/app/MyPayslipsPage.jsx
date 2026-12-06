@@ -77,7 +77,13 @@ export default function MyPayslipsPage() {
         return
       }
       const periodsById = Object.fromEntries((periodsResult.data ?? []).map((period) => [period.id, period]))
-      setSlips(records.map((record) => ({ ...record, period: periodsById[record.payroll_period_id] })).filter((record) => record.period))
+      const slipsWithPeriods = records
+        .map((record) => ({ ...record, period: periodsById[record.payroll_period_id] }))
+        .filter((record) => record.period)
+      if (slipsWithPeriods.length !== records.length) {
+        setError('Payroll records exist, but period details are not visible. Ask the administrator to apply the latest database migration and confirm your active company.')
+      }
+      setSlips(slipsWithPeriods)
       setLoading(false)
     }
 
@@ -125,9 +131,9 @@ export default function MyPayslipsPage() {
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {loading ? (
           <p role="status" className="mt-6 text-sm text-slate-400">Loading your payroll records...</p>
-        ) : slips.length === 0 && !error ? (
+        ) : error ? null : slips.length === 0 ? (
           <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <p className="text-sm text-slate-300">No payroll records are available for this company yet.</p>
+            <p className="text-sm text-slate-300">No payroll records have been generated for you yet. Ask the Company Admin to add your salary structure, create a matching payroll period, and calculate payroll.</p>
           </section>
         ) : (
           <div className="mt-6 space-y-3">

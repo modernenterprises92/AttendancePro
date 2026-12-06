@@ -135,7 +135,7 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
       {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
       {loading ? (
         <p role="status" className="mt-4 text-sm text-slate-400">Loading attendance records...</p>
-      ) : records.length === 0 ? (
+      ) : error ? null : records.length === 0 ? (
         <p className="mt-4 text-sm text-slate-400">No attendance records for this month; there is no PDF to download.</p>
       ) : (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

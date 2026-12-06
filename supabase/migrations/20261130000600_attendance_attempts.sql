@@ -143,43 +143,56 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
+  v_new jsonb;
   v_record_employee_id uuid;
   v_attempt_employee_id uuid;
   v_attempt_user_id uuid;
   v_photo record;
+  v_company_id uuid;
+  v_employee_id uuid;
+  v_record_id uuid;
+  v_attempt_id uuid;
+  v_photo_id uuid;
 begin
-  if new.attendance_record_id is not null then
+  v_new := to_jsonb(new);
+  v_company_id := nullif(v_new->>'company_id', '')::uuid;
+  v_employee_id := nullif(v_new->>'employee_id', '')::uuid;
+  v_record_id := nullif(v_new->>'attendance_record_id', '')::uuid;
+  v_attempt_id := nullif(v_new->>'attendance_attempt_id', '')::uuid;
+  v_photo_id := nullif(v_new->>'photo_id', '')::uuid;
+
+  if v_record_id is not null then
     select employee_id into v_record_employee_id
     from public.attendance_records
-    where id = new.attendance_record_id
-      and company_id = new.company_id;
-    if not found or v_record_employee_id <> new.employee_id then
+    where id = v_record_id
+      and company_id = v_company_id;
+    if not found or v_record_employee_id <> v_employee_id then
       raise exception 'Attendance evidence record does not match its company and employee';
     end if;
   end if;
 
-  if new.attendance_attempt_id is not null then
+  if v_attempt_id is not null then
     select employee_id, user_id
     into v_attempt_employee_id, v_attempt_user_id
     from public.attendance_attempts
-    where id = new.attendance_attempt_id
-      and company_id = new.company_id;
-    if not found or v_attempt_employee_id <> new.employee_id then
+    where id = v_attempt_id
+      and company_id = v_company_id;
+    if not found or v_attempt_employee_id <> v_employee_id then
       raise exception 'Attendance evidence attempt does not match its company and employee';
     end if;
   end if;
 
-  if tg_table_name = 'attendance_verifications' and new.photo_id is not null then
+  if tg_table_name = 'attendance_verifications' and v_photo_id is not null then
     select company_id, employee_id, attendance_record_id, attendance_attempt_id
     into v_photo
     from public.attendance_photos
-    where id = new.photo_id;
+    where id = v_photo_id;
     if not found
-       or v_photo.company_id <> new.company_id
-       or v_photo.employee_id <> new.employee_id
-       or v_photo.attendance_attempt_id is distinct from new.attendance_attempt_id
-       or (new.attendance_record_id is not null
-           and v_photo.attendance_record_id is distinct from new.attendance_record_id) then
+       or v_photo.company_id <> v_company_id
+       or v_photo.employee_id <> v_employee_id
+       or v_photo.attendance_attempt_id is distinct from v_attempt_id
+       or (v_record_id is not null
+           and v_photo.attendance_record_id is distinct from v_record_id) then
       raise exception 'Verification photo does not match its attendance evidence';
     end if;
   end if;

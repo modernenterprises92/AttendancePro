@@ -1414,7 +1414,27 @@ export default function AttendancePage() {
           />
         )}
 
-        {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+        {error && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+            <section
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="attendance-error-title"
+              aria-describedby="attendance-error-message"
+              className="w-full max-w-md rounded-xl border border-red-800 bg-slate-900 p-5 shadow-2xl"
+            >
+              <h2 id="attendance-error-title" className="text-lg font-semibold text-red-300">Attendance error</h2>
+              <p id="attendance-error-message" className="mt-3 break-words text-sm text-slate-200">{error}</p>
+              <button
+                type="button"
+                onClick={() => setError('')}
+                className="mt-5 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-600"
+              >
+                OK
+              </button>
+            </section>
+          </div>
+        )}
         {syncMessage && <div role="status" className="mt-5 rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">{syncMessage}</div>}
 
         {isCompanyAdmin && companyId && (

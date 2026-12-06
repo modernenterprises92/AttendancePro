@@ -89,7 +89,9 @@ export function AuthProvider({ children }) {
           ? []
           : [...(membershipResult.data ?? [])].sort((a, b) => a.joined_at.localeCompare(b.joined_at)),
         isSuperAdmin: !platformResult.error && platformResult.data?.role === 'SUPER_ADMIN',
-        employeeLinkStatus: linkError ? `ERROR: ${linkError.message}` : linkStatus ?? '',
+        employeeLinkStatus: linkEmployee
+          ? linkError ? `ERROR: ${linkError.message}` : linkStatus ?? ''
+          : undefined,
         authorizationError: authorizationErrors.join(' '),
       }
     } finally {
@@ -101,7 +103,9 @@ export function AuthProvider({ children }) {
     setProfile(authorization.profile)
     setMemberships(authorization.memberships)
     setIsSuperAdmin(authorization.isSuperAdmin)
-    setEmployeeLinkStatus(authorization.employeeLinkStatus)
+    if (authorization.employeeLinkStatus !== undefined) {
+      setEmployeeLinkStatus(authorization.employeeLinkStatus)
+    }
   }, [])
 
   useEffect(() => {

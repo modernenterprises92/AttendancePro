@@ -6,6 +6,7 @@ import { useAuth } from '../../context/useAuth'
 import CenteredMessageDialog from '../../components/CenteredMessageDialog'
 import OfflineStatus from '../../components/pwa/OfflineStatus'
 import TeamAttendanceManager from '../../components/attendance/TeamAttendanceManager'
+import EmployeeAttendanceSlip from '../../components/attendance/EmployeeAttendanceSlip'
 import {
   getBlockedAttendanceEvents,
   getPendingAttendanceEvents,
@@ -1894,6 +1895,7 @@ export default function AttendancePage() {
           </section>
         ) : employeeId ? (
           <>
+            <EmployeeAttendanceSlip companyId={companyId} employeeId={employeeId} timeZone={companyTimezone} />
             <section className="mt-6 grid gap-4 md:grid-cols-2">
           <article className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <p className="text-sm text-slate-400">Check-in</p>

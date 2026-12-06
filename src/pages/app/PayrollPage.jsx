@@ -222,10 +222,14 @@ export default function PayrollPage() {
     doc.setFontSize(10)
     doc.text(`Employee: ${employeeName(record.employee_id)}`, 14, 28)
     doc.text(`Period: ${period?.period_start ?? ''} to ${period?.period_end ?? ''}`, 14, 34)
+    const snapshot = record.calculation_snapshot ?? {}
     autoTable(doc, {
       startY: 42,
       head: [['Item', 'Amount']],
       body: [
+        ...(snapshot.present_days !== undefined && snapshot.calendar_working_days !== undefined
+          ? [['Present days', `${snapshot.present_days} / ${snapshot.calendar_working_days}`]]
+          : []),
         ['Gross pay', formatMinor(record.gross_amount_minor)],
         ['Deductions', formatMinor(record.deductions_minor)],
         ['Overtime', formatMinor(record.overtime_amount_minor)],

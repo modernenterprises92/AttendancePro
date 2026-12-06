@@ -46,7 +46,7 @@ Company-wide controls se face enrollment, face verification, GPS attendance, geo
 4. Employees form mein role selector nahi hai. Company Admin access approved company application ya authorized company creation/provisioning process se milta hai; employee apne account ko khud promote nahi kar sakta. Database mein `MANAGER` role hai, lekin Organization page par role assign karne ka control nahi hai.
 5. Account ki ek se zyada active company membership ho to app header mein **Active company** selector use karein. Organization, attendance, QR, aur doosre company-scoped actions selected company par lagu hote hain. Server company membership aur record ownership ko alag se verify karta hai.
 
-Company Admins ko **Attendance** aur **Leave & shifts** ke saath **Organization**, **Payroll**, aur **Subscription** bhi dikhte hain. Employees aur doosre non-admin members ko Company Admin ke yeh navigation items nahi dikhte.
+Company Admins ko **Attendance**, **Leave & shifts**, aur **My payslips** ke saath **Organization**, **Payroll**, aur **Subscription** bhi dikhte hain. Employees aur Managers ko **My payslips** dikhta hai; Company Admin ke management navigation items nahi dikhte.
 
 ### 1.5 Online aur offline behavior
 
@@ -283,6 +283,12 @@ App ke QR mein filhaal login link nahi hota. Phone ke native camera se scan karn
 - Face enrollment consent wapas lene ke liye **Face enrollment and attendance verification** par jaakar **Withdraw enrollment** click karein. Request confirm karein. Local consent turant revoke hota hai; provider template sirf provider confirmation ke baad delete hota hai.
 - Provider deletion confirm na kar sake to enrollment revoked/deletion pending mark hota hai aur future face-required check-ins block hote hain. **Retry provider deletion** available ho to click karein, ya Company Admin se **Organization > Employees** se retry karne ko kahein.
 - **Delete stored selfie data**, enrollment wapas lene se alag hai. Isse aaj ke attendance record ki stored image delete hoti hai, lekin verification decision/audit record rehta hai. Provider ka enrolled template delete nahi hota.
+
+### 3.6 Attendance statement aur salary slip download karein
+
+- **Attendance statement:** **Attendance** kholen, **Monthly attendance statement** mein month chunein, phir **Download attendance PDF** dabayein. PDF mein selected month ke saved attendance records, status, check-in, aur check-out hote hain. Jis date ka record nahi hai, use PDF apne aap absence nahi maanta.
+- **Salary slip:** App navigation mein **My payslips** kholen. Company Admin payroll period calculate karke **Lock period** kare tab us period ka **Download PDF** button available hota hai. PDF mein pay details aur payroll calculation mein maujood present-days count hota hai.
+- Agar employee profile linked nahi, active company galat hai, ya payroll abhi lock nahi hua, to slip nahi dikhegi. Company Admin se employee profile, active company, aur payroll period status check karwayein.
 
 ### 3.6 Chhutti ki request
 

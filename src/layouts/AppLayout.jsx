@@ -21,6 +21,7 @@ export default function AppLayout() {
     ...(activeMembership ? [
       { to: '/app/attendance', label: 'Attendance', icon: 'attendance' },
       { to: '/app/leave', label: 'Leave & shifts', icon: 'leave' },
+      { to: '/app/my-payslips', label: 'My payslips', icon: 'payroll' },
     ] : []),
     ...(!activeMembership && !isSuperAdmin
       ? [{ to: '/app/company/application', label: 'Company application', icon: 'application' }]

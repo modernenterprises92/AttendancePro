@@ -95,6 +95,19 @@ export default function OrganizationPage() {
     setEnrollmentCameraReady(false)
   }
 
+  useEffect(() => {
+    const stopCaptureOnBackground = () => {
+      if (document.visibilityState !== 'hidden') return
+      enrollmentStreamRef.current?.getTracks().forEach((track) => track.stop())
+      enrollmentStreamRef.current = null
+      setEnrollmentCameraOpen(false)
+      setEnrollmentCameraReady(false)
+    }
+
+    document.addEventListener('visibilitychange', stopCaptureOnBackground)
+    return () => document.removeEventListener('visibilitychange', stopCaptureOnBackground)
+  }, [])
+
   function closeEnrollmentModal() {
     stopEnrollmentCamera()
     if (enrollmentPreview) URL.revokeObjectURL(enrollmentPreview)
@@ -178,6 +191,11 @@ export default function OrganizationPage() {
         video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 960 } },
         audio: false,
       })
+      if (document.visibilityState === 'hidden') {
+        enrollmentStreamRef.current.getTracks().forEach((track) => track.stop())
+        enrollmentStreamRef.current = null
+        return
+      }
       setEnrollmentCameraOpen(true)
     } catch (cameraError) {
       setEnrollmentError(cameraError?.name === 'NotAllowedError'

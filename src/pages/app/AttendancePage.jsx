@@ -531,6 +531,20 @@ export default function AttendancePage() {
   }, [])
 
   useEffect(() => {
+    const stopCaptureOnBackground = () => {
+      if (document.visibilityState !== 'hidden') return
+      selfieStreamRef.current?.getTracks().forEach((track) => track.stop())
+      selfieStreamRef.current = null
+      setSelfieCameraOpen(false)
+      setSelfieCameraReady(false)
+      setQrScannerOpen(false)
+    }
+
+    document.addEventListener('visibilitychange', stopCaptureOnBackground)
+    return () => document.removeEventListener('visibilitychange', stopCaptureOnBackground)
+  }, [])
+
+  useEffect(() => {
     if (!supabase || !user || !companyId) return undefined
     let active = true
     const replay = async () => {
@@ -1076,6 +1090,11 @@ export default function AttendancePage() {
             },
         audio: false,
       })
+      if (document.visibilityState === 'hidden') {
+        selfieStreamRef.current.getTracks().forEach((track) => track.stop())
+        selfieStreamRef.current = null
+        return
+      }
       const devices = await navigator.mediaDevices.enumerateDevices()
       setSelfieCameras(devices.filter((device) => device.kind === 'videoinput'))
       setSelfieCameraOpen(true)

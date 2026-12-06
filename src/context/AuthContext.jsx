@@ -2,11 +2,30 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { clearAttendanceEvents } from '../lib/offlineAttendanceQueue'
 import { AuthContext } from './AuthStore'
+
+const AUTH_REQUEST_TIMEOUT_MS = 7000
+
+function withTimeout(promise, message) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), AUTH_REQUEST_TIMEOUT_MS)
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
@@ -19,8 +38,11 @@ export function AuthProvider({ children }) {
   const [sessionError, setSessionError] = useState('')
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured)
   const [loading, setLoading] = useState(isSupabaseConfigured)
+  const sessionRef = useRef(null)
+  const authorizationUserRef = useRef(null)
+  const refreshInProgressRef = useRef(false)
 
-  const loadAuthorization = useCallback(async (userId) => {
+  const loadAuthorization = useCallback(async (userId, { linkEmployee = true } = {}) => {
     if (!supabase || !userId) {
       return {
         profile: null,
@@ -31,37 +53,55 @@ export function AuthProvider({ children }) {
       }
     }
 
-    const { data: linkStatus, error: linkError } = await supabase.rpc('link_employee_account')
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS)
+    try {
+      const linkPromise = linkEmployee
+        ? supabase.rpc('link_employee_account').abortSignal(controller.signal)
+        : Promise.resolve({ data: null, error: null })
+      const [linkResult, profileResult, membershipResult, platformResult] = await Promise.all([
+        linkPromise,
+        supabase.from('profiles').select('*').eq('id', userId).maybeSingle().abortSignal(controller.signal),
+        supabase
+          .from('company_members')
+          .select('id, company_id, role, is_active, joined_at, companies(id, name, slug, status, timezone)')
+          .eq('user_id', userId)
+          .eq('is_active', true)
+          .abortSignal(controller.signal),
+        supabase
+          .from('platform_roles')
+          .select('role')
+          .eq('user_id', userId)
+          .maybeSingle()
+          .abortSignal(controller.signal),
+      ])
+      const { data: linkStatus, error: linkError } = linkResult
 
-    const [profileResult, membershipResult, platformResult] = await Promise.all([
-      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
-      supabase
-        .from('company_members')
-        .select('id, company_id, role, is_active, joined_at, companies(id, name, slug, status, timezone)')
-        .eq('user_id', userId)
-        .eq('is_active', true),
-      supabase
-        .from('platform_roles')
-        .select('role')
-        .eq('user_id', userId)
-        .maybeSingle(),
-    ])
+      const authorizationErrors = [
+        profileResult.error && `Profile: ${profileResult.error.message}`,
+        membershipResult.error && `Company memberships: ${membershipResult.error.message}`,
+        platformResult.error && `Platform role: ${platformResult.error.message}`,
+      ].filter(Boolean)
 
-    const authorizationErrors = [
-      profileResult.error && `Profile: ${profileResult.error.message}`,
-      membershipResult.error && `Company memberships: ${membershipResult.error.message}`,
-      platformResult.error && `Platform role: ${platformResult.error.message}`,
-    ].filter(Boolean)
-
-    return {
-      profile: profileResult.error ? null : profileResult.data,
-      memberships: membershipResult.error
-        ? []
-        : [...(membershipResult.data ?? [])].sort((a, b) => a.joined_at.localeCompare(b.joined_at)),
-      isSuperAdmin: !platformResult.error && platformResult.data?.role === 'SUPER_ADMIN',
-      employeeLinkStatus: linkError ? `ERROR: ${linkError.message}` : linkStatus ?? '',
-      authorizationError: authorizationErrors.join(' '),
+      return {
+        profile: profileResult.error ? null : profileResult.data,
+        memberships: membershipResult.error
+          ? []
+          : [...(membershipResult.data ?? [])].sort((a, b) => a.joined_at.localeCompare(b.joined_at)),
+        isSuperAdmin: !platformResult.error && platformResult.data?.role === 'SUPER_ADMIN',
+        employeeLinkStatus: linkError ? `ERROR: ${linkError.message}` : linkStatus ?? '',
+        authorizationError: authorizationErrors.join(' '),
+      }
+    } finally {
+      clearTimeout(timeout)
     }
+  }, [])
+
+  const applyAuthorization = useCallback((authorization) => {
+    setProfile(authorization.profile)
+    setMemberships(authorization.memberships)
+    setIsSuperAdmin(authorization.isSuperAdmin)
+    setEmployeeLinkStatus(authorization.employeeLinkStatus)
   }, [])
 
   useEffect(() => {
@@ -70,33 +110,57 @@ export function AuthProvider({ children }) {
     }
 
     let active = true
+    let receivedAuthEvent = false
 
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (!active) return
-      if (error) {
-        setSession(null)
-        setSessionError(`Session: ${error.message}`)
-        setAuthReady(true)
-        return
-      }
-      setSession(data.session)
+    const acceptSession = (nextSession) => {
+      const previousUserId = sessionRef.current?.user?.id ?? null
+      const nextUserId = nextSession?.user?.id ?? null
+      sessionRef.current = nextSession
+      setSession(nextSession)
       setSessionError('')
       setAuthReady(true)
-    }).catch((error) => {
-      if (!active) return
-      setSession(null)
-      setSessionError(`Session: ${error?.message || 'Unable to restore the saved login session.'}`)
-      setAuthReady(true)
-    })
+
+      if (!nextUserId) {
+        authorizationUserRef.current = null
+        setProfile(null)
+        setMemberships([])
+        setIsSuperAdmin(false)
+        setEmployeeLinkStatus('')
+        setAuthorizationError('')
+        setLoading(false)
+      } else if (nextUserId !== previousUserId) {
+        authorizationUserRef.current = null
+        setProfile(null)
+        setMemberships([])
+        setIsSuperAdmin(false)
+        setEmployeeLinkStatus('')
+        setAuthorizationError('')
+        setLoading(true)
+      }
+    }
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!active) return
-      setSession(nextSession)
-      setSessionError('')
-      setLoading(true)
+      receivedAuthEvent = true
+      acceptSession(nextSession)
+    })
+
+    withTimeout(
+      supabase.auth.getSession(),
+      'Restoring your session took too long. Check your connection and retry.',
+    ).then(({ data, error }) => {
+      if (!active || receivedAuthEvent) return
+      if (error) throw error
+      acceptSession(data.session)
+    }).catch((error) => {
+      if (!active || receivedAuthEvent) return
+      sessionRef.current = null
+      setSession(null)
+      setSessionError(`Session: ${error?.message || 'Unable to restore the saved login session.'}`)
       setAuthReady(true)
+      setLoading(false)
     })
 
     return () => {
@@ -111,32 +175,86 @@ export function AuthProvider({ children }) {
     if (!authReady) return undefined
 
     let active = true
+    const requestedUserId = userId
 
-    loadAuthorization(userId)
+    withTimeout(
+      loadAuthorization(userId),
+      'Loading account access took too long. Your session is still available; retry account refresh.',
+    )
       .then((authorization) => {
-        if (!active) return
-        setProfile(authorization.profile)
-        setMemberships(authorization.memberships)
-        setIsSuperAdmin(authorization.isSuperAdmin)
-        setEmployeeLinkStatus(authorization.employeeLinkStatus)
+        if (!active || sessionRef.current?.user?.id !== requestedUserId) return
+        applyAuthorization(authorization)
         setAuthorizationError(authorization.authorizationError)
+        authorizationUserRef.current = requestedUserId
       })
       .catch((error) => {
-        if (!active) return
-        setProfile(null)
-        setMemberships([])
-        setIsSuperAdmin(false)
-        setEmployeeLinkStatus('')
+        if (!active || sessionRef.current?.user?.id !== requestedUserId) return
         setAuthorizationError(`Authorization: ${error?.message || 'Unable to load account access.'}`)
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active) {
+          if (sessionRef.current?.user?.id === requestedUserId) {
+            authorizationUserRef.current = requestedUserId
+          }
+          setLoading(false)
+        }
       })
 
     return () => {
       active = false
     }
-  }, [authReady, loadAuthorization, userId])
+  }, [applyAuthorization, authReady, loadAuthorization, userId])
+
+  const refreshAuthorization = useCallback(async () => {
+    const currentUserId = sessionRef.current?.user?.id
+    if (
+      !currentUserId ||
+      authorizationUserRef.current !== currentUserId ||
+      refreshInProgressRef.current
+    ) return
+
+    refreshInProgressRef.current = true
+    try {
+      const authorization = await withTimeout(
+        loadAuthorization(currentUserId, { linkEmployee: false }),
+        'Background account refresh timed out. Check your connection and retry.',
+      )
+      if (sessionRef.current?.user?.id !== currentUserId) return
+      if (authorization.authorizationError) {
+        setAuthorizationError(`Background account refresh failed: ${authorization.authorizationError}`)
+        return
+      }
+      applyAuthorization(authorization)
+      setAuthorizationError('')
+    } catch (error) {
+      if (sessionRef.current?.user?.id === currentUserId) {
+        setAuthorizationError(`Background account refresh failed: ${error?.message || 'Check your connection and retry.'}`)
+      }
+    } finally {
+      refreshInProgressRef.current = false
+    }
+  }, [applyAuthorization, loadAuthorization])
+
+  useEffect(() => {
+    if (!userId) return undefined
+    let lastRefresh = 0
+    const refreshWhenActive = () => {
+      if (document.visibilityState === 'hidden') return
+      const now = Date.now()
+      if (now - lastRefresh < 5000) return
+      lastRefresh = now
+      void refreshAuthorization()
+    }
+
+    document.addEventListener('visibilitychange', refreshWhenActive)
+    window.addEventListener('focus', refreshWhenActive)
+    window.addEventListener('online', refreshWhenActive)
+    return () => {
+      document.removeEventListener('visibilitychange', refreshWhenActive)
+      window.removeEventListener('focus', refreshWhenActive)
+      window.removeEventListener('online', refreshWhenActive)
+    }
+  }, [refreshAuthorization, userId])
 
   const signIn = useCallback(async ({ email, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.')
@@ -234,6 +352,7 @@ export function AuthProvider({ children }) {
       employeeLinkStatus,
       authorizationError,
       sessionError,
+      retryAuthorization: refreshAuthorization,
       selectCompany,
       loading,
       signIn,
@@ -253,6 +372,7 @@ export function AuthProvider({ children }) {
       employeeLinkStatus,
       authorizationError,
       sessionError,
+      refreshAuthorization,
       selectCompany,
       loading,
       signIn,

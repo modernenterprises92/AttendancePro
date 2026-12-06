@@ -10,6 +10,8 @@ export default function AppLayout() {
     memberships,
     selectCompany,
     isSuperAdmin,
+    authorizationError,
+    retryAuthorization,
     user,
     signOut,
   } = useAuth()
@@ -134,6 +136,18 @@ export default function AppLayout() {
             ))}
           </nav>
         </header>
+        {authorizationError && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-800 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">
+            <p>Account details may be out of date. {authorizationError}</p>
+            <button
+              type="button"
+              onClick={() => void retryAuthorization()}
+              className="shrink-0 rounded-lg border border-amber-700 px-3 py-1.5 font-medium hover:bg-amber-900/50"
+            >
+              Retry refresh
+            </button>
+          </div>
+        )}
         <Outlet />
       </div>
     </div>

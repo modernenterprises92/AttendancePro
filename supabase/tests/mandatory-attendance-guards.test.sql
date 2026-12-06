@@ -1,6 +1,6 @@
 begin;
 
-select plan(7);
+select plan(8);
 
 select set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
@@ -68,6 +68,15 @@ select ok(
     'EXECUTE'
   ),
   'authenticated clients cannot persist provider verification results'
+);
+
+select throws_ok(
+  $$select public.set_employee_face_verification_required(
+    gen_random_uuid(), gen_random_uuid(), false, 'x'
+  )$$,
+  'P0001',
+  'A reason between 5 and 500 characters is required',
+  'face-verification exemption audit reason must contain 5 to 500 characters'
 );
 
 select * from finish();

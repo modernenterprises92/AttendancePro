@@ -38,7 +38,7 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
 
     const employeeResult = await supabase
       .from('employees')
-      .select('id,employee_code,full_name,email,attendance_face_verification_required')
+      .select('id,employee_code,full_name,email,attendance_mode,attendance_face_verification_required')
       .eq('company_id', companyId)
       .eq('employment_status', 'ACTIVE')
       .order('full_name')
@@ -191,7 +191,9 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
       setError(requirementError.message)
     } else {
       onFaceRequirementChanged?.(employee.id, nextRequired)
-      setSuccess(`Face verification is now ${nextRequired ? 'required' : 'not required'} for ${employee.full_name}. The change was audit logged.`)
+      setSuccess(nextRequired && employee.attendance_mode === 'GPS_ONLY'
+        ? `Face verification is now required for ${employee.full_name}; their attendance mode is set to Selfie + GPS. The change was audit logged.`
+        : `Face verification is now ${nextRequired ? 'required' : 'not required'} for ${employee.full_name}. The change was audit logged.`)
       await loadAttendance()
     }
     setSavingFaceRequirementFor('')

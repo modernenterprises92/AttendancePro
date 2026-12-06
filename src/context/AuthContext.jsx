@@ -115,6 +115,14 @@ export function AuthProvider({ children }) {
 
     let active = true
     let receivedAuthEvent = false
+    let fallbackLoadingTimer = window.setTimeout(() => {
+      if (!active || receivedAuthEvent) return
+      sessionRef.current = null
+      setSession(null)
+      setSessionError('Session: Restoring your session timed out. Retry or sign in again.')
+      setAuthReady(true)
+      setLoading(false)
+    }, AUTH_REQUEST_TIMEOUT_MS + 1000)
 
     const acceptSession = (nextSession) => {
       const previousUserId = sessionRef.current?.user?.id ?? null
@@ -156,10 +164,12 @@ export function AuthProvider({ children }) {
       'Restoring your session took too long. Check your connection and retry.',
     ).then(({ data, error }) => {
       if (!active || receivedAuthEvent) return
+      window.clearTimeout(fallbackLoadingTimer)
       if (error) throw error
       acceptSession(data.session)
     }).catch((error) => {
       if (!active || receivedAuthEvent) return
+      window.clearTimeout(fallbackLoadingTimer)
       sessionRef.current = null
       setSession(null)
       setSessionError(`Session: ${error?.message || 'Unable to restore the saved login session.'}`)
@@ -169,6 +179,7 @@ export function AuthProvider({ children }) {
 
     return () => {
       active = false
+      window.clearTimeout(fallbackLoadingTimer)
       subscription.unsubscribe()
     }
   }, [])

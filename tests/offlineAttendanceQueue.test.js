@@ -31,3 +31,14 @@ test('offline break replay remains available when IndexedDB exists', async () =>
     /IndexedDB is unavailable/,
   )
 })
+
+test('offline QR break context is rejected', async () => {
+  await assert.rejects(
+    queueOfflineAttendance({
+      companyId: 'company-id',
+      eventType: 'BREAK_START',
+      qrToken: '64-character-or-other-qr-token',
+    }, 'user-id'),
+    /QR attendance cannot be queued offline/,
+  )
+})

@@ -76,6 +76,9 @@ export async function queueOfflineAttendance(event, userId) {
   if (!['BREAK_START', 'BREAK_END'].includes(event.eventType)) {
     throw new Error(BLOCKED_FACE_MESSAGE)
   }
+  if (event.qrToken) {
+    throw new Error('QR attendance cannot be queued offline. Retry this event while online.')
+  }
   const db = await openDatabase()
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite')

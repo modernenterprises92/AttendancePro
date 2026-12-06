@@ -385,7 +385,15 @@ export default function AttendancePage() {
     setEvents([])
     setPendingAttendanceAttempt(null)
     setLocation(null)
+    setLocationError('')
     setQrToken('')
+    setQrScannerOpen(false)
+    setQrScannerError('')
+    setQrImageBusy(false)
+    setGeneratedQr(null)
+    setQrHistory(null)
+    setQrStatusFilter('ALL')
+    setQrSearch('')
     setAttendanceMode('SELFIE_GPS')
     setGeofenceRequired(true)
     setAssignedGeofenceId(null)
@@ -412,8 +420,23 @@ export default function AttendancePage() {
     setSelfieCameraOpen(false)
     setSelfieCameraReady(false)
     setError('')
+    setSyncMessage('')
+    setBusy('')
+    attendanceAttemptSubmitLockRef.current = false
+    faceVerificationSubmitLockRef.current = false
+    faceEnrollmentSubmitLockRef.current = false
     setAttendanceLoading(Boolean(companyId && userId))
   }, [companyId, userId])
+
+  useEffect(() => {
+    if (!attendanceLoading) return undefined
+    const timeout = window.setTimeout(() => {
+      attendanceLoadSequenceRef.current += 1
+      setAttendanceLoading(false)
+      setError('Loading attendance timed out. Retry after checking your connection.')
+    }, 12000)
+    return () => window.clearTimeout(timeout)
+  }, [attendanceLoading, companyId, userId])
 
   useEffect(() => {
     // Load the employee profile and attendance records from Supabase.

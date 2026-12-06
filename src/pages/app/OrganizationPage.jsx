@@ -680,7 +680,14 @@ export default function OrganizationPage() {
                       checked={Boolean(features[key])}
                       onChange={(event) => setFeatures((current) => ({ ...current, [key]: event.target.checked }))}
                     />
-                    <span>{label}</span>
+                    <span>
+                      {label}
+                      {key === 'remote_attendance_enabled' && (
+                        <span className="mt-1 block text-xs text-slate-500">
+                          Allows remote attendance only when general geofencing is not required. Assigned or employee-required geofences still apply; QR, GPS, active membership, and face policy are never bypassed.
+                        </span>
+                      )}
+                    </span>
                   </label>
                 ))}
                 <div className="sm:col-span-2">

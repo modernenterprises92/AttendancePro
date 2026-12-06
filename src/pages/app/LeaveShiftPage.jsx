@@ -9,6 +9,7 @@ export default function LeaveShiftPage() {
   const [tab, setTab] = useState('leave')
   const [leaveTypes, setLeaveTypes] = useState([])
   const [requests, setRequests] = useState([])
+  const [requestEmployees, setRequestEmployees] = useState({})
   const [shifts, setShifts] = useState([])
   const [holidays, setHolidays] = useState([])
   const [employeeId, setEmployeeId] = useState(null)
@@ -22,6 +23,8 @@ export default function LeaveShiftPage() {
   const loadData = useCallback(async () => {
     if (!companyId || !user) return
     setError('')
+    setRequests([])
+    setRequestEmployees({})
     const employee = await supabase
       .from('employees')
       .select('id')
@@ -34,22 +37,44 @@ export default function LeaveShiftPage() {
     }
     setEmployeeId(employee.data?.id ?? null)
 
+    const canReviewLeaveRequests = role === 'COMPANY_ADMIN' || role === 'MANAGER'
     const [typeResult, requestResult, shiftResult, holidayResult] = await Promise.all([
       supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance,is_active').eq('company_id', companyId).order('name'),
-      employee.data
-        ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.data.id).order('created_at', { ascending: false })
-        : supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false }),
+      canReviewLeaveRequests
+        ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false })
+        : employee.data
+          ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.data.id).order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
       supabase.from('shifts').select('id,name,code,shift_type,start_time,end_time,grace_minutes,break_minutes,overtime_enabled,is_active').eq('company_id', companyId).order('name'),
       supabase.from('company_holidays').select('id,name,holiday_date,is_optional').eq('company_id', companyId).order('holiday_date'),
     ])
 
     setLeaveTypes(typeResult.data ?? [])
-    setRequests(requestResult.data ?? [])
+    const leaveRequests = requestResult.data ?? []
+    setRequests(leaveRequests)
     setShifts(shiftResult.data ?? [])
     setHolidays(holidayResult.data ?? [])
     const readErrors = [typeResult.error, requestResult.error, shiftResult.error, holidayResult.error].filter(Boolean)
+
+    if (canReviewLeaveRequests && leaveRequests.length > 0) {
+      const employeeIds = [...new Set(leaveRequests.map((request) => request.employee_id))]
+      const employeesResult = await supabase
+        .from('employees')
+        .select('id,employee_code,full_name')
+        .eq('company_id', companyId)
+        .in('id', employeeIds)
+      if (employeesResult.error) readErrors.push(employeesResult.error)
+      else {
+        const employeesById = {}
+        for (const employeeRecord of employeesResult.data ?? []) {
+          employeesById[employeeRecord.id] = employeeRecord
+        }
+        setRequestEmployees(employeesById)
+      }
+    }
+
     if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
-  }, [companyId, user])
+  }, [companyId, role, user])
 
   useEffect(() => {
     // Load remotely sourced records after the component mounts.
@@ -290,6 +315,12 @@ export default function LeaveShiftPage() {
                         <div>
                           <p className="font-semibold">{request.leave_types?.name}</p>
                           <p className="text-sm text-slate-400">{request.start_date} to {request.end_date}</p>
+                          {(role === 'COMPANY_ADMIN' || role === 'MANAGER') && (
+                            <p className="mt-1 text-sm text-cyan-300">
+                              Requested by: {requestEmployees[request.employee_id]?.full_name || 'Employee record unavailable'}
+                              {requestEmployees[request.employee_id]?.employee_code && ` · ${requestEmployees[request.employee_id].employee_code}`}
+                            </p>
+                          )}
                         </div>
                         <span className="rounded-full border border-slate-700 px-2 py-1 text-xs">{request.status}</span>
                       </div>

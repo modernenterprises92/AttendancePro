@@ -1,106 +1,106 @@
-# Attendance Pro Enterprise User Manual
+# Attendance Pro Enterprise - User Manual
 
 **Application:** [https://attendance-pro-liard.vercel.app](https://attendance-pro-liard.vercel.app)
 
-**Last checked against the application code:** December 6, 2026
+**Application code ke saath aakhri baar jaanch:** December 6, 2026
 
-This manual describes the controls and behavior currently implemented in the web app, Supabase Edge Functions, and database migrations. Some actions require an active Supabase deployment and a configured trusted face-verification provider. A control shown in this manual is not proof that the production database has received the required migrations.
+Yeh manual web app, Supabase Edge Functions, aur database migrations mein filhaal maujood controls aur behavior samjhata hai. Kuch actions ke liye active Supabase deployment aur configured trusted face-verification provider zaroori hai. Manual mein control dikhne ka matlab yeh nahi ki production database mein zaroori migrations bhi apply ho chuki hain.
 
-## 1. System overview and access
+## 1. System ka overview aur access
 
-### 1.1 Open the web app or install the PWA
+### 1.1 Web app kholen ya PWA install karein
 
-The app works in a current browser at the URL above. Installation is optional; the installed PWA opens the same web application in a standalone window.
+App upar diye URL par current browser mein chalta hai. Install karna optional hai; installed PWA wahi web app ek alag window mein kholta hai.
 
-- **iPhone or iPad:** Open the site in Safari, tap **Share**, choose **Add to Home Screen**, then tap **Add**. If Safari offers **Open as Web App**, enable it for the app-like window.
-- **Android:** Open the site in Chrome, tap the three-dot menu, choose **Install app** or **Add to Home screen**, and confirm. The exact menu label depends on the browser version.
-- **Windows or desktop:** In a supported browser such as Chrome or Edge, use the install icon in the address bar or the browser menu's **Install this site as an app** option, if offered. Otherwise, use the site in a regular browser tab.
+- **iPhone ya iPad:** Site ko Safari mein kholen, **Share** tap karein, **Add to Home Screen** chunein, phir **Add** tap karein. Agar Safari **Open as Web App** dikhaye, to app-jaisi window ke liye ise enable karein.
+- **Android:** Site ko Chrome mein kholen, three-dot menu tap karein, **Install app** ya **Add to Home screen** chunein, phir confirm karein. Menu ka exact naam browser version ke hisaab se alag ho sakta hai.
+- **Windows ya desktop:** Chrome ya Edge jaise supported browser mein address bar ka install icon ya browser menu ka **Install this site as an app** option use karein, agar dikhe. Warna site ko normal browser tab mein use karein.
 
-Camera and precise location access require a secure HTTPS origin. If an install option is absent, update the browser and open the production HTTPS address directly.
+Camera aur precise location access ke liye secure HTTPS address zaroori hai. Install option na dikhe to browser update karein aur production HTTPS address seedha kholen.
 
-The app can cache its application shell for offline reopening, but this does **not** make sign-in, face verification, QR validation, or check-in/check-out work offline. If an update prompt says a new Attendance Pro update is ready, accept it to reload the new version.
+App ka basic shell offline dobara khulne ke liye cache ho sakta hai, lekin isse sign-in, face verification, QR validation, ya check-in/check-out offline nahi chalte. Update prompt mein naya Attendance Pro update dikhe to use accept karke naya version reload karein.
 
-### 1.2 Browser permissions and connectivity
+### 1.2 Browser permissions aur internet
 
-- **Camera:** Required for selfie capture and the in-app **Scan QR with camera** control. The app does not request microphone audio. Selecting a saved QR image does not require camera access.
-- **Location:** Required for GPS attendance, and for **Use current device location** when an admin fills geofence or QR coordinates. Allow location access and enable the device's location services.
-- **Internet:** Required to sign in, load company data, submit check-in/check-out, validate QR tokens, upload attendance evidence, and contact the face provider. Face matching and liveness checks are server/provider operations, not offline checks.
-- **HTTPS:** Required for browser camera and location APIs. Avoid embedded browsers inside messaging or social apps when they block these permissions; open the production site in Safari, Chrome, or another supported browser.
+- **Camera:** Selfie lene aur app ke **Scan QR with camera** control ke liye zaroori hai. App microphone audio access nahi maangta. Saved QR image select karne ke liye camera access ki zaroorat nahi.
+- **Location:** GPS attendance aur admin ke geofence ya QR coordinates bharne ke liye **Use current device location** mein zaroori hai. Location permission dein aur device ki location services chalu karein.
+- **Internet:** Sign in, company data load karne, check-in/check-out submit karne, QR token validate karne, attendance evidence upload karne, aur face provider se contact ke liye zaroori hai. Face matching aur liveness checks server/provider par hote hain; yeh offline checks nahi hain.
+- **HTTPS:** Browser camera aur location APIs ke liye zaroori hai. Messaging ya social apps ke andar ke browser agar permissions rok rahe hon to unka use na karein; production site Safari, Chrome, ya kisi aur supported browser mein kholen.
 
-### 1.3 Attendance modes and verification
+### 1.3 Attendance modes aur verification
 
-The employee's attendance mode is set under **Organization > Employees**:
+Employee ka attendance mode **Organization > Employees** mein set hota hai:
 
-- **Selfie + GPS:** Check-in and check-out require a current GPS location. When face verification is required, the employee must have an active face enrollment, give explicit consent for attendance selfie processing, capture a fresh selfie, and pass the configured provider's identity-match, liveness, and confidence checks. Starting an attempt is not the same as recording attendance; it is recorded only after successful verification and finalization.
-- **GPS Only:** Check-in and check-out still require GPS and an online server finalization, but do not require face enrollment or a face check.
-- **QR + GPS:** Check-in and check-out require a valid QR token, current GPS, and applicable QR/site/geofence policy. Face capture is not required.
-- **Admin face-verification exemption:** A Company Admin can turn off the face requirement for an active employee with an audit reason. This is not a GPS bypass: GPS attendance and the applicable geofence policy still apply. The employee can see that the requirement is exempted by an admin.
+- **Selfie + GPS:** Check-in aur check-out ke liye current GPS location chahiye. Face verification required ho to employee ka face enrollment active hona chahiye, attendance selfie processing ke liye spasht consent dena hoga, nayi selfie leni hogi, aur configured provider ke identity-match, liveness, aur confidence checks pass karne honge. Attempt shuru karna attendance record hone ke barabar nahi; record tabhi hota hai jab verification aur finalization safal ho.
+- **GPS Only:** Check-in aur check-out ke liye GPS aur online server finalization phir bhi zaroori hain, lekin face enrollment ya face check nahi chahiye.
+- **QR + GPS:** Check-in aur check-out ke liye valid QR token, current GPS, aur lagu QR/site/geofence policy zaroori hai. Face capture nahi chahiye.
+- **Admin face-verification exemption:** Company Admin audit reason ke saath active employee ke liye face requirement hata sakta hai. Isse GPS bypass nahi hota: GPS attendance aur lagu geofence policy phir bhi laagu rehti hai. Employee dekh sakta hai ki admin ne face requirement exempt ki hai.
 
-Company-wide controls can disable face enrollment, face verification, GPS attendance, geofencing, or QR attendance. The Employee screen will block actions that are disabled by company policy. An employee-level face exemption is separate from changing the attendance mode to **GPS Only**.
+Company-wide controls se face enrollment, face verification, GPS attendance, geofencing, ya QR attendance band ki ja sakti hai. Company policy se band action Employee screen par block hoga. Employee-level face exemption, attendance mode ko **GPS Only** karne se alag hai.
 
-### 1.4 Accounts, roles, and company scope
+### 1.4 Accounts, roles, aur company scope
 
-1. Sign in with an existing account, or select **Sign up** and verify the email address before using employee attendance.
-2. The Company Admin creates an employee profile in **Organization > Employees**. The employee then signs in with the same verified email address.
-3. The app links one active employee record to that account and assigns the `EMPLOYEE` company membership. The email must match exactly after normalization. If there are multiple active employee records for the same verified email, an admin must resolve the duplicate.
-4. The Employees form does not provide a role selector. Company Admin access is granted through the approved company application or authorized company creation/provisioning process; an employee cannot promote their own account. A `MANAGER` role exists in the database, but there is no role-assignment control on the Organization page.
-5. If an account has more than one active company membership, use the **Active company** selector in the app header. All organization, attendance, QR, and other company-scoped actions use the selected company. The server independently checks company membership and record ownership.
+1. Maujooda account se sign in karein, ya **Sign up** chunein aur employee attendance use karne se pehle email verify karein.
+2. Company Admin **Organization > Employees** mein employee profile banata hai. Employee usi verified email address se sign in kare.
+3. App account ke saath ek active employee record link karta hai aur `EMPLOYEE` company membership deta hai. Normalize hone ke baad email bilkul match hona chahiye. Ek verified email ke liye kai active employee records hon to admin ko duplicate suljhana hoga.
+4. Employees form mein role selector nahi hai. Company Admin access approved company application ya authorized company creation/provisioning process se milta hai; employee apne account ko khud promote nahi kar sakta. Database mein `MANAGER` role hai, lekin Organization page par role assign karne ka control nahi hai.
+5. Account ki ek se zyada active company membership ho to app header mein **Active company** selector use karein. Organization, attendance, QR, aur doosre company-scoped actions selected company par lagu hote hain. Server company membership aur record ownership ko alag se verify karta hai.
 
-Company Admins see **Organization**, **Payroll**, and **Subscription** in addition to **Attendance** and **Leave & shifts**. Employees and other non-admin members do not see those Company Admin navigation items.
+Company Admins ko **Attendance** aur **Leave & shifts** ke saath **Organization**, **Payroll**, aur **Subscription** bhi dikhte hain. Employees aur doosre non-admin members ko Company Admin ke yeh navigation items nahi dikhte.
 
-### 1.5 Online and offline behavior
+### 1.5 Online aur offline behavior
 
-The Attendance screen shows **Online** or **Offline** and a pending-sync count.
+Attendance screen par **Online** ya **Offline** aur pending-sync count dikhta hai.
 
-- Check-in and check-out are never queued for later. They need a live GPS reading, internet access, and server finalization.
-- QR check-in/check-out also require internet; a QR token is not validated offline.
-- The app can queue supported break events as `PENDING_SYNC` while offline. They are revalidated by the server when synchronization is possible.
-- A QR image can be decoded on the device, but recording attendance from it still requires internet.
+- Check-in aur check-out baad mein sync karne ke liye kabhi queue nahi hote. Inke liye live GPS reading, internet, aur server finalization chahiye.
+- QR check-in/check-out ke liye bhi internet chahiye; QR token offline validate nahi hota.
+- App supported break events ko offline `PENDING_SYNC` ke roop mein queue kar sakta hai. Sync mumkin hone par server unhe dobara validate karta hai.
+- QR image device par decode ho sakti hai, lekin usse attendance record karne ke liye internet phir bhi chahiye.
 
-## 2. Company Admin user manual
+## 2. Company Admin ke liye user manual
 
-### 2.1 Select the company workspace
+### 2.1 Company workspace chunein
 
-1. Sign in with an active **COMPANY_ADMIN** membership.
-2. If you have more than one membership, choose the intended company in the header's **Active company** selector. On mobile, the selector appears above the horizontal navigation.
-3. Open **Organization** to manage the selected company's setup, or **Attendance** to manage QR codes and view team attendance.
+1. Active **COMPANY_ADMIN** membership se sign in karein.
+2. Ek se zyada membership ho to header ke **Active company** selector mein sahi company chunein. Mobile par selector horizontal navigation ke upar hota hai.
+3. Selected company ka setup manage karne ke liye **Organization** kholen, ya QR codes aur team attendance dekhne ke liye **Attendance** kholen.
 
-The app scopes actions to the selected company. Before correcting a record or generating a QR, confirm the company name in the header. Do not reuse an old QR or attendance attempt after changing companies.
+App actions ko selected company tak seemit rakhta hai. Record correct karne ya QR banane se pehle header mein company name confirm karein. Company badalne ke baad purana QR ya attendance attempt dobara use na karein.
 
-### 2.2 Onboard employees and organization records
+### 2.2 Employees aur organization records set up karein
 
-Open **Organization** and choose a tab:
+**Organization** kholen aur tab chunein:
 
-- **Branches:** Add a branch name, optional code, and address.
-- **Departments** and **Designations:** Add the name and optional code.
-- **Employees:** Add the employee code and full name. Add the employee's verified sign-in email, phone, joining date, branch, department, designation, and attendance policy as needed.
-- **Geofences:** Add a named company-wide or branch-specific geofence.
-- **Feature Controls:** Manage company-wide attendance features.
+- **Branches:** Branch ka naam, optional code, aur address add karein.
+- **Departments** aur **Designations:** Naam aur optional code add karein.
+- **Employees:** Employee code aur poora naam add karein. Zaroorat ke mutabik verified sign-in email, phone, joining date, branch, department, designation, aur attendance policy bharein.
+- **Geofences:** Naam wala company-wide ya branch-specific geofence add karein.
+- **Feature Controls:** Company-wide attendance features manage karein.
 
-The Employees form creates an employee profile; it does not create an authentication account or send an invitation. Give the employee the app URL and have them sign up or sign in with the same verified email recorded on the profile. Employee access is automatically linked after successful sign-in. Use **Deactivate** to disable employee access while retaining the login account and attendance/payroll history; **Reactivate** restores employee access. **Delete** is a separate permanent action and may be blocked when records refer to the employee.
+Employees form employee profile banata hai; authentication account nahi banata aur invitation nahi bhejta. Employee ko app URL dein aur profile par likhe usi verified email se sign up ya sign in karne ko kahein. Safal sign-in ke baad employee access apne aap link ho jata hai. Login account aur attendance/payroll history rakhte hue access band karne ke liye **Deactivate** karein; **Reactivate** access wapas chalu karta hai. **Delete** alag permanent action hai aur employee ke records hone par roka ja sakta hai.
 
-There is no role dropdown in the Employees form. Employee accounts are linked with the `EMPLOYEE` role. Do not tell an employee to change their role in their profile; Company Admin membership must be granted by the authorized approval/provisioning flow.
+Employees form mein role dropdown nahi hai. Employee accounts `EMPLOYEE` role ke saath link hote hain. Employee ko profile mein role badalne ko na kahein; Company Admin membership sirf authorized approval/provisioning flow se di jani chahiye.
 
-### 2.3 Configure attendance policy and geofences
+### 2.3 Attendance policy aur geofences configure karein
 
-On an employee row, set:
+Employee row mein yeh set karein:
 
-- **Attendance mode:** **Selfie + GPS**, **GPS Only**, or **QR + GPS**.
-- **Enforce geofence:** Whether the employee must be inside an allowed active geofence when geofencing is enabled.
-- **Assigned geofence:** Choose a particular allowed geofence or use the company/employee policy.
+- **Attendance mode:** **Selfie + GPS**, **GPS Only**, ya **QR + GPS**.
+- **Enforce geofence:** Geofencing chalu hone par employee ko allowed active geofence ke andar hona zaroori hai ya nahi.
+- **Assigned geofence:** Koi khaas allowed geofence chunein, ya company/employee policy use karein.
 
-On **Geofences**:
+**Geofences** tab mein:
 
-1. Select the branch, or leave **Branch** as **Company-wide**.
-2. Enter a geofence name, latitude, longitude, and radius in meters. Radius must be between 1 and 100,000 meters.
-3. **Use current device location** can fill latitude and longitude after browser location permission is granted. Verify the coordinates and radius before saving.
-4. Use **Edit** to change a geofence or the Active/Inactive control to enable or disable it.
+1. Branch chunein, ya **Branch** ko **Company-wide** rehne dein.
+2. Geofence ka naam, latitude, longitude, aur radius meters mein bharein. Radius 1 se 100,000 meters ke beech hona chahiye.
+3. Browser location permission milne ke baad **Use current device location** latitude aur longitude bhar sakta hai. Save se pehle coordinates aur radius verify karein.
+4. Geofence badalne ke liye **Edit** use karein; chalu ya band karne ke liye Active/Inactive control use karein.
 
-When geofencing is enabled and required, GPS attendance must satisfy the server's active geofence policy. A QR code does not bypass GPS, employee/site association, or geofence checks.
+Geofencing chalu aur required ho to GPS attendance ko server ki active geofence policy pass karni hogi. QR code GPS, employee/site association, ya geofence checks ko bypass nahi karta.
 
-### 2.4 Company-wide and employee-level controls
+### 2.4 Company-wide aur employee-level controls
 
-Under **Organization > Feature Controls**, select the available controls and click **Save feature controls**:
+**Organization > Feature Controls** mein controls chunein aur **Save feature controls** click karein:
 
 - **Face enrollment**
 - **Face verification**
@@ -109,158 +109,214 @@ Under **Organization > Feature Controls**, select the available controls and cli
 - **QR attendance**
 - **Remote attendance**
 
-The Remote attendance switch is present as a company setting; it does not add a separate employee attendance mode to the current Attendance screen.
+Remote attendance switch company setting hai; isse current Attendance screen par employee ke liye koi alag attendance mode nahi judta.
 
-Employee-level controls currently exposed are:
+Filhaal employee-level par yeh controls maujood hain:
 
-- **Attendance mode**, **Enforce geofence**, and **Assigned geofence** on the employee row.
-- A face-verification requirement control in **Attendance > Team attendance**. **Allow without face** requires confirmation and an audit reason of 5-500 characters. **Require face** restores the face-verification requirement and also requires a reason.
+- Employee row par **Attendance mode**, **Enforce geofence**, aur **Assigned geofence**.
+- **Attendance > Team attendance** mein face-verification requirement control. **Allow without face** ke liye confirmation aur 5-500 characters ka audit reason chahiye. **Require face** face-verification requirement wapas chalu karta hai aur iske liye bhi reason chahiye.
 
-There are no separate per-employee GPS or face-enrollment switches. Company-wide feature controls govern those capabilities; enrollment status and face-verification requirement are managed separately.
+Har employee ke liye alag GPS ya face-enrollment switch nahi hai. In capabilities ko company-wide feature controls sambhalte hain; enrollment status aur face-verification requirement alag se manage hote hain.
 
 ### 2.5 Admin face enrollment
 
-Admin enrollment is available for an active employee when company face enrollment is enabled and a trusted provider is configured.
+Jab company face enrollment chalu ho aur trusted provider configured ho, tab active employee ke liye admin enrollment kiya ja sakta hai.
 
-1. Go to **Organization > Employees**, find the employee, and click **Enroll face**.
-2. In **Admin face enrollment**, choose **Open Camera** and then **Take Photo**, or choose **Upload Photo**. The camera defaults to the user-facing camera. Use a clear, front-facing image in good light; keep the face unobstructed.
-3. Confirm that the employee has explicitly consented by checking the consent box.
-4. Click **Save Face Enrollment**. Wait for the provider to confirm live enrollment and return to the employee list.
+1. **Organization > Employees** par jaakar employee dhoondhein aur **Enroll face** click karein.
+2. **Admin face enrollment** mein **Open Camera**, phir **Take Photo** chunein; ya **Upload Photo** chunein. Default camera user-facing hota hai. Achhi roshni mein saaf, saamne se li gayi image use karein; chehra dhaka hua na ho.
+3. Consent box check karke confirm karein ki employee ne spasht consent diya hai.
+4. **Save Face Enrollment** click karein. Provider ke live enrollment confirm karne ka intezar karein, phir employee list par laut jaayein.
 
-The enrollment photo must be a JPEG after processing and under 1.5 MB. The UI accepts an image file under 10 MB and compresses/resizes it before upload. The provider must confirm liveness and confidence at or above the configured threshold. To replace an existing template, use **Enroll face** again for that employee. The app sends the existing provider subject identifier; the provider must confirm enrollment under that same subject for the replacement to succeed.
+Processing ke baad enrollment photo JPEG aur 1.5 MB se kam honi chahiye. UI 10 MB se chhoti image file leta hai aur upload se pehle compress/resize karta hai. Provider ko liveness aur configured threshold ke barabar ya usse zyada confidence confirm karna hoga. Maujooda template badalne ke liye us employee par dobara **Enroll face** use karein. App purana provider subject identifier bhejta hai; replacement tabhi hoga jab provider usi subject ke neeche enrollment confirm kare.
 
-**Revoking an employee's enrollment:** The Organization list does not expose a direct admin **Withdraw enrollment** button for another employee. The employee can revoke their own enrollment from **Attendance > Face enrollment and attendance verification**. If provider deletion is pending, the employee sees **Retry provider deletion** and the employee row in Organization shows **Deletion pending · Retry** for an admin to retry. Do not mark an enrollment deleted until the provider confirms deletion.
+**Employee ka enrollment revoke karna:** Organization list mein doosre employee ke liye direct admin **Withdraw enrollment** button nahi hai. Employee apna enrollment **Attendance > Face enrollment and attendance verification** se revoke kar sakta hai. Provider deletion pending ho to employee ko **Retry provider deletion** dikhega aur Organization mein employee row par admin ke liye **Deletion pending · Retry** dikhega. Provider deletion confirm hone se pehle enrollment ko deleted na maanein.
 
-### 2.6 Generate and manage attendance QR codes
+### 2.6 Attendance QR codes banayein aur manage karein
 
-Open **Attendance** and use **Company attendance QR**:
+**Attendance** kholen aur **Company attendance QR** use karein:
 
-1. Enter a **QR name** and choose **QR scope**:
-   - **Company QR**: all authorized company sites.
-   - **Site QR**: one assigned branch; select **Assigned site**.
-2. Optionally enter an attendance location name and coordinates. **Use current latitude and longitude** fills the coordinates from the current device after location permission is granted.
-3. Set **Valid from** in the displayed company timezone. Choose a validity period preset or **Custom** days/months/years and check the calculated expiry.
-4. Choose **Attendance mode**: **Check-in only**, **Check-out only**, or **Check-in and check-out**.
-5. Set a maximum scan/usage limit if needed. The initial UI value is 500; the supported range is 1-1,000,000. **Prevent duplicate active QR for this site** is available for site QR codes.
-6. Click **Generate secure QR**. Use **Download PNG**, **Print**, or **Share** where the browser supports sharing. Display the QR only at its intended, controlled location.
-7. Check the QR entry's status, site, validity, usage count, and remaining uses in **QR management**. Use **Scan history** to review recent QR attendance events.
-8. Use **Revoke** to disable an active code immediately. **Regenerate** creates a replacement and revokes the old token.
+1. **QR name** bharein aur **QR scope** chunein:
+   - **Company QR**: company ke sab authorized sites.
+   - **Site QR**: ek assigned branch; **Assigned site** chunein.
+2. Chahein to attendance location ka naam aur coordinates bharein. Location permission dene ke baad **Use current latitude and longitude** current device se coordinates bhar deta hai.
+3. Dikhaye gaye company timezone mein **Valid from** set karein. Validity preset ya **Custom** days/months/years chunein aur calculated expiry check karein.
+4. **Attendance mode** chunein: **Check-in only**, **Check-out only**, ya **Check-in and check-out**.
+5. Zaroorat ho to maximum scan/usage limit set karein. UI ka initial value 500 hai; supported range 1-1,000,000 hai. Site QR ke liye **Prevent duplicate active QR for this site** milta hai.
+6. **Generate secure QR** click karein. Browser support kare to **Download PNG**, **Print**, ya **Share** use karein. QR ko sirf uski intended, controlled location par dikhayein.
+7. **QR management** mein QR ka status, site, validity, usage count, aur baaki uses dekhein. Recent QR attendance events ke liye **Scan history** use karein.
+8. Active code turant band karne ke liye **Revoke** karein. **Regenerate** naya code banata aur purana token revoke karta hai.
 
-The QR contains a secret token; the database stores its hash. Treat the displayed token/QR as a credential and do not post it publicly. Expired, revoked, not-yet-valid, exhausted, wrong-scope, or wrong-mode tokens cannot be used.
+QR mein secret token hota hai; database uska hash store karta hai. Dikhaye gaye token/QR ko credential samjhein aur public post na karein. Expired, revoked, abhi valid na hua, usage limit poori kar chuka, galat scope ya galat mode wala token use nahi ho sakta.
 
-**Native camera limitation:** The generated QR currently encodes the token text, not a web URL. Scanning it with the phone's native camera does not automatically open Attendance Pro or redirect to login. Employees should sign in to the web app first and use **Attendance > Scan QR with camera**, **Choose QR image**, or enter the token manually in **QR token (optional)**. No separate QR-reader app is needed when using the web app's built-in scanner.
+**Phone ke native camera ki limitation:** Generated QR mein abhi token text hota hai, web URL nahi. Phone ke native camera se scan karne par Attendance Pro apne aap nahi khulta aur login par redirect nahi karta. Employees pehle web app mein sign in karein, phir **Attendance > Scan QR with camera**, **Choose QR image**, ya **QR token (optional)** mein token manually daalein. Web app ka built-in scanner use karne par alag QR-reader app nahi chahiye.
 
-### 2.7 Team attendance, verification history, and corrections
+### 2.7 Team attendance, verification history, aur corrections
 
-On **Attendance**, Company Admins see **Team attendance** above their own attendance controls:
+**Attendance** par Company Admins ko apne attendance controls ke upar **Team attendance** dikhta hai:
 
-1. Select the **Attendance date**.
-2. Review active employees, status, check-in/out times, face-verification requirement, and available face-verification history.
-3. Verification history can show status, time, identity/liveness results, confidence and minimum confidence, and provider request ID.
-4. Click **Correct** to change an employee's attendance status: `PRESENT`, `ABSENT`, `HALF_DAY`, `LATE`, `EARLY_DEPARTURE`, or `ON_LEAVE`. Enter a reason and save. Corrections are audit-logged. The check-in/out fields are read-only in this UI and manual time changes are not supported.
+1. **Attendance date** chunein.
+2. Active employees, status, check-in/out times, face-verification requirement, aur available face-verification history dekhein.
+3. Verification history mein status, time, identity/liveness results, confidence aur minimum confidence, aur provider request ID dikh sakte hain.
+4. Employee ka attendance status badalne ke liye **Correct** click karein: `PRESENT`, `ABSENT`, `HALF_DAY`, `LATE`, `EARLY_DEPARTURE`, ya `ON_LEAVE`. Reason bharkar save karein. Corrections audit log mein record hote hain. Is UI mein check-in/out fields read-only hain; waqt manually badalne ka option nahi.
 
-Understand these different status fields:
+In alag status fields ka farq samjhein:
 
-- Face-verification results include states such as `PENDING`, `VERIFYING`, `VERIFIED`, `FAILED`, and `UNAVAILABLE`.
-- An admin exemption is recorded as `ADMIN_EXEMPT` in the attendance event/audit data and can appear as `EXEMPT` on the attendance record; the employee UI describes it as **Exempted by a company admin**. A GPS-only event is labelled `GPS_ONLY` in its event data.
-- The attendance record's `status` (for example `PRESENT` or `ABSENT`) is separate from its face-verification status.
+- Face-verification results mein `PENDING`, `VERIFYING`, `VERIFIED`, `FAILED`, aur `UNAVAILABLE` jaise states hote hain.
+- Admin exemption attendance event/audit data mein `ADMIN_EXEMPT` ke roop mein record hota hai aur attendance record par `EXEMPT` dikh sakta hai; employee UI ise **Exempted by a company admin** batata hai. GPS-only event ke data mein `GPS_ONLY` label hota hai.
+- Attendance record ka `status` (jaise `PRESENT` ya `ABSENT`) face-verification status se alag hai.
 
-An exempted or GPS-only attendance event is not a provider-verified face match.
+Exempted ya GPS-only attendance event provider-verified face match nahi hota.
 
-### 2.8 Biometric privacy, storage, and retention
+### 2.8 Leave types aur leave-request workflow
 
-- Enrollment and attendance require explicit consent as shown in the respective UI. Admin enrollment requires the admin to confirm that the employee has consented.
-- The provider returns a subject identifier used to match future verification requests. The app stores the identifier and verification metadata, not the provider's biometric template itself. The provider manages its own template storage and deletion behavior.
-- Enrollment images are temporarily uploaded to the private `attendance-verifications` bucket so the provider can fetch them. The provider receives a signed image URL that expires after 60 seconds. The Edge Function attempts to delete the temporary enrollment image after processing; if cleanup fails, the UI reports a warning and an administrator should investigate.
-- Attendance selfies are also stored in the private bucket and linked to attendance evidence. They are **not** guaranteed to be absent from storage: the database applies the company's `biometric_retention_days`, defaulting to 30 days and clamping the value to 1-365 days. The retention setting is not exposed as a control on the current Organization page.
-- Attendance verification also uses a 60-second signed image URL for the provider; it is not a permanent public URL. Failed/incomplete uploads are cleaned up where possible.
-- The `cleanup-attendance-verifications` Edge Function removes expired objects and metadata, but automatic deletion depends on the project owner configuring a scheduled invocation. Verify the schedule in the Supabase project.
-- **Delete stored selfie data** is available to an employee for today's attendance record. It deletes the stored image but retains the verification decision/audit metadata. Provider template deletion is a separate action under **Withdraw enrollment**.
-- Never put a provider secret or Supabase service-role key in the browser or a `VITE_` variable. For deployment details, see [BIOMETRIC_PROVIDER_SETUP.md](./BIOMETRIC_PROVIDER_SETUP.md).
+**Leave & shifts > Leave** kholen. Company Admins leave types add aur manage kar sakte hain; employees aur Managers apne company role ke mutabik leave request kar sakte hain.
 
-## 3. Employee user manual
+#### Aam leave types
 
-### 3.1 First-time sign-in and device setup
+| Leave type | Code | Paid? | Aam istemal | Udaharan |
+|---|---|---:|---|---|
+| Casual Leave (chhoti personal chhutti) | `CL` | Yes | Chhote personal kaam ya rozmarra ke errands; mumkin ho to pehle request karein. | Office employee family appointment ke liye ek din maangta hai, ya field employee assigned site se planned chhutti leta hai. |
+| Sick Leave (bimari ki chhutti) | `SL` | Yes | Bimari, bukhar, medical appointment, ya aaram/recovery. | Employee tabiyat kharab hone par sehatyaab hone ke liye ek ya zyada din maangta hai; medical papers ke liye company policy dekhein. |
+| Earned Leave (jama hui chhutti) | `EL` | Yes | Pehle se planned lambi chhutti, travel, ya family/out-of-town trip. | Employee planned trip ke liye kai din maangta hai aur team ko coverage ka intezam karne ka waqt deta hai. |
+| Unpaid / Loss of Pay Leave (bina tankhwa ki chhutti) | `LWP` | No | Paid balance khatam hone par ya company approval ke saath bina tankhwa ki chhutti. | Paid leave entitlement use karne ke baad employee ko kuch aur din chahiye. |
 
-1. Ask your Company Admin to create an active employee profile with your sign-in email.
-2. Open the production URL and choose **Sign up** if you do not already have an account. Use the same email as the employee profile and verify the email address.
-3. Sign in. The app links the verified email to the active employee profile. If the profile was added after you signed in, sign out and sign in again.
-4. If you belong to multiple companies, choose the right company from **Active company** in the app header.
-5. For a home-screen install, follow the platform steps in [Section 1.1](#11-open-the-web-app-or-install-the-pwa).
-6. In the browser's site settings, allow **Camera** for selfie capture and the in-app QR scanner, and **Location** for check-in/check-out. Enable the phone's location services and use the website over HTTPS.
+#### Leave types configure karein
 
-If you see **Employee profile not linked** or **Your account is not linked to an employee record**, check that the email is verified and exactly matches the active employee profile. Contact the Company Admin if it does not.
+Company Admin ke roop mein Leave tab par **Leave types** form use karein:
 
-### 3.2 Enroll your face and give consent
+1. **Leave type name:** Staff ke liye samajhne layak naam bharein, jaise `Casual Leave` ya `Unpaid / Loss of Pay Leave`.
+2. **Code:** Chhota code bharein, jaise `CL`, `SL`, `EL`, ya `LWP`. App ise uppercase mein store karta hai; har code selected company mein unique hona chahiye.
+3. **Annual allowance:** Saal ki limit days mein bharein. Field zero ya usse zyada value ko half-day increments mein leta hai. Company policy ke hisaab se set karein; isse yeh confirm nahi hota ki employee ka balance accrue ya configure bhi hua hai.
+4. **Paid:** Paid leave type ke liye checkbox chunein; unpaid leave ke liye ise unchecked rakhein.
+5. **Active:** Active types nayi leave requests mein milte hain. Inactive types request form mein chhupe rehte hain, lekin history ke liye dikhte hain.
+6. **Add leave type** ya **Save changes** chunein. History wale type ko delete karne ke bajaye inactive karna behtar hai; leave request ya balance se linked type permanently delete nahi ho sakta.
 
-For **Selfie + GPS** attendance when the company requires face verification:
+Optional, kaam ke additions:
 
-1. Open **Attendance** and scroll to **Face enrollment and attendance verification**.
-2. Check **I explicitly consent to secure face enrollment for identity verification. I can withdraw this consent and request template deletion.**
-3. Click **Capture enrollment selfie**. Allow camera access, use the front camera, position your face clearly in even lighting, and click **Take photo** once the preview is ready. If multiple cameras are available, choose one from **Camera**.
-4. Review the preview and click **Enroll face**. If already enrolled, the button reads **Re-enroll face**.
-5. Wait for the configured provider to confirm enrollment. A local photo preview alone does not mean enrollment succeeded.
+- **Comp-Off / Weekly Off adjustment:** Company policy mein zaroorat ho to `Comp-Off` naam aur `COMP_OFF` code wala type banaya ja sakta hai. Is app mein yeh normal leave type aur date-range request hi hai; overtime, earned comp-off, weekly-off eligibility, ya badle ke din apne aap calculate nahi hote. Iske liye alag aur saaf approval/tracking process rakhein.
+- **Half-Day (`HALF_DAY`):** `HALF_DAY` attendance status hai, aadhe din ki leave request type nahi. Leave form sirf start aur end date leta hai; half-day selector ya din ke hisse ki calculation nahi hai. Company policy ke mutabik half-day attendance correction chahiye ho to authorized admin use alag se reason ke saath record kare. Yeh leave request se apne aap link nahi hota.
 
-If the provider is unavailable or face enrollment is disabled by the company, ask the Company Admin to check provider configuration and **Feature Controls**.
+#### Leave submit, review, aur reconcile karein
 
-### 3.3 Daily check-in and check-out
+1. Record add, edit, approve, ya correct karne se pehle app header mein sahi **Active company** confirm karein.
+2. Employee active leave type chunta hai, start aur end dates bharta hai, zaroorat ho to reason likhta hai, aur request submit karta hai. Nayi request `PENDING` hoti hai.
+3. Employee apni pending request edit ya delete kar sakta hai. Company Admins aur Managers pending requests review karke, chahein to review note likhkar, approve ya reject kar sakte hain.
+4. Approval decision record karta hai aur request ke start year ke liye employee ke leave balance ke `used` din badhata hai. Pending aur rejected requests approved leave balance nahi ghataati.
+5. Leave requests selected `company_id` tak scoped hain; server yeh bhi verify karta hai ki employee aur leave type usi company ke hain.
+6. Approval se attendance record apne aap `ON_LEAVE` nahi banta aur na hi badalta hai. Daily attendance record mein yeh status chahiye ho to authorized admin required reason ke saath attendance correction alag se kare. Approved leave dates aur attendance dates ko aapas mein milakar rakhein.
 
-For a face-required **Selfie + GPS** employee:
+#### Paid leave aur payroll ka behavior
 
-1. Open **Attendance** and check the selected company.
-2. In **Face enrollment and attendance verification**, check **I explicitly consent to processing this selfie for attendance verification. It may be deleted according to the company retention policy.**
-3. In **Record attendance**, click **Capture GPS** and allow location. Wait for **GPS captured**.
-4. Click **Check in** when your shift starts. A pending attempt is created and the camera opens when face verification is required. The message that the attempt is awaiting verification means **no attendance has been recorded yet**.
-5. Center your face in the camera, use even lighting, remove anything obscuring your face, and click **Take photo**. Review the preview; retake it if needed.
-6. Click **Verify face & finalize attendance**. Wait until the app confirms that check-in was recorded after face identity and liveness verification.
-7. At shift end, repeat the process with a fresh GPS reading and a fresh selfie for **Check out**. Check-out requires its own verified attempt.
+Leave type ka **Paid** flag save hota hai, lekin current payroll calculation salary treatment ka faisla apne aap is flag se nahi karti. Payroll present days ko attendance statuses `PRESENT`, `LATE`, aur `EARLY_DEPARTURE` se calculate karta hai; `ON_LEAVE` ya `HALF_DAY` ko present days mein nahi ginta. Isliye:
 
-The provider must confirm both identity match and liveness and meet the configured confidence threshold. If verification fails or is unavailable, the attempt is not recorded. Retry with a fresh attempt and selfie after addressing the displayed error.
+- Yeh na maanein ki paid leave approve hone se calculated payroll mein salary apne aap barqarar rahegi.
+- Yeh na maanein ki `LWP` request se payroll deduction apne aap ban jayegi.
+- Payroll final karne se pehle approved leave, attendance records, aur company payroll policy ka milan karein; phir calculation output verify karein.
 
-For **GPS Only**, **QR + GPS**, or an admin-approved face exemption, capture GPS and click **Check in** or **Check out**. Face capture is skipped, but GPS, internet, active company membership, and applicable geofence rules still apply. **QR + GPS** additionally requires a valid QR token. An admin exemption does not change your attendance mode.
+Office teams planned personal ya travel leave pehle maangein. Site aur field teams reason mein coverage handoff ka kaam ka vivaran dein aur site supervisor se coordination karein. Bimari ya emergency mein supervisor ko jaldi batayein aur company policy ke mutabik jald se jald request submit karein.
 
-### 3.4 QR attendance
+### 2.9 Biometric privacy, storage, aur retention
 
-1. Sign in to Attendance Pro in your mobile browser/PWA.
-2. Ask the Company Admin for the active QR intended for your company or site. A site QR is restricted to its assigned branch.
-3. On **Attendance**, capture GPS. Put the QR token in **QR token (optional)** by clicking **Scan QR with camera**, selecting **Choose QR image**, or entering the token.
-4. Complete **Check in** or **Check out** and any face/GPS checks required by your employee policy. QR codes do not bypass face verification, GPS, branch, or geofence policy.
+- Enrollment aur attendance ke liye sambandhit UI mein dikhaya gaya spasht consent zaroori hai. Admin enrollment mein admin ko confirm karna hota hai ki employee ne consent diya hai.
+- Provider ek subject identifier deta hai, jisse aage ki verification requests match hoti hain. App identifier aur verification metadata store karta hai, provider ka biometric template nahi. Template storage aur deletion provider sambhalta hai.
+- Enrollment images provider ko dene ke liye kuch samay ke liye private `attendance-verifications` bucket mein upload hoti hain. Provider ko signed image URL milta hai jo 60 seconds mein expire hota hai. Processing ke baad Edge Function temporary enrollment image delete karne ki koshish karta hai; cleanup fail ho to UI warning dikhata hai aur admin ko jaanch karni chahiye.
+- Attendance selfies bhi private bucket mein evidence ke saath link hokar store hoti hain. Unka storage mein na hona **guaranteed nahi** hai: database company ke `biometric_retention_days` ko apply karta hai, jiska default 30 din hai aur value 1-365 din ke beech rakhi jati hai. Current Organization page mein retention setting ka control nahi hai.
+- Attendance verification ke liye provider ko 60-second signed image URL bhi milta hai; yeh permanent public URL nahi hai. Failed/incomplete uploads ko mumkin ho to cleanup kiya jata hai.
+- `cleanup-attendance-verifications` Edge Function expire ho chuke objects aur metadata delete karta hai, lekin automatic deletion ke liye project owner ko scheduled invocation configure karna hoga. Supabase project mein schedule verify karein.
+- Employee aaj ke attendance record ke liye **Delete stored selfie data** use kar sakta hai. Isse stored image delete hoti hai, lekin verification decision/audit metadata rehta hai. Provider template delete karna **Withdraw enrollment** ke alag action se hota hai.
+- Provider secret ya Supabase service-role key kabhi browser ya `VITE_` variable mein na rakhein. Deployment details ke liye [BIOMETRIC_PROVIDER_SETUP.md](./BIOMETRIC_PROVIDER_SETUP.md) dekhein.
 
-The app does not currently encode a login link in its QR. A native phone camera scan will not automatically open the app or redirect you to sign in. Use the built-in scanner after signing in. QR attendance must be online even if the image itself can be decoded offline.
+## 3. Employee ke liye manual
 
-### 3.5 Confirmation, breaks, and consent withdrawal
+### 3.1 Pehli baar sign-in aur device setup
 
-- The check-in and check-out cards show the recorded times. **Recent events** lists event type, time, and sync status. Wait for the server confirmation before assuming an event was recorded.
-- Use **Break start** and **Break end** for break events. Supported break events may be saved as `PENDING_SYNC` while offline and synchronized later. Check-in/check-out cannot be queued offline.
-- To revoke face enrollment consent, go to **Face enrollment and attendance verification** and click **Withdraw enrollment**. Confirm the request. Local consent is revoked immediately; the provider template is deleted only after provider confirmation.
-- If provider deletion cannot be confirmed, enrollment is marked as revoked/deletion pending and future face-required check-ins are blocked. Click **Retry provider deletion** when available, or ask your Company Admin to retry it from **Organization > Employees**.
-- **Delete stored selfie data** is separate from withdrawing enrollment. It removes the stored image for today's attendance record while retaining the verification decision/audit record. It does not delete the provider's enrolled template.
+1. Company Admin se apne sign-in email ke saath active employee profile banane ko kahein.
+2. Production URL kholen aur account na ho to **Sign up** chunein. Employee profile wala wahi email use karke verify karein.
+3. Sign in karein. App verified email ko active employee profile se link karta hai. Profile aapke sign-in ke baad add hui ho to sign out karke dobara sign in karein.
+4. Kai companies se jude hon to app header mein **Active company** se sahi company chunein.
+5. Home screen par install karne ke liye [Section 1.1](#11-web-app-kholen-ya-pwa-install-karein) ke device wale steps follow karein.
+6. Browser site settings mein selfie aur in-app QR scanner ke liye **Camera**, aur check-in/check-out ke liye **Location** allow karein. Phone ki location services chalu karein aur website HTTPS par use karein.
 
-## 4. Troubleshooting and common errors
+**Employee profile not linked** ya **Your account is not linked to an employee record** dikhe to check karein ki email verified hai aur active employee profile se bilkul match karti hai. Match na ho to Company Admin se sampark karein.
 
-| Message or symptom | What it means | What to do |
+### 3.2 Face enroll karein aur consent dein
+
+Jab company **Selfie + GPS** attendance ke liye face verification maangti hai:
+
+1. **Attendance** kholen aur **Face enrollment and attendance verification** tak neeche jaayein.
+2. **I explicitly consent to secure face enrollment for identity verification. I can withdraw this consent and request template deletion.** checkbox chunein.
+3. **Capture enrollment selfie** click karein. Camera access allow karein, front camera use karein, achhi aur barabar roshni mein chehra saaf rakhein, preview ready hone par **Take photo** click karein. Kai cameras hon to **Camera** se ek chunein.
+4. Preview dekhkar **Enroll face** click karein. Pehle se enrolled hon to button **Re-enroll face** kehta hai.
+5. Configured provider ke enrollment confirm karne ka intezar karein. Sirf local photo preview ka matlab enrollment safal hona nahi hai.
+
+Provider unavailable ho ya company ne face enrollment band kiya ho to Company Admin se provider configuration aur **Feature Controls** check karne ko kahein.
+
+### 3.3 Rozana check-in aur check-out
+
+Face verification zaroori wale **Selfie + GPS** employee ke liye:
+
+1. **Attendance** kholen aur selected company confirm karein.
+2. **Face enrollment and attendance verification** mein **I explicitly consent to processing this selfie for attendance verification. It may be deleted according to the company retention policy.** checkbox chunein.
+3. **Record attendance** mein **Capture GPS** click karke location allow karein. **GPS captured** dikhne ka intezar karein.
+4. Shift shuru hone par **Check in** click karein. Face verification zaroori ho to pending attempt banta hai aur camera khulta hai. Attempt verification ka intezar kar raha hai, is message ka matlab hai **attendance abhi record nahi hui**.
+5. Camera mein chehra beech mein rakhein, roshni barabar rakhein, chehre ko dhakne wali cheez hataayein, aur **Take photo** click karein. Preview dekhein; zaroorat ho to dobara photo lein.
+6. **Verify face & finalize attendance** click karein. Face identity aur liveness verify hone ke baad app ke check-in record hone ki pushti ka intezar karein.
+7. Shift ke end par **Check out** ke liye nayi GPS reading aur nayi selfie ke saath yahi process dohrayein. Check-out ke liye alag verified attempt chahiye.
+
+Provider ko identity match aur liveness dono confirm karke configured confidence threshold poora karna hoga. Verification fail ya unavailable ho to attempt record nahi hota. Dikhayi gayi error suljhane ke baad naye attempt aur selfie ke saath dobara koshish karein.
+
+**GPS Only**, **QR + GPS**, ya admin-approved face exemption mein GPS capture karke **Check in** ya **Check out** click karein. Face capture nahi hota, lekin GPS, internet, active company membership, aur lagu geofence rules phir bhi apply hote hain. **QR + GPS** ke liye valid QR token bhi chahiye. Admin exemption aapka attendance mode nahi badalta.
+
+### 3.4 QR attendance ka istemal
+
+1. Mobile browser/PWA mein Attendance Pro par sign in karein.
+2. Company Admin se apni company ya site ke liye active QR lein. Site QR sirf uski assigned branch ke liye hota hai.
+3. **Attendance** par GPS capture karein. **QR token (optional)** mein token daalne ke liye **Scan QR with camera**, **Choose QR image**, ya token manually enter karein.
+4. **Check in** ya **Check out** poora karein aur apni employee policy ke mutabik face/GPS checks karein. QR code face verification, GPS, branch, ya geofence policy ko bypass nahi karta.
+
+App ke QR mein filhaal login link nahi hota. Phone ke native camera se scan karne par app apne aap nahi khulta aur sign-in par redirect nahi karta. Sign in karne ke baad built-in scanner use karein. Image offline decode ho sakti hai, lekin QR attendance ke liye internet zaroori hai.
+
+### 3.5 Pushti, breaks, aur consent wapas lena
+
+- Check-in aur check-out cards par record hua waqt dikhta hai. **Recent events** mein event type, waqt, aur sync status hota hai. Event record hua maanane se pehle server confirmation ka intezar karein.
+- Break events ke liye **Break start** aur **Break end** use karein. Supported break events offline `PENDING_SYNC` ke roop mein save hokar baad mein sync ho sakte hain. Check-in/check-out offline queue nahi hote.
+- Face enrollment consent wapas lene ke liye **Face enrollment and attendance verification** par jaakar **Withdraw enrollment** click karein. Request confirm karein. Local consent turant revoke hota hai; provider template sirf provider confirmation ke baad delete hota hai.
+- Provider deletion confirm na kar sake to enrollment revoked/deletion pending mark hota hai aur future face-required check-ins block hote hain. **Retry provider deletion** available ho to click karein, ya Company Admin se **Organization > Employees** se retry karne ko kahein.
+- **Delete stored selfie data**, enrollment wapas lene se alag hai. Isse aaj ke attendance record ki stored image delete hoti hai, lekin verification decision/audit record rehta hai. Provider ka enrolled template delete nahi hota.
+
+### 3.6 Chhutti ki request
+
+1. **Leave & shifts > Leave** kholen aur sahi active company selected hai, yeh confirm karein.
+2. Active leave type chunein, start aur end date bharein, zaroorat ho to reason likhein, aur **Submit request** chunein.
+3. Company Admin ya Manager ke approve/reject karne tak request pending rahegi. Pending request ko aap edit ya delete kar sakte hain.
+4. Planned absence ke liye supervisor ko office, shift, site, ya field coverage arrange karne ka waqt dein. Bimari ya emergency mein supervisor ko jald batayein aur company policy follow karein.
+5. Approved request attendance record ko apne aap `ON_LEAVE` nahi karti; alag attendance correction chahiye ho to authorized admin se sampark karein.
+
+## 4. Samasya suljhana aur aam errors
+
+| Message ya dikkat | Iska matlab | Kya karein |
 |---|---|---|
-| **Employee profile not linked** / **Your account is not linked to an employee record** | No active employee profile matches this signed-in account. | Verify your email address and confirm it is verified. Ask the Company Admin to check the active employee profile email and status. If the profile was just added, sign out and sign in again. |
-| **Multiple active employee records use this email** | The same email matches more than one active employee profile. | Ask the Company Admin to correct the duplicate employee records; do not create another login account. |
-| **Attendance record must belong to the same company** | The database has rejected an evidence link whose legacy validation requires an attendance record/company match. | Ask the Supabase project administrator to apply the forward migration `20261206000200_fix_attempt_scoped_evidence_tenant.sql`. Then refresh the app, confirm the active company, and start a fresh check-in/out attempt. Do not rerun the old attendance-attempt table-creation migration. |
-| **Camera permission was denied** / camera preview will not start | The browser or operating system has blocked camera access, or the camera is busy. | Open the site directly in Safari/Chrome rather than an embedded in-app browser. In browser/site settings allow Camera, close other apps using it, return to the Attendance page, and retry. Camera access needs HTTPS. |
-| **Location permission was denied** / **Unable to access your current location** | The browser or device has blocked location access or cannot get a current fix. | Allow Location for the site, enable device location services and precise location, move to an area with a clearer GPS signal, then click **Capture GPS** again. |
-| Low confidence, liveness failure, or face verification `FAILED` | The provider did not confirm a live match above the configured threshold. | Use even lighting without strong backlight, face the camera at eye level, keep your face unobstructed and centered, and retake a fresh selfie. If it continues, contact the Company Admin to check enrollment/provider configuration. |
-| **Face verification is not configured** / provider unavailable | A trusted provider is not configured or could not be reached. | Face enrollment and verification require the configured online provider. Ask the Company Admin/project operator to check provider configuration and service health. GPS Only or an approved exemption may be used only if company policy permits it. |
-| **is awaiting face verification** / **No attendance has been recorded yet** | An attendance attempt started but has not been finalized. | Capture the attempt selfie and click **Verify face & finalize attendance**. If the attempt expired or verification failed, start a fresh check-in/out attempt. |
-| **Attendance attempt has expired** | The temporary server-side attempt expired before verification/finalization completed. | Start a new attempt, capture a fresh GPS reading and selfie, and complete verification promptly. |
-| **Attendance record must belong to the same company** after switching companies | A stale attempt or record may have been used with a different company scope, or the latest trigger migration is not applied. | Verify the active company, reload the page, and make a fresh attempt. If the same error remains, have the project administrator apply the forward migration above and confirm the migration is deployed. |
-| QR is shown as **EXPIRED**, **REVOKED**, invalid, not yet valid, or exhausted | The token is outside its validity window, was revoked/replaced, has reached its usage limit, or is not for this company/site/action. | Ask the Company Admin to check **QR management** and generate/regenerate a valid QR. Use the new QR and confirm the right site and check-in/check-out mode. |
-| Native camera shows token text but does not open Attendance Pro | Current Attendance Pro QR images contain a token, not a login/deep-link URL. | Sign in to the web app and use **Scan QR with camera**, **Choose QR image**, or **QR token (optional)**. This is the current supported QR workflow. |
-| **QR attendance requires an internet connection and was not queued** | QR validation and check-in/check-out are online-only. | Reconnect to the internet, reopen Attendance Pro, capture GPS, and start a new check-in/out attempt with a valid QR. |
-| App shows **Offline** or check-in/check-out cannot be submitted | The browser has no usable network connection. | Restore internet access and retry. Do not expect check-in/check-out to sync later; only supported break events can be queued offline. |
-| Dark spinner or stale screen after minimizing/backgrounding the PWA | The browser may have throttled network work while the app was backgrounded. | Restore internet and wait for the background refresh. If an account-refresh banner appears, click **Retry refresh**. If the screen still does not recover, reload the app and sign in again if asked. A pending attempt can be recovered while it remains valid; otherwise start a fresh one. |
-| **Provider deletion pending** / **Deletion pending · Retry** | Consent was revoked locally, but the provider has not confirmed template deletion. | Do not re-enroll until deletion is confirmed. Retry **Retry provider deletion** when the provider is available, or contact the Company Admin/project operator. |
-| **Attendance QR could not be created** or a migration/function error | The target Supabase database may not have the required current migrations or permissions. | Ask the Supabase project administrator to check migration status and Edge Function/database logs. Do not paste service-role keys or provider secrets into chat, the browser, or GitHub. |
+| **Employee profile not linked** / **Your account is not linked to an employee record** | Is signed-in account se match karta active employee profile nahi mila. | Email verify karein. Company Admin se active employee profile ka email aur status check karne ko kahein. Profile abhi add hui ho to sign out karke dobara sign in karein. |
+| **Multiple active employee records use this email** | Wahi email ek se zyada active employee profile se match karti hai. | Company Admin se duplicate employee records theek karne ko kahein; doosra login account na banayein. |
+| **Attendance record must belong to the same company** | Database ne evidence link reject kiya; purani validation ko attendance record/company match chahiye. | Supabase project admin se forward migration `20261206000200_fix_attempt_scoped_evidence_tenant.sql` apply karne ko kahein. Phir app refresh karke active company confirm karein aur naya check-in/out attempt shuru karein. Purani attendance-attempt table-creation migration dobara na chalayein. |
+| **Camera permission was denied** / camera preview nahi chalta | Browser ya operating system ne camera rok diya hai, ya camera busy hai. | Embedded in-app browser ke bajaye site Safari/Chrome mein seedha kholen. Browser/site settings mein Camera allow karein, camera use kar rahi doosri apps band karein, Attendance page par lautkar dobara koshish karein. Camera ke liye HTTPS zaroori hai. |
+| **Location permission was denied** / **Unable to access your current location** | Browser/device ne location access roka hai ya current location nahi mil rahi. | Site ke liye Location allow karein, device location services aur precise location chalu karein, behtar GPS signal wali jagah jaayein, phir **Capture GPS** dobara click karein. |
+| Low confidence, liveness failure, ya face verification `FAILED` | Provider ne configured threshold se upar live match confirm nahi kiya. | Barabar roshni use karein, tez backlight se bachein, camera ko aankhon ke level par rakhein, chehra bina rukawat beech mein rakhein, aur nayi selfie lein. Dikkat jaari rahe to Company Admin se enrollment/provider configuration check karne ko kahein. |
+| **Face verification is not configured** / provider unavailable | Trusted provider configured nahi hai ya us tak pahunch nahi ho rahi. | Face enrollment aur verification ke liye configured online provider chahiye. Company Admin/project operator se provider configuration aur service health check karne ko kahein. GPS Only ya approved exemption sirf company policy ijazat de tabhi use karein. |
+| **is awaiting face verification** / **No attendance has been recorded yet** | Attendance attempt shuru hua hai, lekin finalize nahi hua. | Attempt wali selfie capture karke **Verify face & finalize attendance** click karein. Attempt expire ya verification fail ho to naya check-in/out attempt shuru karein. |
+| **Attendance attempt has expired** | Verification/finalization se pehle temporary server-side attempt expire ho gaya. | Naya attempt shuru karein, nayi GPS reading aur selfie lein, aur verification jald poori karein. |
+| Company badalne ke baad **Attendance record must belong to the same company** | Alag company scope ka purana attempt/record use hua ho sakta hai, ya latest trigger migration apply nahi hai. | Active company verify karein, page reload karein, aur naya attempt karein. Error rahe to project admin se upar wali forward migration apply aur deployment confirm karne ko kahein. |
+| QR **EXPIRED**, **REVOKED**, invalid, abhi valid nahi, ya exhausted dikhe | Token validity ke bahar hai, revoke/replace hua, usage limit poori ho gayi, ya is company/site/action ke liye nahi hai. | Company Admin se **QR management** check karke valid QR generate/regenerate karne ko kahein. Naya QR use karke sahi site aur check-in/check-out mode confirm karein. |
+| Native camera token text dikhata hai lekin Attendance Pro nahi kholta | Attendance Pro ke QR mein token hota hai, login/deep-link URL nahi. | Web app mein sign in karke **Scan QR with camera**, **Choose QR image**, ya **QR token (optional)** use karein. Filhaal yahi supported QR workflow hai. |
+| **QR attendance requires an internet connection and was not queued** | QR validation aur check-in/check-out sirf online hote hain. | Internet wapas jodein, Attendance Pro kholen, GPS capture karein, aur valid QR ke saath naya check-in/out attempt karein. |
+| App **Offline** dikhata hai ya check-in/check-out submit nahi hote | Browser ke paas kaam ka network connection nahi hai. | Internet connection theek karke dobara koshish karein. Check-in/check-out baad mein sync hone ki ummeed na karein; sirf supported break events offline queue ho sakte hain. |
+| PWA minimize/background karne ke baad dark spinner ya purani screen | Background mein app hone par browser ne network kaam dheema kar diya ho sakta hai. | Internet wapas laakar background refresh ka intezar karein. Account-refresh banner aaye to **Retry refresh** click karein. Screen theek na ho to app reload karein; maange to dobara sign in karein. Pending attempt valid ho to recover ho sakta hai; warna naya attempt shuru karein. |
+| **Provider deletion pending** / **Deletion pending · Retry** | Local consent revoke hua, lekin provider ne template deletion confirm nahi ki. | Deletion confirm hone tak dobara enroll na karein. Provider available ho to **Retry provider deletion** karein, ya Company Admin/project operator se sampark karein. |
+| **Attendance QR could not be created** ya migration/function error | Target Supabase database mein zaroori current migrations ya permissions missing ho sakti hain. | Supabase project admin se migration status aur Edge Function/database logs check karne ko kahein. Service-role keys ya provider secrets chat, browser, ya GitHub par paste na karein. |
 
-### Quick privacy and security reminders
+### Privacy aur security ke zaroori reminders
 
-- Never share your password, QR token, signed image URL, provider secret, or service-role key.
-- Use the QR only at its intended office/site and replace it if it may have been exposed.
-- A successful selfie upload is not a successful attendance event; wait for verification and finalization.
-- Contact your Company Admin for account, employee-profile, company-policy, geofence, and QR issues. Contact the project operator for migrations, provider secrets, scheduled retention cleanup, and Supabase infrastructure issues.
+- Apna password, QR token, signed image URL, provider secret, ya service-role key kabhi share na karein.
+- QR ko sirf uske intended office/site par use karein; expose ho gaya ho sakta hai to use replace karein.
+- Selfie upload safal hone ka matlab attendance event safal hona nahi hai; verification aur finalization ka intezar karein.
+- Account, employee profile, company policy, geofence, aur QR problems ke liye Company Admin se sampark karein. Migrations, provider secrets, scheduled retention cleanup, aur Supabase infrastructure ke liye project operator se sampark karein.

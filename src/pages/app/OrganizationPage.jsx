@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
-import { getSupabaseFunctionErrorMessage } from '../../lib/functionError'
+import { getSupabaseFunctionErrorDetails, getSupabaseFunctionErrorMessage } from '../../lib/functionError'
 import { useAuth } from '../../context/useAuth'
+import CenteredMessageDialog from '../../components/CenteredMessageDialog'
 
 const tabs = [
   { id: 'branches', label: 'Branches' },
@@ -46,6 +47,7 @@ export default function OrganizationPage() {
   const [enrollmentCameraReady, setEnrollmentCameraReady] = useState(false)
   const enrollmentVideoRef = useRef(null)
   const enrollmentStreamRef = useRef(null)
+  const enrollmentSubmitLockRef = useRef(false)
 
   function stopEnrollmentCamera() {
     enrollmentStreamRef.current?.getTracks().forEach((track) => track.stop())
@@ -68,7 +70,13 @@ export default function OrganizationPage() {
     if (!enrollmentCameraOpen || !enrollmentVideoRef.current || !enrollmentStreamRef.current) return undefined
     const video = enrollmentVideoRef.current
     video.srcObject = enrollmentStreamRef.current
-    video.play().catch(() => setEnrollmentError('Unable to start camera preview. Check browser camera permission.'))
+    video.play().catch(() => {
+      enrollmentStreamRef.current?.getTracks().forEach((track) => track.stop())
+      enrollmentStreamRef.current = null
+      setEnrollmentCameraOpen(false)
+      setEnrollmentCameraReady(false)
+      setEnrollmentError('Unable to start camera preview. Check browser camera permission and retry.')
+    })
     return () => {
       video.srcObject = null
     }
@@ -82,6 +90,10 @@ export default function OrganizationPage() {
   async function setEnrollmentImage(file) {
     if (!file || !file.type.startsWith('image/')) {
       setEnrollmentError('Choose an image file to enroll.')
+      return
+    }
+    if (file.size > 10_000_000) {
+      setEnrollmentError('Choose an image smaller than 10 MB.')
       return
     }
     const imageUrl = URL.createObjectURL(file)
@@ -175,6 +187,8 @@ export default function OrganizationPage() {
       setEnrollmentError('Capture or upload a photo and confirm employee consent before saving.')
       return
     }
+    if (enrollmentSubmitLockRef.current) return
+    enrollmentSubmitLockRef.current = true
     setEnrollmentBusy(true)
     setEnrollmentError('')
     try {
@@ -199,15 +213,28 @@ export default function OrganizationPage() {
         },
       })
       if (result.error) {
+        const details = await getSupabaseFunctionErrorDetails(result.error)
+        if (details?.enrollment_status === 'ACTIVE') {
+          closeEnrollmentModal()
+          await loadRows('employees')
+          setSuccess(`Face enrollment saved for ${enrollmentTarget.full_name}.`)
+          setError(await getSupabaseFunctionErrorMessage(result.error))
+          return
+        }
         throw new Error(await getSupabaseFunctionErrorMessage(result.error))
       }
+      if (result.data?.enrollment_status !== 'ACTIVE') {
+        throw new Error('The biometric service did not confirm that enrollment is active.')
+      }
       setSuccess(`Face enrollment saved for ${enrollmentTarget.full_name}.`)
+      if (typeof result.data?.warning === 'string') setError(result.data.warning)
       closeEnrollmentModal()
       await loadRows('employees')
     } catch (saveError) {
       setEnrollmentError(saveError.message || 'Face enrollment failed.')
     } finally {
       setEnrollmentBusy(false)
+      enrollmentSubmitLockRef.current = false
     }
   }
 
@@ -508,7 +535,11 @@ export default function OrganizationPage() {
       },
     })
     if (result.error) {
-      setError(result.data?.error || result.error.message)
+      const details = await getSupabaseFunctionErrorDetails(result.error)
+      if (details?.enrollment_status === 'NOT_ENROLLED' && details?.deletion_pending === false) {
+        await loadRows('employees')
+      }
+      setError(await getSupabaseFunctionErrorMessage(result.error))
       return
     }
     setSuccess(`Provider biometric deletion confirmed for ${row.full_name}.`)
@@ -559,8 +590,18 @@ export default function OrganizationPage() {
           ))}
         </div>
 
-        {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
-        {success && <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
+        {(error || success || enrollmentError) && (
+          <CenteredMessageDialog
+            message={error || success || enrollmentError}
+            title={error || enrollmentError ? 'Organization message' : 'Organization update'}
+            variant={error || enrollmentError ? 'error' : 'success'}
+            onClose={() => {
+              setError('')
+              setSuccess('')
+              setEnrollmentError('')
+            }}
+          />
+        )}
 
         {tab === 'features' ? (
           isCompanyAdmin ? (
@@ -827,7 +868,7 @@ export default function OrganizationPage() {
       </div>
       {enrollmentTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation">
-          <section role="dialog" aria-modal="true" aria-labelledby="admin-face-enrollment-title" className="w-full max-w-xl rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-xl">
+          <section role="dialog" aria-modal="true" aria-labelledby="admin-face-enrollment-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-xl [max-height:90dvh]">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="admin-face-enrollment-title" className="text-xl font-semibold">Admin face enrollment</h2>
@@ -846,7 +887,6 @@ export default function OrganizationPage() {
               />
             )}
             {enrollmentPreview && <img src={enrollmentPreview} alt="Face enrollment preview" className="mt-4 max-h-80 w-full rounded-lg bg-slate-950 object-contain" />}
-            {enrollmentError && <p role="alert" className="mt-3 text-sm text-red-300">{enrollmentError}</p>}
             <div className="mt-4 flex flex-wrap gap-3">
               <button type="button" onClick={openEnrollmentCamera} disabled={enrollmentBusy || enrollmentCameraOpen} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Open Camera</button>
               {enrollmentCameraOpen && (

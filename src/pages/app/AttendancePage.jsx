@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { QRCodeCanvas } from 'qrcode.react'
 import { supabase } from '../../lib/supabase'
-import { getSupabaseFunctionErrorMessage } from '../../lib/functionError'
+import { getSupabaseFunctionErrorDetails, getSupabaseFunctionErrorMessage } from '../../lib/functionError'
 import { useAuth } from '../../context/useAuth'
+import CenteredMessageDialog from '../../components/CenteredMessageDialog'
 import OfflineStatus from '../../components/pwa/OfflineStatus'
 import TeamAttendanceManager from '../../components/attendance/TeamAttendanceManager'
 import {
@@ -184,6 +185,9 @@ export default function AttendancePage() {
   const qrValidFromTouched = useRef(false)
   const selfieVideoRef = useRef(null)
   const selfieStreamRef = useRef(null)
+  const attendanceAttemptSubmitLockRef = useRef(false)
+  const faceVerificationSubmitLockRef = useRef(false)
+  const faceEnrollmentSubmitLockRef = useRef(false)
 
   function getAttendanceReadinessError(requireAttendanceSelfie = false) {
     const requirements = []
@@ -509,6 +513,10 @@ export default function AttendancePage() {
     const video = selfieVideoRef.current
     video.srcObject = selfieStreamRef.current
     video.play().catch(() => {
+      selfieStreamRef.current?.getTracks().forEach((track) => track.stop())
+      selfieStreamRef.current = null
+      setSelfieCameraOpen(false)
+      setSelfieCameraReady(false)
       setSelfieCameraError('Unable to start the camera preview. Check browser camera permission.')
     })
 
@@ -647,6 +655,9 @@ export default function AttendancePage() {
       setError('Your account is not linked to an employee record.')
       return
     }
+    const startsAttendanceAttempt = ['CHECK_IN', 'CHECK_OUT'].includes(eventType)
+    if (startsAttendanceAttempt && attendanceAttemptSubmitLockRef.current) return
+    if (startsAttendanceAttempt) attendanceAttemptSubmitLockRef.current = true
     setBusy(eventType)
     setError('')
     const idempotencyKey = createIdempotencyKey()
@@ -655,52 +666,71 @@ export default function AttendancePage() {
       if (!navigator.onLine) {
         setError('Check-in and check-out require an internet connection for server-side attendance finalization; nothing was queued.')
         setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
         return
       }
       if (companyFeatures.gps_attendance_enabled !== true) {
         setError('GPS attendance is disabled by your company admin.')
         setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
         return
       }
       if (location?.latitude == null || location?.longitude == null) {
         setError('Capture your GPS location before checking in or out.')
         setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
         return
       }
       if (qrToken.trim() && companyFeatures.qr_attendance_enabled !== true) {
         setError('QR attendance is disabled by your company admin.')
         setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
         return
       }
       if (pendingAttendanceAttempt) {
         setError('Finish or abandon the pending attendance attempt before starting another event.')
         setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
         return
       }
       if (attendanceMode !== 'GPS_ONLY' && companyFeatures.face_verification_enabled !== true) {
         setError('Face verification is disabled by your company admin. Ask them to enable it or assign GPS Only mode.')
         setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
         return
       }
       if (faceVerificationRequired && (selfieProviderConfigured !== true || !faceEnrolled || !consent)) {
         setError(getAttendanceReadinessError())
         setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
         return
       }
       if (selfiePreview) URL.revokeObjectURL(selfiePreview)
       setSelfiePreview('')
       setSelfieBlob(null)
-      const { data: attemptId, error: attemptError } = await supabase.rpc('begin_attendance_attempt', {
-        p_company_id: companyId,
-        p_event_type: eventType,
-        p_idempotency_key: idempotencyKey,
-        p_latitude: location?.latitude ?? null,
-        p_longitude: location?.longitude ?? null,
-        p_qr_token: qrToken.trim() || null,
-      })
+      let attemptId
+      let attemptError
+      try {
+        const result = await supabase.rpc('begin_attendance_attempt', {
+          p_company_id: companyId,
+          p_event_type: eventType,
+          p_idempotency_key: idempotencyKey,
+          p_latitude: location?.latitude ?? null,
+          p_longitude: location?.longitude ?? null,
+          p_qr_token: qrToken.trim() || null,
+        })
+        attemptId = result.data
+        attemptError = result.error
+      } catch (startError) {
+        setError(startError.message || 'The attendance server could not start a verifiable attempt.')
+        setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
+        return
+      }
       if (attemptError || !attemptId) {
         setError(attemptError?.message || 'The attendance server did not start a verifiable attempt.')
         setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
         return
       }
       const attendanceAttempt = {
@@ -713,12 +743,14 @@ export default function AttendancePage() {
       setPendingAttendanceAttempt(attendanceAttempt)
       if (attendanceMode === 'GPS_ONLY' || !faceVerificationRequired) {
         await finalizeExemptAttendanceAttempt(attendanceAttempt)
+        attendanceAttemptSubmitLockRef.current = false
         return
       }
       setSelfiePurpose('ATTENDANCE')
       setSyncMessage(`${eventType.replace('_', ' ')} attempt started. Capture and verify a fresh selfie; attendance is not recorded yet.`)
       setBusy('')
       await captureSelfie('ATTENDANCE', true)
+      attendanceAttemptSubmitLockRef.current = false
       return
     }
 
@@ -1048,6 +1080,8 @@ export default function AttendancePage() {
       setSelfieCameras(devices.filter((device) => device.kind === 'videoinput'))
       setSelfieCameraOpen(true)
     } catch (captureError) {
+      selfieStreamRef.current?.getTracks().forEach((track) => track.stop())
+      selfieStreamRef.current = null
       const errorName = captureError?.name
       if (errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError') {
         setSelfieCameraError('Camera permission was denied. Allow camera access in browser settings and try again.')
@@ -1096,6 +1130,7 @@ export default function AttendancePage() {
       return
     }
 
+    if (selfiePreview) URL.revokeObjectURL(selfiePreview)
     setSelfieBlob(blob)
     setSelfiePreview(URL.createObjectURL(blob))
     setSelfieCameraError('')
@@ -1162,6 +1197,8 @@ export default function AttendancePage() {
       setError(getAttendanceReadinessError(true))
       return
     }
+    if (faceVerificationSubmitLockRef.current) return
+    faceVerificationSubmitLockRef.current = true
     setBusy('SELFIE')
     setError('')
     let verificationId = pendingAttendanceAttempt.verificationId
@@ -1296,6 +1333,7 @@ export default function AttendancePage() {
     } catch (verificationError) {
       setError(verificationError.message || 'Attendance verification failed; no attendance was recorded.')
     } finally {
+      faceVerificationSubmitLockRef.current = false
       setBusy('')
       setSelfieUploadProgress(null)
       setSelfieUploadStage('')
@@ -1311,7 +1349,9 @@ export default function AttendancePage() {
       setError('Face enrollment is unavailable until a trusted provider is configured.')
       return
     }
+    if (faceEnrollmentSubmitLockRef.current) return
 
+    faceEnrollmentSubmitLockRef.current = true
     setBusy('ENROLL')
     setError('')
     try {
@@ -1330,18 +1370,32 @@ export default function AttendancePage() {
         body: { action: 'enroll', company_id: companyId, consent: true, image_base64: imageBase64 },
       })
       if (result.error) {
+        const details = await getSupabaseFunctionErrorDetails(result.error)
+        if (details?.enrollment_status === 'ACTIVE') {
+          setFaceEnrolled(true)
+          setBiometricDeletionPending(false)
+          setEnrollmentConsent(false)
+          setSelfieBlob(null)
+          if (selfiePreview) URL.revokeObjectURL(selfiePreview)
+          setSelfiePreview('')
+        }
         throw new Error(await getSupabaseFunctionErrorMessage(result.error))
       }
-      setFaceEnrolled(result.data?.enrollment_status === 'ACTIVE')
+      if (result.data?.enrollment_status !== 'ACTIVE') {
+        throw new Error('The biometric service did not confirm that enrollment is active.')
+      }
+      setFaceEnrolled(true)
       setBiometricDeletionPending(false)
       setEnrollmentConsent(false)
       setSelfieBlob(null)
       if (selfiePreview) URL.revokeObjectURL(selfiePreview)
       setSelfiePreview('')
       setSyncMessage('Face enrollment was verified by the configured provider.')
+      if (typeof result.data.warning === 'string') setError(result.data.warning)
     } catch (enrollmentError) {
       setError(enrollmentError.message || 'Face enrollment failed.')
     } finally {
+      faceEnrollmentSubmitLockRef.current = false
       setBusy('')
     }
   }
@@ -1352,25 +1406,35 @@ export default function AttendancePage() {
 
     setBusy('WITHDRAW_BIOMETRIC')
     setError('')
-    const result = await supabase.functions.invoke('manage-biometric-enrollment', {
-      body: { action: 'withdraw', company_id: companyId },
-    })
-    if (result.data?.enrollment_status === 'REVOKED') {
-      setFaceEnrolled(false)
-      setBiometricDeletionPending(true)
-    } else if (result.data?.enrollment_status === 'NOT_ENROLLED') {
-      setFaceEnrolled(false)
-      setBiometricDeletionPending(false)
+    try {
+      const result = await supabase.functions.invoke('manage-biometric-enrollment', {
+        body: { action: 'withdraw', company_id: companyId },
+      })
+      const responseData = result.error
+        ? await getSupabaseFunctionErrorDetails(result.error)
+        : result.data
+      if (responseData?.enrollment_status === 'REVOKED') {
+        setFaceEnrolled(false)
+        setBiometricDeletionPending(Boolean(responseData.deletion_pending))
+        setEnrollmentConsent(false)
+      } else if (responseData?.enrollment_status === 'NOT_ENROLLED') {
+        setFaceEnrolled(false)
+        setBiometricDeletionPending(false)
+        setEnrollmentConsent(false)
+      }
+      if (result.error) {
+        setError(await getSupabaseFunctionErrorMessage(result.error))
+      } else if (responseData?.deletion_pending) {
+        setError(responseData.error || 'Provider template deletion is pending. Retry when the provider is available.')
+      } else {
+        setEnrollmentConsent(false)
+        setSyncMessage('Face enrollment consent was withdrawn and provider template deletion was confirmed.')
+      }
+    } catch (withdrawError) {
+      setError(withdrawError.message || 'Unable to withdraw biometric consent.')
+    } finally {
+      setBusy('')
     }
-    if (result.error) {
-      setError(result.data?.error || result.error.message)
-    } else if (result.data?.deletion_pending) {
-      setError(result.data.error)
-    } else {
-      setEnrollmentConsent(false)
-      setSyncMessage('Face enrollment consent was withdrawn and provider template deletion was confirmed.')
-    }
-    setBusy('')
   }
 
   async function withdrawSelfieConsent() {
@@ -1379,23 +1443,28 @@ export default function AttendancePage() {
 
     setBusy('DELETE_SELFIE')
     setError('')
-    const result = await supabase.functions.invoke('delete-attendance-verification', {
-      body: {
-        company_id: companyId,
-        attendance_record_id: todayRecord.id,
-      },
-    })
-    if (result.error) {
-      setError(result.error.message)
-    } else {
-      setSelfiePreview('')
-      setSelfieBlob(null)
-      setConsent(false)
-      setSelfieUploadProgress(null)
-      setSyncMessage('Stored selfie and verification data were deleted.')
-      await loadAttendance()
+    try {
+      const result = await supabase.functions.invoke('delete-attendance-verification', {
+        body: {
+          company_id: companyId,
+          attendance_record_id: todayRecord.id,
+        },
+      })
+      if (result.error) {
+        setError(await getSupabaseFunctionErrorMessage(result.error))
+      } else {
+        setSelfiePreview('')
+        setSelfieBlob(null)
+        setConsent(false)
+        setSelfieUploadProgress(null)
+        setSyncMessage('Stored selfie and verification data were deleted.')
+        await loadAttendance()
+      }
+    } catch (deleteError) {
+      setError(deleteError.message || 'Unable to delete stored selfie data.')
+    } finally {
+      setBusy('')
     }
-    setBusy('')
   }
 
   return (
@@ -1414,28 +1483,22 @@ export default function AttendancePage() {
           />
         )}
 
-        {error && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-            <section
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="attendance-error-title"
-              aria-describedby="attendance-error-message"
-              className="w-full max-w-md rounded-xl border border-red-800 bg-slate-900 p-5 shadow-2xl"
-            >
-              <h2 id="attendance-error-title" className="text-lg font-semibold text-red-300">Attendance error</h2>
-              <p id="attendance-error-message" className="mt-3 break-words text-sm text-slate-200">{error}</p>
-              <button
-                type="button"
-                onClick={() => setError('')}
-                className="mt-5 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-600"
-              >
-                OK
-              </button>
-            </section>
-          </div>
+        {(error || locationError || qrScannerError || selfieCameraError || syncMessage) && (
+          <CenteredMessageDialog
+            message={error || locationError || qrScannerError || selfieCameraError || syncMessage}
+            title={error || locationError || qrScannerError || selfieCameraError
+              ? 'Attendance message'
+              : 'Attendance update'}
+            variant={error || locationError || qrScannerError || selfieCameraError ? 'error' : 'success'}
+            onClose={() => {
+              if (error) setError('')
+              else if (locationError) setLocationError('')
+              else if (qrScannerError) setQrScannerError('')
+              else if (selfieCameraError) setSelfieCameraError('')
+              else setSyncMessage('')
+            }}
+          />
         )}
-        {syncMessage && <div role="status" className="mt-5 rounded-lg border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">{syncMessage}</div>}
 
         {isCompanyAdmin && companyId && (
           <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
@@ -1719,7 +1782,6 @@ export default function AttendancePage() {
             <button type="button" onClick={captureLocation} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Capture GPS</button>
             {location && <span className="self-center text-sm text-emerald-300">GPS captured</span>}
           </div>
-          {locationError && <p role="alert" className="mt-2 text-sm text-red-300">{locationError}</p>}
           <div className="mt-4">
             <label htmlFor="qrToken" className="mb-2 block text-sm">QR token (optional)</label>
             <input id="qrToken" value={qrToken} disabled={!companyFeatures.qr_attendance_enabled} onChange={(event) => setQrToken(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 disabled:opacity-50" placeholder={companyFeatures.qr_attendance_enabled ? 'Scan or enter the company token' : 'QR attendance is disabled'} />
@@ -1745,7 +1807,6 @@ export default function AttendancePage() {
             {qrScannerOpen && (
               <video ref={qrVideoRef} autoPlay muted playsInline className="mt-3 max-h-80 w-full rounded-lg bg-black object-contain" />
             )}
-            {qrScannerError && <p role="alert" className="mt-2 text-sm text-red-300">{qrScannerError}</p>}
             <p className="mt-2 text-xs text-slate-500">Scan with the camera or choose a saved QR image. Image decoding runs on this device and works offline; validating attendance and recording check-in/out still requires internet, GPS, and your signed-in employee account.</p>
           </div>
           <p className="mt-3 text-xs text-slate-400">
@@ -1845,7 +1906,6 @@ export default function AttendancePage() {
               className="mt-4 max-h-80 w-full rounded-lg bg-black object-contain"
             />
           )}
-          {selfieCameraError && <p role="alert" className="mt-3 text-sm text-red-300">{selfieCameraError}</p>}
           <div className="mt-4 flex flex-wrap gap-3">
             {selfieCameraOpen ? (
               <>

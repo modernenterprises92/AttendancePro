@@ -1,7 +1,9 @@
 export function evaluateFaceVerification(payload, expectedSubjectId, minimumConfidence) {
   const faceMatchVerified = payload.face_match_verified === true
   const identityVerified = payload.identity_verified === true && faceMatchVerified
-  const subjectId = typeof payload.subject_id === 'string' && payload.subject_id.trim()
+  const subjectId = typeof payload.subject_id === 'string'
+    && payload.subject_id.trim()
+    && payload.subject_id.trim().length <= 255
     ? payload.subject_id.trim()
     : null
   const livenessVerified = payload.liveness_verified === true

@@ -2,7 +2,7 @@
 
 ## Zaroori baat
 
-Attendance Pro khud face matching ya liveness simulate nahi karta. Jab tak koi asal provider is contract ko implement karke configure na ho, face enrollment aur selfie verification available nahi honge. Selfie verification optional hai: face verification ke baghair bhi attendance record ho sakti hai, lekin usay verified nahi maana jayega.
+Attendance Pro khud face matching ya liveness simulate nahi karta. Selfie + GPS mode mein check-in/check-out ke liye active face enrollment, explicit consent, aur provider-verified identity/liveness zaroori hain. Sirf GPS Only mode ya audit kiye gaye admin exemption se face verification bypass ho sakti hai. Provider unavailable ho ya verification fail ho to attendance record nahi banega.
 
 Provider ko waqti private image URLs aur employee/company identifiers milte hain. Provider enable karne se pehle privacy, data processing, retention, data residency aur security ka jaiza zaroor lein.
 
@@ -16,6 +16,7 @@ In secrets ko sirf Supabase Edge Function secrets mein configure karein:
 | `FACE_VERIFICATION_SECRET` | Lamba aur mushkil se guess hone wala shared secret; request bearer authentication aur response HMAC verification ke liye. |
 | `FACE_VERIFICATION_MIN_CONFIDENCE` | Ikhtiyari decimal value `0` se `1` tak; default `0.8` hai. Tasdeeq karein ke provider bhi yehi scale use karta ho. |
 | `ALLOWED_APP_ORIGINS` | Comma se alag kiye gaye exact, trusted browser origins. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase Edge Functions ka server-side key; function `SERVICE_ROLE_KEY` ko fallback ke taur par bhi padh sakta hai. |
 
 In values ko `VITE_` variables mein na rakhein. Supabase service-role key ya provider secret ko browser code, logs, source control, ya support tickets mein kabhi expose na karein.
 
@@ -44,6 +45,8 @@ $secret
 Is command se nikli value ko sirf apne password manager ya private server settings mein save karein. Isay chat, GitHub, frontend `.env`, `VITE_` variable, ya screenshot mein share na karein.
 
 Values Supabase Dashboard ke **Project Settings → Edge Functions → Secrets** mein add karein. `ALLOWED_APP_ORIGINS` mein production domain bilkul wahi hona chahiye jo employee browser mein kholte hain; Vercel preview ka alag domain ho to use bhi alag se add karein.
+
+Is deployment ke liye `FACE_VERIFICATION_URL` ko `https://modern-face-adapter.vercel.app/api/face` par aur production `ALLOWED_APP_ORIGINS` mein `https://attendance-pro-liard.vercel.app` par set karein. Local development ya preview domains sirf tab add karein jab un par bharosa ho.
 
 Deploy karne ke commands:
 
@@ -176,7 +179,7 @@ Har response mein yeh cheezein lazmi hain:
 - Ghair-khaali provider `request_id`, jo 200 characters se zyada na ho. Provider operations ke liye yeh unique hona chahiye.
 - Upar diye gaye action ke mutabiq tamam fields.
 
-Response body ki maximum size 32 KiB hai. Provider requests 15 seconds ke baad timeout ho jati hain. Timeout, invalid signature, purana challenge, missing request ID, ghalat subject, failed liveness, ya kam confidence ko kamyaab verification nahi maana jayega.
+Adapter ko bheje jane wale request aur provider response body dono ki maximum size 32 KiB hai. Enrollment selfie Edge Function ko alag se compressed image ke taur par bheji jati hai aur 1.5 MB tak limit hai. Provider requests 15 seconds ke baad timeout ho jati hain. Timeout, invalid signature, purana challenge, missing request ID, ghalat subject, failed liveness, ya kam confidence ko kamyaab verification nahi maana jayega.
 
 ## Provider aur privacy ki sharaait
 

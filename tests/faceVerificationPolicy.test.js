@@ -41,6 +41,17 @@ test('rejects a provider match for a different subject', () => {
   assert.match(result.failureReason, /different enrolled face template/)
 })
 
+test('rejects provider subject identifiers longer than the enrollment limit', () => {
+  const result = evaluateFaceVerification(
+    { ...validPayload, subject_id: 'x'.repeat(256) },
+    expectedSubjectId,
+    0.8,
+  )
+
+  assert.equal(result.verified, false)
+  assert.equal(result.subjectId, null)
+})
+
 test('rejects missing liveness and confidence below threshold', () => {
   const noLiveness = evaluateFaceVerification(
     { ...validPayload, liveness_verified: false },

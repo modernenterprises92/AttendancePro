@@ -17,10 +17,10 @@ export class FaceProviderError extends Error {
 export function getFaceProviderConfig(): FaceProviderConfig | null {
   const url = Deno.env.get('FACE_VERIFICATION_URL')
   const secret = Deno.env.get('FACE_VERIFICATION_SECRET')
-  const thresholdValue = Deno.env.get('FACE_VERIFICATION_MIN_CONFIDENCE') ?? '0.8'
-  const minimumConfidence = Number(thresholdValue)
+  const thresholdValue = Deno.env.get('FACE_VERIFICATION_MIN_CONFIDENCE')?.trim()
+  const minimumConfidence = thresholdValue ? Number(thresholdValue) : 0.8
 
-  if (!url || !secret || !Number.isFinite(minimumConfidence) || minimumConfidence < 0 || minimumConfidence > 1) {
+  if (!url || !secret || secret.length < 32 || !Number.isFinite(minimumConfidence) || minimumConfidence < 0 || minimumConfidence > 1) {
     return null
   }
 
@@ -46,7 +46,7 @@ function constantTimeEqual(left: string, right: string) {
   return mismatch === 0
 }
 
-async function verifyResponseSignature(secret: string, rawBody: string, signature: string | null) {
+async function verifyResponseSignature(secret: string, rawBody: Uint8Array, signature: string | null) {
   const provided = signature?.match(/^sha256=([0-9a-f]{64})$/i)?.[1]?.toLowerCase()
   if (!provided) throw new FaceProviderError('Face provider response signature is missing or invalid')
 
@@ -57,7 +57,7 @@ async function verifyResponseSignature(secret: string, rawBody: string, signatur
     false,
     ['sign'],
   )
-  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)))
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, rawBody))
   if (!constantTimeEqual(toHex(digest), provided)) {
     throw new FaceProviderError('Face provider response signature did not verify')
   }
@@ -66,9 +66,8 @@ async function verifyResponseSignature(secret: string, rawBody: string, signatur
 async function readBoundedBody(response: Response, maxBytes: number) {
   if (!response.body) throw new FaceProviderError('Face provider response body is missing')
   const reader = response.body.getReader()
-  const decoder = new TextDecoder()
+  const chunks: Uint8Array[] = []
   let totalBytes = 0
-  let body = ''
   while (true) {
     const { done, value } = await reader.read()
     if (done) break
@@ -77,9 +76,15 @@ async function readBoundedBody(response: Response, maxBytes: number) {
       await reader.cancel()
       throw new FaceProviderError('Face provider response exceeds the allowed size')
     }
-    body += decoder.decode(value, { stream: true })
+    chunks.push(value)
   }
-  return body + decoder.decode()
+  const body = new Uint8Array(totalBytes)
+  let offset = 0
+  for (const chunk of chunks) {
+    body.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return body
 }
 
 export async function callFaceProvider(
@@ -89,9 +94,14 @@ export async function callFaceProvider(
 ) {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 15_000)
+  const requestBodyBytes = new TextEncoder().encode(JSON.stringify(requestBody))
+  if (requestBodyBytes.byteLength > 32_768) {
+    clearTimeout(timeout)
+    throw new FaceProviderError('Face provider request exceeds the allowed size', 413)
+  }
 
   let response: Response
-  let rawBody: string
+  let rawBodyBytes: Uint8Array
   try {
     response = await fetch(config.url, {
       method: 'POST',
@@ -99,17 +109,20 @@ export async function callFaceProvider(
         Authorization: `Bearer ${config.secret}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(requestBody),
+      body: requestBodyBytes,
       signal: controller.signal,
     })
     if (!response.ok) {
       throw new FaceProviderError(`Face verification provider returned HTTP ${response.status}`)
     }
-    const declaredLength = Number(response.headers.get('Content-Length') ?? 0)
-    if (declaredLength > 32_768) {
-      throw new FaceProviderError('Face provider response exceeds the allowed size')
+    const declaredLengthHeader = response.headers.get('Content-Length')
+    if (declaredLengthHeader !== null) {
+      const declaredLength = Number(declaredLengthHeader)
+      if (!Number.isSafeInteger(declaredLength) || declaredLength < 0 || declaredLength > 32_768) {
+        throw new FaceProviderError('Face provider response exceeds the allowed size')
+      }
     }
-    rawBody = await readBoundedBody(response, 32_768)
+    rawBodyBytes = await readBoundedBody(response, 32_768)
   } catch (error) {
     if (controller.signal.aborted) {
       throw new FaceProviderError('Face verification provider timed out', 504)
@@ -122,15 +135,15 @@ export async function callFaceProvider(
 
   await verifyResponseSignature(
     config.secret,
-    rawBody,
+    rawBodyBytes,
     response.headers.get('X-Face-Provider-Signature'),
   )
 
   let payload: unknown
   try {
-    payload = JSON.parse(rawBody)
+    payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(rawBodyBytes))
   } catch {
-    throw new FaceProviderError('Face verification provider returned invalid JSON')
+    throw new FaceProviderError('Face verification provider returned invalid UTF-8 JSON')
   }
 
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
@@ -139,8 +152,16 @@ export async function callFaceProvider(
 
   const result = payload as Record<string, unknown>
   const issuedAt = typeof result.issued_at === 'string' ? Date.parse(result.issued_at) : Number.NaN
-  const age = Date.now() - issuedAt
-  if (result.challenge_id !== challengeId || !Number.isFinite(issuedAt) || age < -30_000 || age > 120_000) {
+  const timestampIsRfc3339 = typeof result.issued_at === 'string'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i.test(result.issued_at)
+  const now = Date.now()
+  if (
+    result.challenge_id !== challengeId ||
+    !timestampIsRfc3339 ||
+    !Number.isFinite(issuedAt) ||
+    issuedAt < now - 120_000 ||
+    issuedAt > now + 30_000
+  ) {
     throw new FaceProviderError('Face provider response is expired or does not match this request')
   }
   if (typeof result.request_id !== 'string' || !result.request_id.trim() || result.request_id.length > 200) {

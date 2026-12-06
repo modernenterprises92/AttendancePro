@@ -2,18 +2,98 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { callFaceProvider, FaceProviderError, getFaceProviderConfig } from './faceProvider.ts'
 import { evaluateFaceVerification } from './verificationPolicy.js'
 
-function getCorsHeaders(request: Request) {
-  const allowedOrigins = (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')
+class RequestBodyError extends Error {
+  status: number
+
+  constructor(message: string, status = 400) {
+    super(message)
+    this.name = 'RequestBodyError'
+    this.status = status
+  }
+}
+
+function getAllowedAppOrigins() {
+  return (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)
+}
+
+function getCorsHeaders(request: Request, allowedOrigins = getAllowedAppOrigins()) {
   const origin = request.headers.get('Origin') ?? ''
-  const allowedOrigin = allowedOrigins.includes(origin) ? origin : ''
   return {
-    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Origin': allowedOrigins.includes(origin) ? origin : '',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
   }
+}
+
+function isAllowedRequestOrigin(request: Request, allowedOrigins = getAllowedAppOrigins()) {
+  const origin = request.headers.get('Origin')
+  return !origin || allowedOrigins.includes(origin)
+}
+
+function getServiceRoleKey() {
+  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SERVICE_ROLE_KEY')
+}
+
+function safeErrorMessage(error: unknown) {
+  let message = error instanceof Error ? error.message : 'The request could not be completed'
+  for (const secret of [
+    Deno.env.get('FACE_VERIFICATION_SECRET'),
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),
+    Deno.env.get('SERVICE_ROLE_KEY'),
+  ]) {
+    if (secret) message = message.replaceAll(secret, '[redacted]')
+  }
+  return message.replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted URL]').slice(0, 500)
+}
+
+async function readJsonRequestBody(request: Request, maximumBytes: number): Promise<Record<string, unknown>> {
+  const declaredLength = request.headers.get('Content-Length')
+  if (declaredLength !== null) {
+    if (!/^\d+$/.test(declaredLength)) {
+      throw new RequestBodyError('Invalid Content-Length header')
+    }
+    const length = Number(declaredLength)
+    if (!Number.isSafeInteger(length) || length > maximumBytes) {
+      throw new RequestBodyError('Request body exceeds the allowed size', 413)
+    }
+  }
+
+  if (!request.body) throw new RequestBodyError('A JSON request body is required')
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let totalBytes = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    totalBytes += value.byteLength
+    if (totalBytes > maximumBytes) {
+      await reader.cancel()
+      throw new RequestBodyError('Request body exceeds the allowed size', 413)
+    }
+    chunks.push(value)
+  }
+
+  const bytes = new Uint8Array(totalBytes)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+  } catch {
+    throw new RequestBodyError('Request body must contain valid JSON')
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new RequestBodyError('A JSON object is required')
+  }
+  return parsed as Record<string, unknown>
 }
 
 function jsonResponse(body: Record<string, unknown>, status: number, headers: HeadersInit) {
@@ -24,19 +104,22 @@ function jsonResponse(body: Record<string, unknown>, status: number, headers: He
 }
 
 Deno.serve(async (request) => {
-  const corsHeaders = getCorsHeaders(request)
-  if (
-    (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '').trim() &&
-    request.headers.get('Origin') &&
-    !corsHeaders['Access-Control-Allow-Origin']
-  ) {
+  const allowedOrigins = getAllowedAppOrigins()
+  const corsHeaders = getCorsHeaders(request, allowedOrigins)
+  const origin = request.headers.get('Origin')
+  if (request.method === 'OPTIONS') {
+    if (!origin || !allowedOrigins.includes(origin)) {
+      return jsonResponse({ error: 'Origin not allowed' }, 403, corsHeaders)
+    }
+    return new Response('ok', { headers: corsHeaders })
+  }
+  if (!isAllowedRequestOrigin(request, allowedOrigins)) {
     return jsonResponse({ error: 'Origin not allowed' }, 403, corsHeaders)
   }
-  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, corsHeaders)
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
-  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  const serviceRoleKey = getServiceRoleKey()
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
   const authorization = request.headers.get('Authorization')
   if (!supabaseUrl || !serviceRoleKey || !anonKey) {
@@ -51,9 +134,12 @@ Deno.serve(async (request) => {
     const { data: userData, error: userError } = await userClient.auth.getUser()
     if (userError || !userData.user) return jsonResponse({ error: 'Invalid session' }, 401, corsHeaders)
 
-    const body = await request.json()
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return jsonResponse({ error: 'A JSON request body is required' }, 400, corsHeaders)
+    let body: Record<string, unknown>
+    try {
+      body = await readJsonRequestBody(request, 32_768)
+    } catch (bodyError) {
+      if (!(bodyError instanceof RequestBodyError)) throw bodyError
+      return jsonResponse({ error: bodyError.message, code: 'INVALID_REQUEST_BODY' }, bodyError.status, corsHeaders)
     }
 
     const admin = createClient(supabaseUrl, serviceRoleKey)
@@ -121,7 +207,7 @@ Deno.serve(async (request) => {
     if (attempt.expires_at <= new Date().toISOString()) {
       return jsonResponse({ error: 'Attendance attempt has expired' }, 410, corsHeaders)
     }
-    if (!['VERIFYING', 'REJECTED'].includes(attempt.state)) {
+    if (!['VERIFYING', 'REJECTED', 'VERIFIED'].includes(attempt.state)) {
       return jsonResponse({ error: 'Attendance attempt is not awaiting face verification' }, 409, corsHeaders)
     }
 
@@ -200,6 +286,9 @@ Deno.serve(async (request) => {
         minimum_confidence_used: verification.minimum_confidence_used,
         request_id: verification.provider_request_id,
       }, 200, corsHeaders)
+    }
+    if (attempt.state === 'VERIFIED') {
+      return jsonResponse({ error: 'Verified attendance attempt has incomplete verification evidence' }, 409, corsHeaders)
     }
 
     const retryCutoff = new Date(Date.now() - 60_000).toISOString()
@@ -349,7 +438,11 @@ Deno.serve(async (request) => {
       failure_reason: verified ? null : failureReason,
     }, 200, corsHeaders)
   } catch (error) {
-    console.error('Attendance attempt verification failed', error)
-    return jsonResponse({ error: 'Unable to verify attendance attempt' }, 500, corsHeaders)
+    const message = safeErrorMessage(error)
+    console.error('Attendance attempt verification failed', message)
+    return jsonResponse({
+      error: message,
+      code: error instanceof FaceProviderError ? 'FACE_PROVIDER_ERROR' : 'ATTENDANCE_VERIFICATION_FAILED',
+    }, error instanceof FaceProviderError ? error.status : 500, corsHeaders)
   }
 })

@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 import { useTheme } from '../context/ThemeContext'
 import AppIcon from '../components/AppIcon'
+import BrandLogo from '../components/BrandLogo'
 
 export default function AppLayout() {
   const {
@@ -48,12 +49,8 @@ export default function AppLayout() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex">
       <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white px-5 py-6 dark:border-slate-800 dark:bg-slate-900 md:flex md:flex-col">
-        <Link to="/app" className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-500 text-sm font-bold">AP</span>
-          <span>
-            <span className="block font-bold tracking-tight">Attendance Pro</span>
-            <span className="block text-xs text-slate-400">Enterprise workspace</span>
-          </span>
+        <Link to="/app">
+          <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-10 w-10" />
         </Link>
         {memberships.length > 1 && (
           <label className="mt-7 block text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -101,9 +98,8 @@ export default function AppLayout() {
       <div className="min-w-0 flex-1">
         <header className="border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 md:hidden">
           <div className="flex items-center justify-between gap-3">
-            <Link to="/app" className="flex min-w-0 items-center gap-2">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-cyan-500 text-xs font-bold">AP</span>
-              <span className="truncate font-bold">Attendance Pro</span>
+            <Link to="/app" className="min-w-0">
+              <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-9 w-9" />
             </Link>
             <div className="flex shrink-0 gap-2">
               <button type="button" onClick={toggleTheme} className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">

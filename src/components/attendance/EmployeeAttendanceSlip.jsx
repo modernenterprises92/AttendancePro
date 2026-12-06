@@ -97,14 +97,19 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
     doc.setFontSize(10)
     doc.text(`Employee: ${employee.full_name || 'Employee'} · ${employee.employee_code || ''}`, 14, 27)
     doc.text(`Month: ${monthLabel} · Company timezone: ${timeZone}`, 14, 34)
-    doc.text(
+    const summaryLines = doc.splitTextToSize(
       `Recorded days: ${records.length} · ${Object.entries(totals).map(([status, count]) => `${status}: ${count}`).join(' · ')}`,
-      14,
-      41,
+      180,
     )
-    doc.text('Only saved attendance records are listed; dates without a record are not inferred as absences.', 14, 48)
+    doc.text(summaryLines, 14, 41)
+    const noteY = 41 + summaryLines.length * 5
+    const noteLines = doc.splitTextToSize(
+      'Only saved attendance records are listed; dates without a record are not inferred as absences.',
+      180,
+    )
+    doc.text(noteLines, 14, noteY)
     autoTable(doc, {
-      startY: 54,
+      startY: noteY + noteLines.length * 5 + 2,
       head: [['Date', 'Status', 'Check-in', 'Check-out']],
       body: records.map((record) => [
         record.attendance_date,

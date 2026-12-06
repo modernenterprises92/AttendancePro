@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
+import BrandLogo from '../../components/BrandLogo'
 
 const loginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address'),
@@ -95,13 +96,7 @@ export default function LoginPage() {
       <section className="relative hidden overflow-hidden bg-slate-900 px-12 py-10 lg:flex lg:flex-col lg:justify-between">
         <div className="absolute inset-0" style={{ background: 'linear-gradient(145deg, #eff6ff 0%, #ffffff 58%, #eaf2ff 100%)' }} />
         <div className="relative">
-          <div className="flex items-center gap-3">
-            <div className="grid h-11 w-11 place-items-center rounded-xl bg-cyan-500 text-base font-bold">AP</div>
-            <div>
-              <p className="font-bold tracking-tight text-slate-100">Attendance Pro</p>
-              <p className="text-xs text-slate-400">Enterprise workspace</p>
-            </div>
-          </div>
+          <BrandLogo tone="dark" />
           <div className="mt-28 max-w-xl">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">One connected workspace</p>
             <h1 className="mt-5 text-5xl font-bold leading-tight tracking-tight text-slate-100">
@@ -118,9 +113,8 @@ export default function LoginPage() {
       <section className="flex min-h-screen items-center justify-center px-5 py-10">
         <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl sm:p-8">
           <div className="mb-8">
-            <div className="mb-6 flex items-center gap-3 lg:hidden">
-              <div className="grid h-10 w-10 place-items-center rounded-xl bg-cyan-500 text-sm font-bold">AP</div>
-              <p className="font-bold">Attendance Pro</p>
+            <div className="mb-6 lg:hidden">
+              <BrandLogo tone="light" iconClassName="h-10 w-10" />
             </div>
             <p className="text-sm font-semibold uppercase tracking-[0.16em] text-cyan-400">Welcome back</p>
             <h1 className="mt-2 text-3xl font-bold">Sign in</h1>

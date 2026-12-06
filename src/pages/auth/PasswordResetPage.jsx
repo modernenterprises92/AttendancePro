@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { Link, useNavigate } from 'react-router-dom'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
+import BrandLogo from '../../components/BrandLogo'
 
 const emailSchema = z.object({
   email: z.string().trim().email('Enter a valid email address'),
@@ -183,8 +184,8 @@ export default function PasswordResetPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-950 px-5 py-10 text-slate-100">
       <section className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl sm:p-8">
-        <Link className="mb-8 inline-block text-sm font-semibold text-cyan-400 hover:text-cyan-300" to="/">
-          Attendance Pro
+        <Link className="mb-8 inline-block" to="/">
+          <BrandLogo tone="light" />
         </Link>
         {user ? <SetPassword /> : <RequestPasswordReset sessionError={sessionError} />}
       </section>

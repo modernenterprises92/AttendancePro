@@ -14,6 +14,7 @@ export default function PayrollPage() {
   const [editingRecord, setEditingRecord] = useState(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const selectedPeriodStatus = periods.find((period) => period.id === selectedPeriod)?.status
 
   async function loadData() {
     if (!companyId) return
@@ -123,6 +124,32 @@ export default function PayrollPage() {
     else {
       setSuccess('Payroll period locked.')
       await loadData()
+    }
+  }
+
+  async function unlockPeriod() {
+    if (!selectedPeriod || selectedPeriodStatus !== 'LOCKED') return
+    if (!window.confirm('Unlock this payroll period? Employee payslips will be hidden until it is locked again.')) return
+    const reason = window.prompt('Enter an unlock reason (5-500 characters).')
+    if (reason === null) return
+    setError('')
+    setSuccess('')
+    const normalizedReason = reason.trim()
+    if (normalizedReason.length < 5 || normalizedReason.length > 500) {
+      setError('Unlock reason must be between 5 and 500 characters.')
+      return
+    }
+
+    const { error: rpcError } = await supabase.rpc('unlock_payroll_period', {
+      p_company_id: companyId,
+      p_payroll_period_id: selectedPeriod,
+      p_reason: normalizedReason,
+    })
+    if (rpcError) setError(rpcError.message)
+    else {
+      setSuccess('Payroll period unlocked. Existing records were preserved; lock it again after reviewing your changes.')
+      await loadData()
+      await loadRecords(selectedPeriod)
     }
   }
 
@@ -312,11 +339,18 @@ export default function PayrollPage() {
               </button>
             ))}
             {selectedPeriod && (
-              <div className="mt-4 flex gap-2">
-                <button type="button" onClick={calculate} className="rounded-lg bg-cyan-500 px-3 py-2 text-sm font-semibold text-slate-950">Calculate</button>
-                <button type="button" onClick={lockPeriod} className="rounded-lg border border-amber-700 px-3 py-2 text-sm text-amber-300">Lock period</button>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {selectedPeriodStatus === 'LOCKED' ? (
+                  <button type="button" onClick={unlockPeriod} className="rounded-lg border border-amber-700 px-3 py-2 text-sm text-amber-300">Unlock period</button>
+                ) : (
+                  <>
+                    <button type="button" onClick={calculate} className="rounded-lg bg-cyan-500 px-3 py-2 text-sm font-semibold text-slate-950">Calculate</button>
+                    <button type="button" onClick={lockPeriod} className="rounded-lg border border-amber-700 px-3 py-2 text-sm text-amber-300">Lock period</button>
+                  </>
+                )}
               </div>
             )}
+            {selectedPeriod && <p className="mt-2 text-xs text-slate-500">Unlock requires an audit reason and is blocked when payroll has a payment or issued payslip.</p>}
             {records.length === 0 ? (
               <p className="mt-5 text-sm text-slate-400">
                 {selectedPeriod

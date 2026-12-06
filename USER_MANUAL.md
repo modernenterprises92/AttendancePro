@@ -215,7 +215,14 @@ Leave type ka **Paid** flag save hota hai, lekin current payroll calculation sal
 
 Office teams planned personal ya travel leave pehle maangein. Site aur field teams reason mein coverage handoff ka kaam ka vivaran dein aur site supervisor se coordination karein. Bimari ya emergency mein supervisor ko jaldi batayein aur company policy ke mutabik jald se jald request submit karein.
 
-### 2.9 Biometric privacy, storage, aur retention
+### 2.9 Payroll period lock aur audited unlock
+
+1. **Payroll** mein sahi company aur period select karein. Pehle calculation aur records review karein, phir **Lock period** use karein. Locked period ke employees ko **My payslips** mein PDF milti hai.
+2. Galti se lock hua period kholna ho to **Unlock period** dabakar 5-500 characters ka reason dein. Unlock ke baad existing payroll records preserve hote hain; records hon to period `CALCULATED`, records na hon to `DRAFT` state mein aata hai.
+3. Unlock aur reason audit log mein record hote hain. Period mein salary payment ya issued payslip ho to unlock block hota hai. Unlock ke baad employees ko payslip tab tak nahi dikhegi jab tak admin period dobara lock na kare.
+4. Har unlock ke baad records review/calculate karein aur sahi hone par period dobara lock karein. Payment ho chuka ho ya payslip issue ho chuki ho to direct SQL se status na badlein; finance/admin review ke mutabik correction karein.
+
+### 2.10 Biometric privacy, storage, aur retention
 
 - Enrollment aur attendance ke liye sambandhit UI mein dikhaya gaya spasht consent zaroori hai. Admin enrollment mein admin ko confirm karna hota hai ki employee ne consent diya hai.
 - Provider ek subject identifier deta hai, jisse aage ki verification requests match hoti hain. App identifier aur verification metadata store karta hai, provider ka biometric template nahi. Template storage aur deletion provider sambhalta hai.

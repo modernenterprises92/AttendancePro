@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getSupabaseFunctionErrorDetails } from '../../lib/functionError'
 import { useAuth } from '../../context/useAuth'
 
 let checkoutScriptPromise
+
+async function getBillingFunctionErrorMessage(error, fallback) {
+  const details = await getSupabaseFunctionErrorDetails(error)
+  if (typeof details?.error === 'string' && details.error.trim()) return details.error
+  if (typeof details?.message === 'string' && details.message.trim()) return details.message
+  return typeof error?.message === 'string' && error.message.trim()
+    ? error.message
+    : fallback
+}
 
 function loadRazorpayCheckout() {
   if (window.Razorpay) return Promise.resolve()
@@ -84,7 +94,9 @@ export default function SubscriptionPage() {
       const { data: order, error: orderError } = await supabase.functions.invoke('create-razorpay-order', {
         body: { company_id: companyId, plan_code: plan.code },
       })
-      if (orderError) throw orderError
+      if (orderError) {
+        throw new Error(await getBillingFunctionErrorMessage(orderError, 'Could not create the payment order.'))
+      }
       if (!order?.order_id || !order?.amount || !order?.currency || !order?.key_id) {
         throw new Error('The server returned an incomplete Razorpay order.')
       }
@@ -111,7 +123,9 @@ export default function SubscriptionPage() {
                 razorpay_signature: response.razorpay_signature,
               },
             })
-            if (verifyError) throw verifyError
+            if (verifyError) {
+              throw new Error(await getBillingFunctionErrorMessage(verifyError, 'Payment verification did not complete.'))
+            }
             setSuccess('Payment verified. Your subscription is now active.')
             setCheckoutMessage('')
             await loadData()

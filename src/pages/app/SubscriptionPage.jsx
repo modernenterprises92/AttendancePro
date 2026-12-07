@@ -1,58 +1,152 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
+
+let checkoutScriptPromise
+
+function loadRazorpayCheckout() {
+  if (window.Razorpay) return Promise.resolve()
+  if (checkoutScriptPromise) return checkoutScriptPromise
+
+  checkoutScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.async = true
+    script.onload = () => resolve()
+    script.onerror = () => {
+      checkoutScriptPromise = undefined
+      reject(new Error('Razorpay Checkout could not be loaded. Check your connection and try again.'))
+    }
+    document.head.appendChild(script)
+  })
+  return checkoutScriptPromise
+}
 
 export default function SubscriptionPage() {
   const { activeMembership } = useAuth()
   const companyId = activeMembership?.company_id
+  const isCompanyAdmin = activeMembership?.role === 'COMPANY_ADMIN'
   const [plans, setPlans] = useState([])
   const [usage, setUsage] = useState(null)
   const [settings, setSettings] = useState(null)
   const [payments, setPayments] = useState([])
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [checkoutMessage, setCheckoutMessage] = useState('')
+  const [busyPlanCode, setBusyPlanCode] = useState('')
+  const [isLoading, setIsLoading] = useState(true)
 
-  async function loadData() {
-    if (!companyId) return
+  const loadData = useCallback(async () => {
+    if (!companyId) {
+      setPlans([])
+      setPayments([])
+      setIsLoading(false)
+      return
+    }
     setError('')
-    const [planResult, usageResult, settingsResult, paymentResult] = await Promise.all([
-      supabase.from('subscription_plans').select('id,name,code,pricing_model,monthly_price_minor,currency,per_employee_price_minor,employee_limit,trial_days,features').eq('is_active', true).order('monthly_price_minor'),
-      supabase.rpc('get_company_usage', { p_company_id: companyId }),
-      supabase.from('company_settings').select('brand_name,logo_url,brand_color,login_tagline,white_label_enabled').eq('company_id', companyId).maybeSingle(),
-      supabase.from('payments').select('id,provider,amount_minor,currency,status,paid_at,created_at').eq('company_id', companyId).order('created_at', { ascending: false }),
-    ])
-    setPlans(planResult.data ?? [])
-    setUsage(usageResult.data ?? null)
-    setSettings(settingsResult.data ?? null)
-    setPayments(paymentResult.data ?? [])
-  }
-
-  useEffect(() => {
-    if (!companyId) return
-    Promise.all([
-      supabase.from('subscription_plans').select('id,name,code,pricing_model,monthly_price_minor,currency,per_employee_price_minor,employee_limit,trial_days,features').eq('is_active', true).order('monthly_price_minor'),
-      supabase.rpc('get_company_usage', { p_company_id: companyId }),
-      supabase.from('company_settings').select('brand_name,logo_url,brand_color,login_tagline,white_label_enabled').eq('company_id', companyId).maybeSingle(),
-      supabase.from('payments').select('id,provider,amount_minor,currency,status,paid_at,created_at').eq('company_id', companyId).order('created_at', { ascending: false }),
-    ]).then(([planResult, usageResult, settingsResult, paymentResult]) => {
+    setIsLoading(true)
+    try {
+      const [planResult, usageResult, settingsResult, paymentResult] = await Promise.all([
+        supabase.from('subscription_plans').select('id,name,code,pricing_model,monthly_price_minor,currency,per_employee_price_minor,employee_limit,trial_days,features').eq('is_active', true).order('monthly_price_minor'),
+        supabase.rpc('get_company_usage', { p_company_id: companyId }),
+        supabase.from('company_settings').select('brand_name,logo_url,brand_color,login_tagline,white_label_enabled').eq('company_id', companyId).maybeSingle(),
+        supabase.from('subscription_payment_orders').select('id,plan_code,amount_paise,currency,status,razorpay_order_id,created_at').eq('company_id', companyId).order('created_at', { ascending: false }),
+      ])
+      const resultError = planResult.error || usageResult.error || settingsResult.error || paymentResult.error
+      if (resultError) throw resultError
       setPlans(planResult.data ?? [])
       setUsage(usageResult.data ?? null)
       setSettings(settingsResult.data ?? null)
       setPayments(paymentResult.data ?? [])
-    })
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load subscription details.')
+    } finally {
+      setIsLoading(false)
+    }
   }, [companyId])
 
-  async function requestPlan(planId) {
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  async function startCheckout(plan) {
     setError('')
     setSuccess('')
-    const { error: rpcError } = await supabase.rpc('change_company_subscription', {
-      p_company_id: companyId,
-      p_plan_id: planId,
-    })
-    if (rpcError) setError(rpcError.message)
-    else {
-      setSuccess('Subscription change is recorded. Payment verification is required before activation.')
-      await loadData()
+    setCheckoutMessage('')
+    setBusyPlanCode(plan.code)
+    let verificationInProgress = false
+    let paymentFailed = false
+    try {
+      const publicKeyId = import.meta.env.VITE_RAZORPAY_KEY_ID
+      if (!publicKeyId) throw new Error('Checkout is not configured. Set VITE_RAZORPAY_KEY_ID and reload the app.')
+      await loadRazorpayCheckout()
+
+      const { data: order, error: orderError } = await supabase.functions.invoke('create-razorpay-order', {
+        body: { company_id: companyId, plan_code: plan.code },
+      })
+      if (orderError) throw orderError
+      if (!order?.order_id || !order?.amount || !order?.currency || !order?.key_id) {
+        throw new Error('The server returned an incomplete Razorpay order.')
+      }
+      if (order.key_id !== publicKeyId) {
+        throw new Error('The configured Razorpay public key does not match the billing server.')
+      }
+
+      const checkout = new window.Razorpay({
+        key: publicKeyId,
+        order_id: order.order_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'Attendance Pro Enterprise',
+        description: `${plan.name} subscription`,
+        handler: async (response) => {
+          verificationInProgress = true
+          setCheckoutMessage('Payment received. Verifying securely...')
+          try {
+            const { error: verifyError } = await supabase.functions.invoke('verify-razorpay-payment', {
+              body: {
+                company_id: companyId,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              },
+            })
+            if (verifyError) throw verifyError
+            setSuccess('Payment verified. Your subscription is now active.')
+            setCheckoutMessage('')
+            await loadData()
+          } catch (verificationError) {
+            setError(verificationError instanceof Error
+              ? verificationError.message
+              : 'Payment verification did not complete. The webhook will also update your subscription after capture.')
+            setCheckoutMessage('')
+          } finally {
+            verificationInProgress = false
+            setBusyPlanCode('')
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            if (!verificationInProgress && !paymentFailed) {
+              setCheckoutMessage('Checkout was closed before payment completion.')
+              setBusyPlanCode('')
+            }
+          },
+        },
+        theme: { color: '#06b6d4' },
+      })
+      checkout.on('payment.failed', (response) => {
+        paymentFailed = true
+        setError(response?.error?.description || 'Payment was not completed. You can try again.')
+        setCheckoutMessage('')
+        setBusyPlanCode('')
+      })
+      checkout.open()
+      setCheckoutMessage('Complete your payment in the secure Razorpay window.')
+    } catch (checkoutError) {
+      setError(checkoutError instanceof Error ? checkoutError.message : 'Unable to start checkout. Please try again.')
+      setCheckoutMessage('')
+      setBusyPlanCode('')
     }
   }
 
@@ -90,6 +184,7 @@ export default function SubscriptionPage() {
 
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {success && <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
+        {checkoutMessage && <div role="status" aria-live="polite" className="mt-5 rounded-lg border border-cyan-800 bg-cyan-950/40 p-3 text-sm text-cyan-200">{checkoutMessage}</div>}
 
         {usage && (
           <section className="mt-6 grid gap-4 md:grid-cols-4">
@@ -102,8 +197,13 @@ export default function SubscriptionPage() {
 
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-xl font-semibold">Available plans</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {plans.map((plan) => (
+          {isLoading ? (
+            <p role="status" className="mt-4 text-sm text-slate-400">Loading subscription details...</p>
+          ) : plans.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-400">No active plans are available.</p>
+          ) : (
+            <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {plans.map((plan) => (
               <article key={plan.id} className="rounded-xl border border-slate-700 p-5">
                 <p className="text-lg font-semibold">{plan.name}</p>
                 <p className="mt-2 text-2xl font-bold">
@@ -112,11 +212,20 @@ export default function SubscriptionPage() {
                     : formatMinor(plan.monthly_price_minor, plan.currency)}
                 </p>
                 <p className="mt-2 text-sm text-slate-400">{plan.employee_limit ? `Up to ${plan.employee_limit} employees` : 'Unlimited employee pricing'}</p>
-                <button type="button" onClick={() => requestPlan(plan.id)} className="mt-4 w-full rounded-lg border border-cyan-700 px-3 py-2 text-sm font-semibold text-cyan-300">Request plan change</button>
+                <button
+                  type="button"
+                  onClick={() => startCheckout(plan)}
+                  disabled={!isCompanyAdmin || Boolean(busyPlanCode)}
+                  className="mt-4 w-full rounded-lg border border-cyan-700 px-3 py-2 text-sm font-semibold text-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {busyPlanCode === plan.code ? 'Opening secure checkout...' : 'Subscribe and pay'}
+                </button>
               </article>
-            ))}
-          </div>
-          <p className="mt-4 text-xs text-slate-500">No payment is activated automatically. A configured, server-verified payment provider is required.</p>
+              ))}
+            </div>
+          )}
+          {!isCompanyAdmin && <p className="mt-4 text-xs text-amber-300">Only an active company administrator can purchase a subscription.</p>}
+          <p className="mt-4 text-xs text-slate-500">Plan price is calculated on the server. Your subscription is activated only after Razorpay confirms payment.</p>
         </section>
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
@@ -133,14 +242,16 @@ export default function SubscriptionPage() {
 
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <h2 className="text-xl font-semibold">Payment history</h2>
-            {payments.length === 0 ? (
+            {isLoading ? (
+              <p role="status" className="mt-4 text-sm text-slate-400">Loading payment history...</p>
+            ) : payments.length === 0 ? (
               <p className="mt-4 text-sm text-slate-400">No payments recorded.</p>
             ) : (
               <div className="mt-4 space-y-3">
                 {payments.map((payment) => (
                   <article key={payment.id} className="flex items-center justify-between rounded-lg border border-slate-800 p-4">
-                    <div><p className="font-semibold">{payment.provider || 'No provider'}</p><p className="text-xs text-slate-400">{new Date(payment.created_at).toLocaleString()}</p></div>
-                    <div className="text-right"><p>{formatMinor(payment.amount_minor, payment.currency)}</p><p className="text-xs text-slate-400">{payment.status}</p></div>
+                    <div><p className="font-semibold">{payment.plan_code}</p><p className="text-xs text-slate-400">{new Date(payment.created_at).toLocaleString()}</p></div>
+                    <div className="text-right"><p>{formatMinor(payment.amount_paise, payment.currency)}</p><p className="text-xs text-slate-400">{payment.status}</p></div>
                   </article>
                 ))}
               </div>

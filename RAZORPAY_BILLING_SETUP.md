@@ -9,6 +9,8 @@ In the Razorpay Dashboard, create API keys in **Test Mode** first. Configure the
 - `RAZORPAY_WEBHOOK_SECRET` — a strong, independently generated webhook secret; it is not the API key secret.
 - `ALLOWED_APP_ORIGINS` — comma-separated exact origins allowed to call the browser-facing functions, for example `https://billing.example.com,http://localhost:5173`.
 
+The order endpoint rejects plan totals below 100 paise. If an API key secret has ever been pasted into a chat, ticket, or source file, revoke it in Razorpay and configure a newly generated key pair instead.
+
 Set them with the Supabase CLI without committing them:
 
 ```powershell
@@ -17,13 +19,20 @@ supabase secrets set RAZORPAY_KEY_ID=rzp_test_replace_me RAZORPAY_KEY_SECRET=rep
 
 Supabase provides `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` to deployed functions. For self-hosted Supabase, provide those server environment variables as well.
 
-The Vite frontend requires only the public key ID:
+Other project Edge Function settings:
+
+- `FACE_VERIFICATION_URL` and `FACE_VERIFICATION_SECRET` — required only when the external face-verification provider is enabled. The URL must use HTTPS and the secret must be at least 32 characters.
+- `FACE_VERIFICATION_MIN_CONFIDENCE` — optional threshold from `0` to `1`; defaults to `0.8`.
+
+The Vite frontend build environment requires `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to connect to Supabase, plus the public Razorpay key ID:
 
 ```env
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_ANON_KEY=<supabase-publishable-or-anon-key>
 VITE_RAZORPAY_KEY_ID=rzp_test_replace_me
 ```
 
-Set this in the frontend build environment and rebuild/redeploy the frontend. Never set `RAZORPAY_KEY_SECRET` or `RAZORPAY_WEBHOOK_SECRET` in a `VITE_` variable, frontend file, or browser-visible environment.
+Set these in the frontend build environment and rebuild/redeploy the frontend. Never put the Supabase service-role key, `RAZORPAY_KEY_SECRET`, or `RAZORPAY_WEBHOOK_SECRET` in a `VITE_` variable, frontend file, or browser-visible environment. The Supabase publishable/anon key and Razorpay key ID are public client keys, not secrets.
 
 ## Deploy functions
 

@@ -118,8 +118,8 @@ Deno.serve(async (request) => {
       if (employeeError) throw employeeError
       amountPaise = plan.per_employee_price_minor * (count ?? 0)
     }
-    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
-      return jsonResponse({ error: 'This plan has no payable amount for the current company usage' }, 400, cors.headers)
+    if (!Number.isSafeInteger(amountPaise) || amountPaise < 100) {
+      return jsonResponse({ error: 'The plan amount must be at least 100 paise for the current company usage' }, 400, cors.headers)
     }
     const currency = plan.currency
     if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) {

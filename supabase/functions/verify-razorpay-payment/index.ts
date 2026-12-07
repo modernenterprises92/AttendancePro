@@ -136,6 +136,9 @@ Deno.serve(async (request) => {
       .maybeSingle()
     if (orderError) throw orderError
     if (!paymentOrder) return jsonResponse({ error: 'Payment order not found for this company' }, 404, cors.headers)
+    if (!Number.isSafeInteger(paymentOrder.amount_paise) || paymentOrder.amount_paise < 100) {
+      return jsonResponse({ error: 'This payment order is below the minimum payable amount' }, 400, cors.headers)
+    }
 
     const expectedSignature = await hmacSha256Hex(keySecret, `${orderId}|${paymentId}`)
     if (!constantTimeEqual(expectedSignature, signature.toLowerCase())) {

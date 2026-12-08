@@ -32,6 +32,19 @@ export default function PayrollPage() {
   const [employees, setEmployees] = useState([])
   const [salaryStructures, setSalaryStructures] = useState([])
   const [salaryAdvances, setSalaryAdvances] = useState([])
+  const [advanceBalances, setAdvanceBalances] = useState([])
+  const [advanceBalancesPeriodId, setAdvanceBalancesPeriodId] = useState('')
+  const [advanceBalanceError, setAdvanceBalanceError] = useState('')
+  const [advanceBalanceVersion, setAdvanceBalanceVersion] = useState(0)
+  const [advanceCapDrafts, setAdvanceCapDrafts] = useState({})
+  const [savingAdvanceCapEmployeeId, setSavingAdvanceCapEmployeeId] = useState('')
+  const [ledgerEmployeeId, setLedgerEmployeeId] = useState('')
+  const [advanceLedgerRows, setAdvanceLedgerRows] = useState([])
+  const [advanceLedgerError, setAdvanceLedgerError] = useState('')
+  const [loadingAdvanceLedger, setLoadingAdvanceLedger] = useState(false)
+  const [advanceFormEmployeeId, setAdvanceFormEmployeeId] = useState('')
+  const [advanceFormAmount, setAdvanceFormAmount] = useState('')
+  const [advanceFormPaidOn, setAdvanceFormPaidOn] = useState(defaultAdvancePaidOn)
   const [selectedPeriod, setSelectedPeriod] = useState('')
   const [records, setRecords] = useState([])
   const [attendanceRows, setAttendanceRows] = useState([])
@@ -51,6 +64,8 @@ export default function PayrollPage() {
   const selectedPeriodStatus = selectedPeriodData?.status
   const visibleAttendanceRows = attendanceRowsPeriodId === selectedPeriod ? attendanceRows : []
   const visibleAttendanceReportError = attendanceRowsPeriodId === selectedPeriod ? attendanceReportError : ''
+  const visibleAdvanceBalances = advanceBalancesPeriodId === selectedPeriod ? advanceBalances : []
+  const visibleAdvanceBalanceError = advanceBalancesPeriodId === selectedPeriod ? advanceBalanceError : ''
   const visiblePeriods = periods.filter((period) => (
     periodFilter === 'ARCHIVED' ? period.is_archived : !period.is_archived
   ))
@@ -61,6 +76,15 @@ export default function PayrollPage() {
   )
   const canViewSelectedPayslips = selectedPeriodStatus === 'LOCKED'
   const activeEmployees = employees.filter((employee) => employee.employment_status === 'ACTIVE')
+  const advanceSalaryForForm = salaryStructures.find((structure) => (
+    structure.employee_id === advanceFormEmployeeId
+    && structure.effective_from <= advanceFormPaidOn
+    && (!structure.effective_to || structure.effective_to >= advanceFormPaidOn)
+  ))
+  const advanceFormAmountMinor = Math.round(Number(advanceFormAmount || 0) * 100)
+  const advanceExceedsSalary = Boolean(
+    advanceSalaryForForm && advanceFormAmountMinor > advanceSalaryForForm.base_amount_minor,
+  )
 
   const loadData = useCallback(async () => {
     if (!companyId) {
@@ -145,6 +169,34 @@ export default function PayrollPage() {
       })
     return () => { active = false }
   }, [selectedPeriod, companyId, periods])
+
+  useEffect(() => {
+    let active = true
+    if (!companyId || !selectedPeriod) return () => { active = false }
+
+    supabase.rpc('get_payroll_advance_balances', {
+      p_company_id: companyId,
+      p_payroll_period_id: selectedPeriod,
+    }).then(({ data, error: balanceError }) => {
+      if (!active) return
+      if (balanceError) {
+        setAdvanceBalanceError(balanceError.message)
+        setAdvanceBalances([])
+      } else {
+        const rows = data ?? []
+        setAdvanceBalanceError('')
+        setAdvanceBalances(rows)
+        setAdvanceCapDrafts(Object.fromEntries(rows.map((row) => [
+          row.employee_id,
+          row.monthly_recovery_cap_minor == null
+            ? ''
+            : (Number(row.monthly_recovery_cap_minor) / 100).toFixed(2),
+        ])))
+      }
+      setAdvanceBalancesPeriodId(selectedPeriod)
+    })
+    return () => { active = false }
+  }, [companyId, selectedPeriod, advanceBalanceVersion])
 
   async function createPeriod(event) {
     event.preventDefault()
@@ -285,32 +337,122 @@ export default function PayrollPage() {
     const form = new FormData(formElement)
     const amount = Number(form.get('amount') || 0)
     const amountMinor = Math.round(amount * 100)
+    const employeeId = form.get('employeeId')?.toString()
+    const paidOn = form.get('paidOn')?.toString()
     if (!Number.isFinite(amount) || amountMinor <= 0) {
       setError('Enter an advance amount greater than zero.')
       return
     }
+    const employeeSalary = salaryStructures.find((structure) => (
+      structure.employee_id === employeeId
+      && structure.effective_from <= paidOn
+      && (!structure.effective_to || structure.effective_to >= paidOn)
+    ))
+    if (employeeSalary && amountMinor > employeeSalary.base_amount_minor) {
+      const warning = `Warning: this advance (${formatMinor(amountMinor)}) is higher than the employee's monthly salary (${formatMinor(employeeSalary.base_amount_minor)}). Continue?`
+      if (!window.confirm(warning)) return
+    } else if (!employeeSalary && !window.confirm(
+      'No salary structure is effective on this advance date, so the monthly salary comparison is unavailable. Continue?',
+    )) {
+      return
+    }
+
     setError('')
     setSuccess('')
     setIsSavingAdvance(true)
     try {
       const { error: saveError } = await supabase.rpc('record_salary_advance', {
         p_company_id: companyId,
-        p_employee_id: form.get('employeeId'),
+        p_employee_id: employeeId,
         p_amount_minor: amountMinor,
-        p_paid_on: form.get('paidOn'),
+        p_paid_on: paidOn,
         p_payment_reference: form.get('paymentReference')?.toString().trim() || null,
         p_reason: form.get('reason')?.toString().trim(),
         p_idempotency_key: advanceRequestId,
       })
       if (saveError) setError(saveError.message)
       else {
-        setSuccess('Salary advance recorded. It will be recovered from eligible payroll net pay, with any balance carried forward.')
+        const eligibleForSelectedPeriod = selectedPeriodData
+          && paidOn <= selectedPeriodData.period_end
+        setSuccess(eligibleForSelectedPeriod
+          ? 'Salary advance recorded. Existing payroll rows do not update automatically; recalculate a Draft/Unlocked period if allowed, otherwise the balance carries to the next eligible payroll.'
+          : 'Salary advance recorded. It will be recovered from eligible payroll net pay, with any balance carried forward.')
         formElement.reset()
         setAdvanceRequestId(crypto.randomUUID())
+        setAdvanceFormEmployeeId('')
+        setAdvanceFormAmount('')
+        setAdvanceFormPaidOn(defaultAdvancePaidOn)
+        setAdvanceBalanceVersion((version) => version + 1)
         await loadData()
       }
     } finally {
       setIsSavingAdvance(false)
+    }
+  }
+
+  async function saveAdvanceRecoveryCap(event, employeeId) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const rawCap = form.get('monthlyCap')?.toString().trim() ?? ''
+    const reason = form.get('reason')?.toString().trim() ?? ''
+    const capAmount = rawCap === '' ? null : Number(rawCap)
+    if (capAmount !== null && (!Number.isFinite(capAmount) || capAmount < 0)) {
+      setError('Monthly recovery cap must be zero or a positive amount.')
+      return
+    }
+    if (reason.length < 5 || reason.length > 500) {
+      setError('Recovery cap reason must be between 5 and 500 characters.')
+      return
+    }
+
+    setError('')
+    setSuccess('')
+    setSavingAdvanceCapEmployeeId(employeeId)
+    try {
+      const { error: saveError } = await supabase.rpc('set_payroll_advance_recovery_cap', {
+        p_company_id: companyId,
+        p_payroll_period_id: selectedPeriod,
+        p_employee_id: employeeId,
+        p_monthly_cap_minor: capAmount === null ? null : Math.round(capAmount * 100),
+        p_reason: reason,
+      })
+      if (saveError) {
+        setError(saveError.message)
+      } else {
+        setSuccess('Recovery cap saved and audited. If this employee already had a payroll row, its deduction and balance were updated immediately.')
+        setAdvanceBalanceVersion((version) => version + 1)
+        await loadRecords(selectedPeriod)
+      }
+    } catch (saveException) {
+      setError(saveException instanceof Error ? saveException.message : 'Could not save the recovery cap.')
+    } finally {
+      setSavingAdvanceCapEmployeeId('')
+    }
+  }
+
+  async function toggleAdvanceHistory(employeeId) {
+    if (ledgerEmployeeId === employeeId) {
+      setLedgerEmployeeId('')
+      setAdvanceLedgerRows([])
+      setAdvanceLedgerError('')
+      return
+    }
+
+    setLedgerEmployeeId(employeeId)
+    setAdvanceLedgerRows([])
+    setAdvanceLedgerError('')
+    setLoadingAdvanceLedger(true)
+    try {
+      const { data, error: ledgerError } = await supabase.rpc('get_salary_advance_ledger', {
+        p_company_id: companyId,
+        p_employee_id: employeeId,
+      })
+      if (ledgerError) setAdvanceLedgerError(ledgerError.message)
+      else setAdvanceLedgerRows(data ?? [])
+    } catch (ledgerException) {
+      setAdvanceLedgerError(ledgerException instanceof Error ? ledgerException.message : 'Could not load the advance ledger.')
+    } finally {
+      setLoadingAdvanceLedger(false)
     }
   }
 
@@ -442,8 +584,20 @@ export default function PayrollPage() {
           : []),
         ['Gross pay', formatMinorForPdf(record.gross_amount_minor)],
         ['Deductions', formatMinorForPdf(record.deductions_minor)],
-        ...(snapshot.salary_advance_deduction_minor !== undefined
-          ? [['Salary advance recovered', formatMinorForPdf(snapshot.salary_advance_deduction_minor)]]
+        ...(snapshot.total_advance_taken_minor != null
+          ? [['Total advance taken', formatMinorForPdf(snapshot.total_advance_taken_minor)]]
+          : []),
+        ...(snapshot.advance_opening_balance_minor != null
+          ? [['Opening advance balance', formatMinorForPdf(snapshot.advance_opening_balance_minor)]]
+          : []),
+        ...(snapshot.advances_issued_this_period_minor != null
+          ? [['Advance issued this period', formatMinorForPdf(snapshot.advances_issued_this_period_minor)]]
+          : []),
+        ...(snapshot.salary_advance_deduction_minor != null
+          ? [['Advance deducted this month', formatMinorForPdf(snapshot.salary_advance_deduction_minor)]]
+          : []),
+        ...(snapshot.advance_remaining_balance_minor != null
+          ? [['Remaining advance balance', formatMinorForPdf(snapshot.advance_remaining_balance_minor)]]
           : []),
         ['Overtime', formatMinorForPdf(record.overtime_amount_minor)],
         ['Net pay', formatMinorForPdf(record.net_amount_minor)],
@@ -486,12 +640,44 @@ export default function PayrollPage() {
             <h2 className="mt-7 text-xl font-semibold">Record salary advance</h2>
             <p className="mt-2 text-xs text-slate-400">Record money already paid to an employee. The next eligible payroll calculation deducts it from net pay; any unpaid balance carries forward.</p>
             <form key={companyId} onSubmit={addSalaryAdvance} className="mt-4 space-y-3">
-              <select name="employeeId" required defaultValue="" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+              <select
+                name="employeeId"
+                required
+                value={advanceFormEmployeeId}
+                onChange={(event) => setAdvanceFormEmployeeId(event.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+              >
                 <option value="">Employee</option>
                 {activeEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name}</option>)}
               </select>
-              <input name="amount" type="number" min="0.01" max="21474836.47" step="0.01" required placeholder="Amount paid (INR)" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-              <input name="paidOn" type="date" required defaultValue={defaultAdvancePaidOn} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <input
+                name="amount"
+                type="number"
+                min="0.01"
+                max="21474836.47"
+                step="0.01"
+                required
+                value={advanceFormAmount}
+                onChange={(event) => setAdvanceFormAmount(event.target.value)}
+                placeholder="Amount paid (INR)"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+              />
+              <input
+                name="paidOn"
+                type="date"
+                required
+                value={advanceFormPaidOn}
+                onChange={(event) => setAdvanceFormPaidOn(event.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+              />
+              {advanceExceedsSalary && (
+                <p role="alert" className="rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
+                  Advance amount is above this employee's monthly salary of {formatMinor(advanceSalaryForForm.base_amount_minor)}. Extra balance will carry forward; net pay cannot go below zero.
+                </p>
+              )}
+              {advanceFormEmployeeId && !advanceSalaryForForm && (
+                <p className="text-xs text-amber-300">No salary structure is effective on this payment date; the confirmation will note that salary comparison is unavailable.</p>
+              )}
               <input name="paymentReference" type="text" maxLength="120" placeholder="Payment reference (optional)" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               <textarea name="reason" required minLength="5" maxLength="500" rows="2" placeholder="Reason / payment note (5-500 characters)" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               <button type="submit" disabled={isSavingAdvance || activeEmployees.length === 0} className="w-full rounded-lg border border-cyan-700 px-4 py-2.5 font-semibold text-cyan-300 disabled:opacity-50">
@@ -674,6 +860,143 @@ export default function PayrollPage() {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                )}
+              </section>
+            )}
+            {selectedPeriod && (
+              <section className="mt-6 rounded-lg border border-cyan-900/70 p-4" aria-labelledby="advance-ledger-summary-title">
+                <div>
+                  <h3 id="advance-ledger-summary-title" className="font-semibold">Employee advance balances</h3>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Recovery current net pay aur optional monthly cap dono se limited hai. Blank cap = net pay tak; 0 = is period recovery pause.
+                  </p>
+                </div>
+                {visibleAdvanceBalanceError && <p role="alert" className="mt-3 text-sm text-red-300">{visibleAdvanceBalanceError}</p>}
+                {!visibleAdvanceBalanceError && visibleAdvanceBalances.length === 0 && (
+                  <p className="mt-3 text-sm text-slate-400">Advance balance summary load ho rahi hai ya is company mein employee rows nahi hain.</p>
+                )}
+                {visibleAdvanceBalances.length > 0 && (
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="min-w-[1180px] w-full text-left text-xs">
+                      <thead className="text-slate-400">
+                        <tr>
+                          <th className="p-2">Employee</th>
+                          <th className="p-2">Total Advance Taken</th>
+                          <th className="p-2">Opening Balance</th>
+                          <th className="p-2">Issued This Period</th>
+                          <th className="p-2">This Month's Deduction</th>
+                          <th className="p-2">Remaining Due</th>
+                          <th className="p-2">Monthly Installment Cap</th>
+                          <th className="p-2">History</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleAdvanceBalances.map((balance) => (
+                          <tr key={balance.employee_id} className="border-t border-slate-800 align-top">
+                            <td className="p-2 font-medium">{employeeName(balance.employee_id)}</td>
+                            <td className="p-2">{formatMinor(Number(balance.total_advance_taken_minor))}</td>
+                            <td className="p-2">{formatMinor(Number(balance.opening_balance_minor))}</td>
+                            <td className="p-2">{formatMinor(Number(balance.advances_issued_this_period_minor))}</td>
+                            <td className="p-2">{formatMinor(Number(balance.this_month_deduction_minor))}</td>
+                            <td className="p-2 font-semibold">{formatMinor(Number(balance.remaining_balance_minor))}</td>
+                            <td className="p-2">
+                              {canEditSelectedPeriod ? (
+                                <form onSubmit={(event) => saveAdvanceRecoveryCap(event, balance.employee_id)} className="min-w-64 space-y-2">
+                                  <input
+                                    name="monthlyCap"
+                                    type="number"
+                                    min="0"
+                                    max="21474836.47"
+                                    step="0.01"
+                                    value={advanceCapDrafts[balance.employee_id] ?? ''}
+                                    onChange={(event) => setAdvanceCapDrafts((drafts) => ({
+                                      ...drafts,
+                                      [balance.employee_id]: event.target.value,
+                                    }))}
+                                    placeholder="No cap (up to net pay)"
+                                    aria-label={`Monthly advance recovery cap for ${employeeName(balance.employee_id)}`}
+                                    className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2"
+                                  />
+                                  <input
+                                    name="reason"
+                                    required
+                                    minLength="5"
+                                    maxLength="500"
+                                    placeholder="Change reason (5-500 chars)"
+                                    aria-label={`Recovery cap change reason for ${employeeName(balance.employee_id)}`}
+                                    className="w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2"
+                                  />
+                                  <button
+                                    type="submit"
+                                    disabled={savingAdvanceCapEmployeeId === balance.employee_id}
+                                    className="min-h-9 rounded-md border border-cyan-800 px-3 py-1 text-cyan-300 disabled:opacity-50"
+                                  >
+                                    {savingAdvanceCapEmployeeId === balance.employee_id ? 'Saving...' : 'Save cap'}
+                                  </button>
+                                </form>
+                              ) : (
+                                balance.monthly_recovery_cap_minor == null
+                                  ? 'No cap (net pay limit)'
+                                  : formatMinor(Number(balance.monthly_recovery_cap_minor))
+                              )}
+                            </td>
+                            <td className="p-2">
+                              <button
+                                type="button"
+                                disabled={loadingAdvanceLedger}
+                                onClick={() => toggleAdvanceHistory(balance.employee_id)}
+                                className="min-h-9 rounded-md border border-slate-700 px-3 py-1 disabled:opacity-50"
+                              >
+                                {ledgerEmployeeId === balance.employee_id ? 'Hide history' : 'View history'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {ledgerEmployeeId && (
+                  <div className="mt-5 border-t border-slate-800 pt-4">
+                    <h4 className="font-medium">Full advance transaction history - {employeeName(ledgerEmployeeId)}</h4>
+                    {advanceLedgerError && <p role="alert" className="mt-2 text-sm text-red-300">{advanceLedgerError}</p>}
+                    {loadingAdvanceLedger ? (
+                      <p role="status" className="mt-2 text-sm text-slate-400">Loading ledger history...</p>
+                    ) : advanceLedgerRows.length === 0 && !advanceLedgerError ? (
+                      <p className="mt-2 text-sm text-slate-400">No advance or recovery transactions found.</p>
+                    ) : (
+                      <div className="mt-3 overflow-x-auto">
+                        <table className="min-w-[760px] w-full text-left text-xs">
+                          <thead className="text-slate-400">
+                            <tr>
+                              <th className="p-2">Date</th>
+                              <th className="p-2">Transaction</th>
+                              <th className="p-2">Amount</th>
+                              <th className="p-2">Balance After</th>
+                              <th className="p-2">Payroll Period / Reference</th>
+                              <th className="p-2">Reason</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {advanceLedgerRows.map((entry) => (
+                              <tr key={entry.transaction_id} className="border-t border-slate-800">
+                                <td className="p-2">{entry.transaction_date}</td>
+                                <td className="p-2">{entry.transaction_type === 'ADVANCE_ISSUED' ? 'Advance issued' : 'Payroll recovery'}</td>
+                                <td className="p-2">{formatMinor(Number(entry.amount_minor))}</td>
+                                <td className="p-2 font-medium">{formatMinor(Number(entry.balance_after_minor))}</td>
+                                <td className="p-2">
+                                  {entry.payroll_period_id
+                                    ? `${entry.period_start} to ${entry.period_end}`
+                                    : entry.payment_reference || '-'}
+                                </td>
+                                <td className="p-2">{entry.reason || '-'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
                 )}
               </section>

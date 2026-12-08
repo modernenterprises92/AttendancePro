@@ -113,8 +113,11 @@ export default function MyPayslipsPage() {
           : []),
         ['Gross pay', formatMinorForPdf(record.gross_amount_minor)],
         ['Deductions', formatMinorForPdf(record.deductions_minor)],
-        ...(snapshot.salary_advance_deduction_minor !== undefined
-          ? [['Salary advance recovered', formatMinorForPdf(snapshot.salary_advance_deduction_minor)]]
+        ...(snapshot.salary_advance_deduction_minor != null
+          ? [['Advance deducted this month', formatMinorForPdf(snapshot.salary_advance_deduction_minor)]]
+          : []),
+        ...(snapshot.advance_remaining_balance_minor != null
+          ? [['Remaining advance balance', formatMinorForPdf(snapshot.advance_remaining_balance_minor)]]
           : []),
         ['Overtime', formatMinorForPdf(record.overtime_amount_minor)],
         ['Net pay', formatMinorForPdf(record.net_amount_minor)],
@@ -145,6 +148,24 @@ export default function MyPayslipsPage() {
                   <p className="mt-1 text-sm text-slate-400">
                     Net pay: {formatMinor(slip.net_amount_minor)} · {slip.period.is_archived ? 'Archived' : 'Locked'}
                   </p>
+                  <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                    <div className="rounded-lg bg-slate-950/70 p-3">
+                      <dt className="text-xs text-slate-400">Advance deducted this month</dt>
+                      <dd className="mt-1 font-medium">
+                        {slip.calculation_snapshot?.salary_advance_deduction_minor != null
+                          ? formatMinor(slip.calculation_snapshot.salary_advance_deduction_minor)
+                          : 'Not available for this historical payslip'}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg bg-slate-950/70 p-3">
+                      <dt className="text-xs text-slate-400">Remaining advance balance</dt>
+                      <dd className="mt-1 font-medium">
+                        {slip.calculation_snapshot?.advance_remaining_balance_minor != null
+                          ? formatMinor(slip.calculation_snapshot.advance_remaining_balance_minor)
+                          : 'Not available for this historical payslip'}
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
                 {slip.period.status === 'LOCKED' ? (
                   <button type="button" onClick={() => downloadPayslip(slip)} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950">

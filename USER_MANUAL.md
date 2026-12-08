@@ -2,7 +2,7 @@
 
 **Application:** [https://attendance-pro-liard.vercel.app](https://attendance-pro-liard.vercel.app)
 
-**Application code ke saath aakhri baar jaanch:** December 6, 2026
+**Payroll / salary advance section ka latest code reference:** `20261209000200_salary_advance_installments.sql`
 
 Yeh manual web app, Supabase Edge Functions, aur database migrations mein filhaal maujood controls aur behavior samjhata hai. Kuch actions ke liye active Supabase deployment aur configured trusted face-verification provider zaroori hai. Manual mein control dikhne ka matlab yeh nahi ki production database mein zaroori migrations bhi apply ho chuki hain.
 
@@ -231,16 +231,32 @@ Office teams planned personal ya travel leave pehle maangein. Site aur field tea
 **Mid-month salary advance (Company Admin):**
 
 1. **Payroll > Record salary advance** mein active employee, pehle se paid amount, payment date, optional reference, aur 5-500 character ka reason bharein. Sirf employee ko waqai diya gaya paisa record karein.
-2. Yeh entry audit logged hai aur edit/delete nahi hoti. Submit se pehle employee, amount, date, aur reference verify karein.
-3. Advance us payroll calculation mein eligible hota hai jiska period end payment date ke barabar ya baad ho. Calculation pehle purane advances recover karti hai, lekin recovery net pay se zyada nahi ho sakti; baaki outstanding balance future payrolls mein carry hota hai.
-4. Advance period calculate hone ke baad diya gaya ho to unlocked period ko dobara **Calculate** karein. Recalculation advances ko dobara allocate karti hai, lekin payment ledger nahi mitati. **Advance recovery** column aur payslip mein amount verify karke period lock karein.
+2. Advance effective monthly salary se bada ho to form warning dikhata hai aur submit confirmation maangta hai. Salary structure us date par effective na ho to comparison-unavailable confirmation dikh sakti hai. Yeh entry audit logged hai aur edit/delete nahi hoti; submit se pehle employee, amount, date, aur reference verify karein.
+3. Advance us payroll calculation mein eligible hota hai jiska period end payment date ke barabar ya baad ho. Recovery outstanding balance, net payable, aur configured monthly installment cap mein se sabse chhoti value hoti hai; net pay negative nahi hota aur baaki balance future payrolls mein carry hota hai.
+4. Selected Draft/Unlocked period ke **Employee advance balances** mein total advance taken, opening balance, period issuance, this month's deduction aur remaining due review karein. Monthly cap blank chhodein to net-pay tak recover hoga; `0` se period recovery pause hogi; positive cap se installment limit hogi. Cap save karne par 5–500 character reason dein. Payroll row pehle se ho to, payment/payslip/adjustment history na hone par, us employee ka net pay aur linked recovery allocation save ke saath hi update hota hai. **View history** se advance issue aur payroll recovery ledger dekhein.
+5. Advance period calculate hone ke baad diya gaya ho to Draft/Unlocked period par **Edit / Recalculate** karein; naya advance existing calculation mein apne aap apply nahi hota. Recalculation advances ko dobara allocate karti hai, lekin payment ledger nahi mitati. **This Month's Deduction** aur **Remaining Due** verify karke period lock karein.
+
+**Dhyan dein:** Cap/recalculation tab block hogi jab us period ke payroll row par payment, issued payslip ya adjustment history ho. Jis employee ke baad ke payroll period mein recovery pehle se hai, usse pehle wala period dobara calculate/cap-update nahi kar sakte; periods ko chronological order mein process karein.
 
 **Payroll lock/unlock:**
 
-1. **Payroll** mein sahi company aur period select karein. Pehle calculation aur records review karein, phir **Lock period** use karein. Locked period ke employees ko **My payslips** mein PDF milti hai.
-2. Galti se lock hua period kholna ho to **Unlock period** dabakar 5-500 characters ka reason dein. Unlock ke baad existing payroll records preserve hote hain; records hon to period `CALCULATED`, records na hon to `DRAFT` state mein aata hai.
-3. Unlock aur reason audit log mein record hote hain. Period mein salary payment ya issued payslip ho to unlock block hota hai. Unlock ke baad employees ko payslip tab tak nahi dikhegi jab tak admin period dobara lock na kare.
-4. Har unlock ke baad records review/calculate karein aur sahi hone par period dobara lock karein. Payment ho chuka ho ya payslip issue ho chuki ho to direct SQL se status na badlein; finance/admin review ke mutabik correction karein.
+1. **Payroll** mein sahi company aur period select karein. Status **Draft**, **Locked**, **Unlocked**, ya **Archived** verify karein. Draft mein **Edit / Recalculate**, **Lock**, aur confirmation ke baad **Delete Draft** actions hote hain.
+2. Pehle figures aur advance recovery review karein. **Lock** karne ke baad direct edit/hard delete blocked hote hain; employees ko **My payslips** mein finalized slip milti hai.
+3. Locked period edit karne ke liye **Unlock (Audited)** chunein aur 5–500 character ka reason dein. Unlock metadata aur before/after audit log mein record hote hain. Payment/issued-payslip restrictions apply hote hain; unlock ke baad employee payslip hidden ho jati hai.
+4. Unlocked period mein **Edit / Recalculate** ya allowed payroll corrections karein, phir **Re-Lock** use karein. Old Locked period ko reason ke saath **Archive** karein; Archived filter se **Unarchive** kar sakte hain. Archived payroll history/payslip delete nahi hoti.
+5. Sirf Draft period **Delete Draft** se permanently delete hota hai. Isse linked advance recovery allocations release hoti hain; original issued-advance entries ledger mein rehti hain. Locked/Unlocked/Archived period hard-delete na karein.
+
+#### Salary advance installment recovery deploy
+
+Repository root ke PowerShell terminal mein:
+
+```powershell
+npx supabase db push
+npx supabase migration list
+npm run build
+```
+
+Migration list mein `20261209000200_salary_advance_installments.sql` applied confirm karein; frontend build successful hone ke baad Vercel par deploy karein. Is installment/balance feature ke liye nayi Edge Function nahi hai, isliye `supabase functions deploy` ki zaroorat nahi. Production mein admin se ek Draft test period par advance summary, cap save, recalculation, ledger history aur locked employee payslip verify karwayein.
 
 ### 2.10 Biometric privacy, storage, aur retention
 
@@ -314,7 +330,7 @@ App ke QR mein filhaal login link nahi hota. Phone ke native camera se scan karn
 ### 3.6 Attendance statement aur salary slip download karein
 
 - **Attendance statement:** **Attendance** kholen, **Monthly attendance statement** mein month chunein, phir **Download attendance PDF** dabayein. PDF mein selected month ke saved attendance records, status, check-in, aur check-out hote hain. Jis date ka record nahi hai, use PDF apne aap absence nahi maanta.
-- **Salary slip:** App navigation mein **My payslips** kholen. Company Admin payroll period calculate karke **Lock period** kare tab us period ka **Download PDF** button available hota hai. PDF mein pay details aur payroll calculation mein maujood present-days count hota hai.
+- **Salary slip:** App navigation mein **My payslips** kholen. Company Admin payroll period calculate karke **Lock** kare tab us period ka **Download PDF** button available hota hai. Screen/PDF mein pay details ke saath snapshot mein available advance deduction is month aur remaining advance balance dikhte hain; purani payslips mein yeh fields available na hon to UI yeh batata hai.
 - Agar employee profile linked nahi, active company galat hai, ya payroll abhi lock nahi hua, to slip nahi dikhegi. Company Admin se employee profile, active company, aur payroll period status check karwayein.
 
 ### 3.6 Chhutti ki request

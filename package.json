@@ -17,6 +17,7 @@
     "@hookform/resolvers": "^7.0.9",
     "@supabase/supabase-js": "^2.119.2",
     "@zxing/browser": "^0.2.1",
+    "dejavu-fonts-ttf": "^2.37.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "qrcode.react": "^4.2.0",

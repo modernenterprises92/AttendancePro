@@ -25,6 +25,16 @@ function getPeriodStatusClasses(period) {
   return 'border-cyan-800 bg-cyan-950 text-cyan-300'
 }
 
+function getPayrollPeriodDisplayLabel(period) {
+  if (!period) return ''
+  const monthLabel = new Intl.DateTimeFormat('en-IN', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${period.period_end}T00:00:00Z`))
+  return `${monthLabel} · ${period.period_start} to ${period.period_end}`
+}
+
 export default function PayrollPage() {
   const { activeMembership } = useAuth()
   const companyId = activeMembership?.company_id
@@ -61,6 +71,7 @@ export default function PayrollPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const selectedPeriodData = periods.find((period) => period.id === selectedPeriod)
+  const selectedAdvancePeriodLabel = getPayrollPeriodDisplayLabel(selectedPeriodData)
   const selectedPeriodStatus = selectedPeriodData?.status
   const visibleAttendanceRows = attendanceRowsPeriodId === selectedPeriod ? attendanceRows : []
   const visibleAttendanceReportError = attendanceRowsPeriodId === selectedPeriod ? attendanceReportError : ''
@@ -867,9 +878,11 @@ export default function PayrollPage() {
             {selectedPeriod && (
               <section className="mt-6 rounded-lg border border-cyan-900/70 p-4" aria-labelledby="advance-ledger-summary-title">
                 <div>
-                  <h3 id="advance-ledger-summary-title" className="font-semibold">Employee advance balances</h3>
+                  <h3 id="advance-ledger-summary-title" className="font-semibold">
+                    Employee advance balances — {selectedAdvancePeriodLabel}
+                  </h3>
                   <p className="mt-1 text-xs text-slate-400">
-                    Recovery current net pay aur optional monthly cap dono se limited hai. Blank cap = net pay tak; 0 = is period recovery pause.
+                    Recovery current net pay aur optional monthly cap dono se limited hai. Blank cap = net pay tak; 0 = is period recovery pause. Draft/Unlocked deduction calculated aur provisional hai; Locked period finalized hota hai.
                   </p>
                 </div>
                 {visibleAdvanceBalanceError && <p role="alert" className="mt-3 text-sm text-red-300">{visibleAdvanceBalanceError}</p>}

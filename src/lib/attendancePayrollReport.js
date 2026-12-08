@@ -16,6 +16,7 @@ const reportMetricKeys = [
   'advance_taken_minor',
   'advance_deducted_minor',
   'net_payable_minor',
+  'closing_advance_balance_minor',
 ]
 const queryConcurrency = 4
 
@@ -90,7 +91,7 @@ async function loadPayrollRows(supabase, companyId, employeeIds, periods) {
         .in('payroll_period_id', periodIds)
         .in('employee_id', ids)
         .order('id')
-    ), 'locked payroll records'))
+    ), 'payroll records'))
   }
 
   const applications = []
@@ -103,10 +104,28 @@ async function loadPayrollRows(supabase, companyId, employeeIds, periods) {
         .eq('company_id', companyId)
         .in('payroll_record_id', recordIds)
         .order('id'),
-      'locked payroll advance recoveries',
+      'payroll advance applications',
     ))
   }
   return { records, applications }
+}
+
+async function loadPayrollAdvanceBalances(supabase, companyId, periods) {
+  const rows = []
+  for (let index = 0; index < periods.length; index += queryConcurrency) {
+    const results = await Promise.all(periods.slice(index, index + queryConcurrency).map(async (period) => {
+      const periodRows = await loadAllReportRows(
+        () => supabase.rpc('get_payroll_advance_balances', {
+          p_company_id: companyId,
+          p_payroll_period_id: period.id,
+        }),
+        'payroll period advance balances',
+      )
+      return periodRows.map((row) => ({ ...row, payroll_period_id: period.id }))
+    }))
+    rows.push(...results.flat())
+  }
+  return rows
 }
 
 export async function loadCompanyReportData({
@@ -115,6 +134,7 @@ export async function loadCompanyReportData({
   employeeIds,
   startDate,
   endDate,
+  payrollEndDate = endDate,
   balanceDates,
 }) {
   const [
@@ -182,11 +202,11 @@ export async function loadCompanyReportData({
         .from('payroll_periods')
         .select('id,period_start,period_end,status,is_archived')
         .eq('company_id', companyId)
-        .eq('status', 'LOCKED')
         .gte('period_end', startDate)
-        .lte('period_end', endDate)
+        .lte('period_end', payrollEndDate)
+        .lte('period_start', endDate)
         .order('period_end'),
-      'finalized payroll periods',
+      'payroll periods',
     ),
     loadEmployeeScopedRows(employeeIds, (ids) => (
       supabase
@@ -195,14 +215,15 @@ export async function loadCompanyReportData({
         .eq('company_id', companyId)
         .in('employee_id', ids)
         .gte('paid_on', startDate)
-        .lte('paid_on', endDate)
+        .lte('paid_on', payrollEndDate)
         .order('paid_on')
     ), 'salary advances'),
   ])
 
-  const [onDuty, payroll] = await Promise.all([
+  const [onDuty, payroll, payrollAdvanceBalances] = await Promise.all([
     loadOnDutyRows(supabase, companyId, attendance.map((record) => record.id)),
     loadPayrollRows(supabase, companyId, employeeIds, periods),
+    loadPayrollAdvanceBalances(supabase, companyId, periods),
   ])
 
   let advanceBalances = []
@@ -230,6 +251,7 @@ export async function loadCompanyReportData({
     advanceApplications: payroll.applications,
     advances,
     advanceBalances,
+    payrollAdvanceBalances,
   }
 }
 
@@ -271,6 +293,7 @@ export function createReportIndexes(data) {
 
   return {
     payrollPeriodById,
+    payrollPeriods: data.periods,
     shiftById,
     attendanceByEmployeeDate,
     onDutyByRecord: new Map(data.onDuty.map((request) => [request.attendance_record_id, request])),
@@ -280,6 +303,12 @@ export function createReportIndexes(data) {
     advancesByEmployee: makeIndex(data.advances, (advance) => advance.employee_id),
     payrollByEmployee: makeIndex(data.payrollRecords, (record) => record.employee_id),
     applicationsByRecord: makeIndex(data.advanceApplications, (application) => application.payroll_record_id),
+    advanceBalancesByPeriodEmployee: new Map(
+      data.payrollAdvanceBalances.map((balance) => [
+        `${balance.payroll_period_id}|${balance.employee_id}`,
+        balance,
+      ]),
+    ),
     balancesByEmployeeDate: new Map(
       data.advanceBalances.map((balance) => [
         `${balance.employee_id}|${balance.as_of_date}`,
@@ -406,7 +435,7 @@ function attendanceMetricsForDay(employee, date, indexes) {
   }
 }
 
-function addPayrollMetrics(metrics, employee, startDate, endDate, indexes) {
+function addPayrollMetrics(metrics, employee, startDate, endDate, balanceDate, indexes) {
   const advances = indexes.advancesByEmployee.get(employee.id) ?? []
   for (const advance of advances) {
     if (advance.paid_on >= startDate && advance.paid_on <= endDate) {
@@ -428,13 +457,20 @@ function addPayrollMetrics(metrics, employee, startDate, endDate, indexes) {
     )
   }
 
-  metrics.closing_advance_balance_minor = indexes.balancesByEmployeeDate.get(
-    `${employee.id}|${endDate}`,
-  ) ?? 0
+  const latestPeriod = indexes.payrollPeriods
+    .filter((period) => period.period_end >= startDate && period.period_end <= endDate)
+    .sort((left, right) => left.period_end.localeCompare(right.period_end))
+    .at(-1)
+  const periodBalance = latestPeriod
+    ? indexes.advanceBalancesByPeriodEmployee.get(`${latestPeriod.id}|${employee.id}`)
+    : null
+  metrics.closing_advance_balance_minor = periodBalance?.remaining_balance_minor == null
+    ? indexes.balancesByEmployeeDate.get(`${employee.id}|${balanceDate}`) ?? 0
+    : Number(periodBalance.remaining_balance_minor)
   return metrics
 }
 
-export function buildEmployeePeriodMetrics(employee, startDate, endDate, data) {
+export function buildEmployeePeriodMetrics(employee, startDate, endDate, data, payrollEndDate = endDate) {
   const indexes = resolveIndexes(data)
   const metrics = emptyMetrics()
   const start = employeeStartDate(employee, startDate)
@@ -444,7 +480,7 @@ export function buildEmployeePeriodMetrics(employee, startDate, endDate, data) {
       metrics[key] += daily.metrics[key]
     }
   }
-  addPayrollMetrics(metrics, employee, startDate, endDate, indexes)
+  addPayrollMetrics(metrics, employee, startDate, payrollEndDate, endDate, indexes)
   return metrics
 }
 
@@ -495,7 +531,44 @@ export function sumReportRows(rows) {
   return totals
 }
 
-export function withEmployeeLabels(employee, metrics, departmentsById, branchesById) {
+export function getPayrollStatusLabel(employeeId, startDate, endDate, dataOrIndexes) {
+  const indexes = resolveIndexes(dataOrIndexes)
+  const employeePeriodIds = new Set(
+    (indexes.payrollByEmployee.get(employeeId) ?? [])
+      .map((record) => record.payroll_period_id),
+  )
+  const counts = new Map()
+  for (const period of indexes.payrollPeriods) {
+    if (
+      period.period_end < startDate
+      || period.period_end > endDate
+      || !employeePeriodIds.has(period.id)
+    ) continue
+
+    const rawStatus = period.is_archived
+      ? 'Archived'
+      : period.status === 'LOCKED'
+        ? 'Locked'
+        : period.status === 'UNLOCKED'
+          ? 'Unlocked'
+          : 'Draft'
+    counts.set(rawStatus, (counts.get(rawStatus) ?? 0) + 1)
+  }
+
+  if (!counts.size) return 'No Payroll Record'
+  return ['Locked', 'Unlocked', 'Draft', 'Archived']
+    .filter((status) => counts.has(status))
+    .map((status) => counts.get(status) > 1 ? `${status} × ${counts.get(status)}` : status)
+    .join(' · ')
+}
+
+export function withEmployeeLabels(
+  employee,
+  metrics,
+  departmentsById,
+  branchesById,
+  payrollStatus = 'No Payroll Record',
+) {
   return {
     employee_id: employee.id,
     employee_code: employee.employee_code,
@@ -503,6 +576,7 @@ export function withEmployeeLabels(employee, metrics, departmentsById, branchesB
     department_name: departmentsById.get(employee.department_id)?.name ?? '—',
     branch_name: branchesById.get(employee.branch_id)?.name ?? '—',
     employment_status: employee.employment_status,
+    payroll_status: payrollStatus,
     ...metrics,
   }
 }

@@ -7,6 +7,7 @@ import {
   createReportIndexes,
   formatReportHours,
   formatReportMoney,
+  getPayrollStatusLabel,
   getMonthBuckets,
   loadAllReportRows,
   loadCompanyReportData,
@@ -34,7 +35,7 @@ const numericColumns = [
   ['admin_regularized', 'Admin-Regularized'],
   ['overtime_minutes', 'Overtime Hours'],
   ['gross_salary_minor', 'Gross Salary (INR)'],
-  ['advance_taken_minor', 'Advance Taken (INR)'],
+  ['advance_taken_minor', 'Advance Issued in Report Range (INR)'],
   ['advance_deducted_minor', 'Advance Deducted (INR)'],
   ['net_payable_minor', 'Net Payable (INR)'],
   ['closing_advance_balance_minor', 'Closing Advance Balance (INR)'],
@@ -49,6 +50,16 @@ function getTodayInZone(timeZone) {
   }).formatToParts(new Date())
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
   return `${values.year}-${values.month}-${values.day}`
+}
+
+function getMonthEnd(dateString) {
+  const [selectedYear, selectedMonth] = dateString.split('-').map(Number)
+  return new Date(Date.UTC(selectedYear, selectedMonth, 0)).toISOString().slice(0, 10)
+}
+
+function getBucketPayrollEndDate(bucket, payrollEndDate) {
+  const monthEnd = getMonthEnd(bucket.startDate)
+  return monthEnd < payrollEndDate ? monthEnd : payrollEndDate
 }
 
 function getPeriodRange(periodMode, month, year, yearType) {
@@ -104,6 +115,7 @@ function totalRowFor(reportRows, totals, periodLabel) {
     department_name: '',
     branch_name: '',
     employment_status: '',
+    payroll_status: '',
     period_label: periodLabel,
     ...totals,
     _isTotal: true,
@@ -121,12 +133,15 @@ function getReportTotals(report) {
 
 function getGrossSalaryNote(row) {
   if (Number(row.gross_salary_minor || 0) > 0) return ''
-  return Number(row.payroll_record_count || 0) > 0
-    ? 'Locked payroll gross is zero'
-    : 'No locked payroll record; salary is not estimated'
+  if (!Number(row.payroll_record_count || 0)) {
+    return 'No Payroll Record; no locked payroll record, salary is not estimated'
+  }
+  return /Draft|Unlocked/.test(row.payroll_status || '')
+    ? 'Draft/Unlocked payroll gross is zero; amount is provisional'
+    : 'Payroll record exists; saved gross is zero'
 }
 
-function buildCsv(report, companyName, generatedAt) {
+function buildCsv(report, companyName, generatedAt, companyTimezone) {
   const totals = getReportTotals(report)
   const headers = [
     'Employee',
@@ -134,6 +149,7 @@ function buildCsv(report, companyName, generatedAt) {
     'Department',
     'Location',
     'Status',
+    'Payroll Status',
     'Period / Date',
     'Schedule',
     'Attendance / Field Approval',
@@ -149,7 +165,8 @@ function buildCsv(report, companyName, generatedAt) {
     ['Report', report.title],
     ['Selected period', report.periodLabel],
     ['Scope', report.scopeLabel],
-    ['Generated', generatedAt],
+    ['Attendance data through', report.dataThroughDate],
+    ['Generated', `${generatedAt} (${companyTimezone})`],
     ...(report.detailRows.length
       ? [['Payroll columns', 'Period totals; blank on individual daily detail rows']]
       : []),
@@ -179,6 +196,7 @@ function buildCsv(report, companyName, generatedAt) {
       row.department_name || '—',
       row.branch_name || '—',
       row.employment_status,
+      row.payroll_status || 'No Payroll Record',
       row.period_label || report.periodLabel,
       row.schedule || '',
       row.attendance_status || '',
@@ -199,6 +217,7 @@ function buildCsv(report, companyName, generatedAt) {
   const total = totalRowFor(rows, totals, report.periodLabel)
   lines.push([
     'TOTAL',
+    '',
     '',
     '',
     '',
@@ -358,6 +377,8 @@ export default function ReportsPage() {
       setError('Selected period future mein hai; report ke liye available dates nahi hain.')
       return
     }
+    const payrollEndDate = [bounds.endDate, getMonthEnd(dataThroughDate)]
+      .sort()[0]
 
     const reportEmployees = scope === 'EMPLOYEE'
       ? [selectedEmployee]
@@ -379,6 +400,7 @@ export default function ReportsPage() {
         employeeIds: reportEmployees.map((employee) => employee.id),
         startDate: bounds.startDate,
         endDate: dataThroughDate,
+        payrollEndDate,
         balanceDates,
       })
       const indexes = createReportIndexes(data)
@@ -390,29 +412,65 @@ export default function ReportsPage() {
       let overallMetrics
 
       if (scope === 'EMPLOYEE' && periodMode === 'MONTHLY') {
-        overallMetrics = buildEmployeePeriodMetrics(selectedEmployee, bounds.startDate, dataThroughDate, indexes)
-        rows = [withEmployeeLabels(selectedEmployee, overallMetrics, departmentsById, branchesById)]
+        overallMetrics = buildEmployeePeriodMetrics(
+          selectedEmployee,
+          bounds.startDate,
+          dataThroughDate,
+          indexes,
+          payrollEndDate,
+        )
+        rows = [withEmployeeLabels(
+          selectedEmployee,
+          overallMetrics,
+          departmentsById,
+          branchesById,
+          getPayrollStatusLabel(selectedEmployee.id, bounds.startDate, payrollEndDate, indexes),
+        )]
         detailRows = buildMonthlyEmployeeDetails(selectedEmployee, bounds.startDate, dataThroughDate, indexes)
         totals = overallMetrics
       } else if (scope === 'EMPLOYEE' && periodMode === 'YEARLY') {
-        rows = buckets.map((bucket) => ({
-          ...withEmployeeLabels(
+        rows = buckets.map((bucket) => {
+          const bucketPayrollEndDate = getBucketPayrollEndDate(bucket, payrollEndDate)
+          const bucketMetrics = buildEmployeePeriodMetrics(
             selectedEmployee,
-            buildEmployeePeriodMetrics(selectedEmployee, bucket.startDate, bucket.endDate, indexes),
-            departmentsById,
-            branchesById,
-          ),
-          period_label: bucket.label,
-        }))
-        overallMetrics = buildEmployeePeriodMetrics(selectedEmployee, bounds.startDate, dataThroughDate, indexes)
+            bucket.startDate,
+            bucket.endDate,
+            indexes,
+            bucketPayrollEndDate,
+          )
+          return {
+            ...withEmployeeLabels(
+              selectedEmployee,
+              bucketMetrics,
+              departmentsById,
+              branchesById,
+              getPayrollStatusLabel(selectedEmployee.id, bucket.startDate, bucketPayrollEndDate, indexes),
+            ),
+            period_label: bucket.label,
+          }
+        })
+        overallMetrics = buildEmployeePeriodMetrics(
+          selectedEmployee,
+          bounds.startDate,
+          dataThroughDate,
+          indexes,
+          payrollEndDate,
+        )
         totals = { ...overallMetrics }
         totals.closing_advance_balance_minor = rows.at(-1)?.closing_advance_balance_minor ?? 0
       } else {
         rows = reportEmployees.map((employee) => withEmployeeLabels(
           employee,
-          buildEmployeePeriodMetrics(employee, bounds.startDate, dataThroughDate, indexes),
+          buildEmployeePeriodMetrics(
+            employee,
+            bounds.startDate,
+            dataThroughDate,
+            indexes,
+            payrollEndDate,
+          ),
           departmentsById,
           branchesById,
+          getPayrollStatusLabel(employee.id, bounds.startDate, payrollEndDate, indexes),
         ))
         totals = sumReportRows(rows)
         overallMetrics = totals
@@ -436,7 +494,13 @@ export default function ReportsPage() {
         totals,
         overallMetrics,
         selectedEmployee: scope === 'EMPLOYEE'
-          ? withEmployeeLabels(selectedEmployee, overallMetrics, departmentsById, branchesById)
+          ? withEmployeeLabels(
+            selectedEmployee,
+            overallMetrics,
+            departmentsById,
+            branchesById,
+            getPayrollStatusLabel(selectedEmployee.id, bounds.startDate, payrollEndDate, indexes),
+          )
           : null,
         departmentsById,
         branchesById,
@@ -452,7 +516,7 @@ export default function ReportsPage() {
 
   function exportCsv() {
     if (!report || report.configurationKey !== reportConfigurationKey) return
-    const content = buildCsv(report, companyName, generatedAt)
+    const content = buildCsv(report, companyName, generatedAt, companyTimezone)
     const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -571,7 +635,7 @@ export default function ReportsPage() {
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-slate-400">
-              Working days = assigned shift weekly offs/holidays exclude honge; shift missing ho to Mon–Fri aur non-optional holidays use honge. Payroll figures sirf Locked periods se hain.
+              Working days assigned shifts, weekly offs aur non-optional holidays par based hain. Payroll amounts Draft/Unlocked/Locked/Archived records se aate hain; Draft/Unlocked amounts provisional hain.
             </p>
             <button type="submit" disabled={optionsLoading || reportLoading} className="min-h-11 rounded-lg bg-cyan-500 px-5 py-2.5 font-semibold text-slate-950 disabled:opacity-50">
               {reportLoading ? 'Generating...' : 'Generate report'}
@@ -592,7 +656,7 @@ export default function ReportsPage() {
               </p>
               <p className="mt-1 text-sm text-slate-300">Selected period: {report.periodLabel}</p>
               <p className="mt-1 text-xs text-slate-400">
-                Data through: {report.dataThroughDate} · Generated: {generatedAt} ({companyTimezone})
+                Attendance data through: {report.dataThroughDate} · Generated: {generatedAt} ({companyTimezone})
               </p>
             </header>
 
@@ -608,7 +672,7 @@ export default function ReportsPage() {
                 ['Admin-Regularized', printTotals.admin_regularized],
                 ['Overtime', formatReportHours(printTotals.overtime_minutes)],
                 ['Gross Salary', formatReportMoney(printTotals.gross_salary_minor)],
-                ['Advance Taken', formatReportMoney(printTotals.advance_taken_minor)],
+                ['Advance Issued in Report Range', formatReportMoney(printTotals.advance_taken_minor)],
                 ['Advance Deducted', formatReportMoney(printTotals.advance_deducted_minor)],
                 ['Net Payable', formatReportMoney(printTotals.net_payable_minor)],
                 ['Closing Advance Balance', formatReportMoney(printTotals.closing_advance_balance_minor)],
@@ -620,6 +684,18 @@ export default function ReportsPage() {
               ))}
             </div>
 
+            {report.scope === 'EMPLOYEE' && !report.isYearlyEmployee && (
+              <div className="mt-4 rounded-lg border border-cyan-900/70 bg-slate-950/60 p-3 text-sm">
+                Payroll record status: <strong>{report.selectedEmployee?.payroll_status || 'No Payroll Record'}</strong>
+                <span className="ml-2 text-xs text-slate-400">
+                  Draft/Unlocked figures calculated hain, final payslip status nahi; Locked/Archived finalized hain.
+                </span>
+                {!Number(report.selectedEmployee?.gross_salary_minor || 0) && (
+                  <p className="mt-1 text-xs text-slate-400">{getGrossSalaryNote(report.selectedEmployee)}</p>
+                )}
+              </div>
+            )}
+
             {employeeStatus === 'ALL' && (
               <p className="mt-3 text-xs text-amber-300">
                 Inactive employees ke liye exit date schema mein nahi hai; missing attendance se unka Absent infer nahi kiya gaya. Active employees ke scheduled working days par missing record Absent count hota hai.
@@ -627,14 +703,15 @@ export default function ReportsPage() {
             )}
             {report.scope === 'ALL' || report.isYearlyEmployee ? (
               <div className="report-table-scroll mt-5 overflow-x-auto">
-                <table className="min-w-[1500px] w-full border-collapse text-left text-xs">
+                <table className="min-w-[1580px] w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-slate-950 text-slate-300">
                       <th className="whitespace-nowrap px-3 py-2">Employee</th>
                       <th className="whitespace-nowrap px-3 py-2">Code</th>
                       <th className="whitespace-nowrap px-3 py-2">Department</th>
                       <th className="whitespace-nowrap px-3 py-2">Location</th>
-                      <th className="whitespace-nowrap px-3 py-2">Status</th>
+                      <th className="whitespace-nowrap px-3 py-2">Employment Status</th>
+                      <th className="whitespace-nowrap px-3 py-2">Payroll Status</th>
                       {report.isYearlyEmployee && <th className="whitespace-nowrap px-3 py-2">Month</th>}
                       {numericColumns.map(([, label]) => <th key={label} className="whitespace-nowrap px-3 py-2 text-right">{label}</th>)}
                     </tr>
@@ -647,6 +724,7 @@ export default function ReportsPage() {
                         <td className="whitespace-nowrap px-3 py-2">{row.department_name}</td>
                         <td className="whitespace-nowrap px-3 py-2">{row.branch_name}</td>
                         <td className="whitespace-nowrap px-3 py-2">{row.employment_status}</td>
+                        <td className="whitespace-nowrap px-3 py-2 font-medium">{row.payroll_status || 'No Payroll Record'}</td>
                         {report.isYearlyEmployee && <td className="whitespace-nowrap px-3 py-2">{row.period_label}</td>}
                         {renderMetricCells(row)}
                       </tr>
@@ -654,7 +732,7 @@ export default function ReportsPage() {
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2 border-cyan-800 bg-slate-950 font-semibold">
-                      <td className="px-3 py-2" colSpan={report.isYearlyEmployee ? 6 : 5}>TOTAL</td>
+                      <td className="px-3 py-2" colSpan={report.isYearlyEmployee ? 7 : 6}>TOTAL</td>
                       {numericColumns.map(([key]) => (
                         <td key={key} className="whitespace-nowrap px-3 py-2 text-right">
                           {formatMetric(
@@ -704,8 +782,9 @@ export default function ReportsPage() {
                 <li>Working Days: effective assigned-shift days, excluding weekly offs and non-optional company holidays; without a shift, Monday–Friday is used.</li>
                 <li>Absent: explicit ABSENT entries, plus missing records on scheduled working days for Active employees without approved leave. Inactive employees’ missing days are not inferred.</li>
                 <li>Admin-Regularized: attendance rows marked by the admin-manual source or REGULARIZED status.</li>
-                <li>Gross Salary ₹0.00: no locked payroll record was included, or the saved locked gross itself is zero; salary is not estimated from a salary rate.</li>
-                <li>Closing Advance Balance: advances issued through the report’s data-through date, less recoveries in Locked payroll periods; company totals sum each employee’s closing balance once.</li>
+                <li>Payroll Status: per employee, matching payroll records are labeled Draft, Unlocked, Locked, Archived, or No Payroll Record. Draft/Unlocked amounts and advance deductions are calculated but provisional; Locked/Archived are finalized.</li>
+                <li>Gross Salary ₹0.00: no payroll record exists or the saved gross is zero; salary is not estimated from a salary rate.</li>
+                <li>Advance Issued in Report Range sums advances paid in the selected calendar/date range; Advance Deducted sums payroll applications in matching payroll periods. Closing Advance Balance uses the latest matching payroll period's remaining balance (same RPC as Payroll); when no payroll period exists, it uses the ledger balance through the attendance data-through date. Draft/Unlocked allocations are provisional and update after recalculation or deletion.</li>
               </ul>
             </section>
 

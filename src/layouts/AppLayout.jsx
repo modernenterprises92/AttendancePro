@@ -30,6 +30,7 @@ export default function AppLayout() {
     ...(activeMembership?.role === 'COMPANY_ADMIN' ? [
       { to: '/app/company/organization', label: 'Organization', icon: 'organization' },
       { to: '/app/payroll', label: 'Payroll', icon: 'payroll' },
+      { to: '/app/reports', label: 'Reports', icon: 'payroll' },
       { to: '/app/subscription', label: 'Subscription', icon: 'subscription' },
     ] : []),
     ...(isSuperAdmin ? [
@@ -48,7 +49,7 @@ export default function AppLayout() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex">
-      <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white px-5 py-6 dark:border-slate-800 dark:bg-slate-900 md:flex md:flex-col">
+      <aside className="print-hidden hidden w-64 shrink-0 border-r border-slate-200 bg-white px-5 py-6 dark:border-slate-800 dark:bg-slate-900 md:flex md:flex-col">
         <Link to="/app">
           <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-10 w-10" />
         </Link>
@@ -96,7 +97,7 @@ export default function AppLayout() {
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 md:hidden">
+        <header className="print-hidden border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 md:hidden">
           <div className="flex items-center justify-between gap-3">
             <Link to="/app" className="min-w-0">
               <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-9 w-9" />
@@ -134,7 +135,7 @@ export default function AppLayout() {
           </nav>
         </header>
         {authorizationError && (
-          <div role="status" className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-800 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">
+          <div role="status" className="print-hidden flex flex-wrap items-center justify-between gap-3 border-b border-amber-800 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">
             <p>Account details may be out of date. {authorizationError}</p>
             <button
               type="button"

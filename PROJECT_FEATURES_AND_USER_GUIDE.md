@@ -39,10 +39,10 @@ Har feature ke neeche **Kya Hai**, **Iske Fayde**, aur **Use Kaise Karein** diya
 
 #### A1. Company application review & approval
 
-**Kya Hai (Feature)**  
+**Kya Hai (Feature)**
 Signed-in applicant **Company application** page se company name, legal name, contact, address aur timezone submit karta hai. Application status applicant ko dikhta hai. Super Admin page par pending applications review, approve ya reject hoti hain; rejection ke liye reason mandatory hai. Approval company aur company-admin membership/setup flow trigger karta hai.
 
-**Iske Fayde (Benefits)**  
+**Iske Fayde (Benefits)**
 Har nayi company controlled approval se onboard hoti hai; timezone aur business contact approval se pehle capture hote hain. Pending application duplicate submit karne se UI rokta hai.
 
 **Use Kaise Karein (Step-by-Step)**
@@ -228,7 +228,30 @@ Installment cap se salary advance poora ek hi mahine mein recover karne ka press
 
 **Source:** [`src/pages/app/PayrollPage.jsx`](./src/pages/app/PayrollPage.jsx), [`src/pages/app/MyPayslipsPage.jsx`](./src/pages/app/MyPayslipsPage.jsx), migrations [`20261207000300_audited_payroll_unlock.sql`](./supabase/migrations/20261207000300_audited_payroll_unlock.sql), [`20261207000400_salary_advance_ledger.sql`](./supabase/migrations/20261207000400_salary_advance_ledger.sql), [`20261209000100_payroll_lifecycle_archive.sql`](./supabase/migrations/20261209000100_payroll_lifecycle_archive.sql), and [`20261209000200_salary_advance_installments.sql`](./supabase/migrations/20261209000200_salary_advance_installments.sql).
 
-#### B7. Razorpay billing, plan upgrade aur white-label
+#### B7. Attendance & Payroll Reports Generator
+
+**Kya Hai (Feature)**  
+Company Admin ke liye **Reports** page company-scoped attendance, approved leave, on-duty aur finalized payroll/advance data ko ek exportable report mein dikhata hai. Period **Monthly** (month + year) ya **Yearly** (Calendar Jan–Dec / Financial Apr–Mar) ho sakta hai; scope **All Employees** ya **Employee-Wise** hai. Employee-wise monthly view day-by-day rows deta hai, jabki yearly view month-by-month breakdown deta hai. Optional filters department, location aur Active / All employees hain.
+
+Metrics mein Working Days, Present, On-Duty/Field, Late Marks/Minutes, Half-Days, Approved Leaves, Absent, Admin-Regularized, Overtime Hours, Gross Salary, Advance Taken/Deducted, Net Payable aur Closing Advance Balance shamil hain. Salary values sirf **Locked** payroll periods se aati hain; Draft/Unlocked figures report mein expose nahi hote. Employee apne **My payslips** page par apne finalized payslips ke Monthly/Yearly payroll totals aur PDF report download kar sakta hai.
+
+**Iske Fayde (Benefits)**  
+Admin ko ek hi jagah company-wide comparison ya selected employee ka audit-friendly breakdown milta hai. CSV Excel-compatible hai (company, selected period, generated timestamp aur totals row included); **Print / Save as PDF** responsive layout ko clean print view mein badalta hai. Employee self-report sirf uske own company-linked finalized payslips par based hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Company Admin role mein sign in karke correct **Active company → Reports** kholein.
+2. **Monthly** select karke month/year choose karein, ya **Yearly** select karke year aur Calendar / Financial (Apr–Mar) basis choose karein.
+3. **All Employees** company summary ke liye chunein; individual report ke liye **Employee-Wise** chunein, naam/code search karein aur employee select karein.
+4. Zarurat par Department, Location aur Active / All status filters lagayein; phir **Generate report** dabayein. Filter badalne ke baad nayi report generate karni hoti hai.
+5. Results verify karein: All Employees mode mein har employee ki row aur totals row; employee monthly mode mein daily schedule/status; yearly mode mein month-by-month metrics dikhte hain.
+6. **Export CSV / Excel** se CSV download karein, ya **Print / Save as PDF** dabakar browser print dialog mein Save as PDF chunein. Mobile par wide tables horizontal scroll hoti hain.
+7. Employee apne **My payslips → My monthly / yearly payroll report** mein period/year select karke on-screen finalized totals dekhe aur **Download selected report PDF** use kare.
+
+**Calculation boundary:** Assigned employee ke effective shift ke configured weekly offs aur non-optional company holidays working-day count se exclude hote hain. Effective shift na ho to Mon–Fri default (Saturday/Sunday weekly off) aur non-optional holidays use hote hain. Joining date se pehle din count nahi hote. Missing attendance ko Absent sirf ACTIVE employees ke scheduled working days par infer kiya jata hai; inactive employees ke liye schema mein exit date nahi, isliye sirf explicit `ABSENT` record count hota hai. Selected period ka future hissa report se clip hota hai aur `Data through` date header mein dikhta hai. Approved leave alag count hoti hai; payroll formula par iska automatic paid-day effect nahi maana ja sakta. Closing advance balance selected report date tak issued advances minus Locked payroll recoveries hai.
+
+**Source:** [`src/pages/app/ReportsPage.jsx`](./src/pages/app/ReportsPage.jsx), [`src/lib/attendancePayrollReport.js`](./src/lib/attendancePayrollReport.js), employee self-report [`src/pages/app/MyPayslipsPage.jsx`](./src/pages/app/MyPayslipsPage.jsx), migration [`20261209000300_attendance_payroll_reports.sql`](./supabase/migrations/20261209000300_attendance_payroll_reports.sql). Admin report route Company Admin-only hai; database reads company ID ke saath scoped hain, aur advance balance RPC caller ke company role / own employee identity validate karta hai.
+
+#### B8. Razorpay billing, plan upgrade aur white-label
 
 **Kya Hai (Feature)**  
 **Subscription** page active plans, company usage, payment history aur white-label branding dikhata hai. Checkout order `create-razorpay-order` Edge Function server par plan amount calculate karke banata hai; `verify-razorpay-payment` signature/provider payment verify karta hai; `razorpay-webhook` independently signed webhook/payment ko process karta hai. Plan activation server-confirmed payment ke baad hota hai.
@@ -321,7 +344,7 @@ Network interruption mein supported break event lost hone ka risk kam hota hai a
 #### C5. Leave requests, attendance statement & payslips
 
 **Kya Hai (Feature)**  
-Employee **Leave & shifts** se date-range leave request/reason bhejta aur apna status dekhta hai. Attendance page ke **Monthly attendance statement** se saved attendance rows ka PDF milta hai. **My payslips** mein Company Admin ke Locked/Archived (finalized Locked) period ka PDF download hota hai; Draft/Unlocked payroll employee se hidden rehta hai. Naye payroll snapshots mein salary advance ka is mahine ka deduction aur remaining balance screen aur PDF dono mein dikhte hain; purane snapshots mein value na ho to unavailable bataya jata hai.
+Employee **Leave & shifts** se date-range leave request/reason bhejta aur apna status dekhta hai. Attendance page ke **Monthly attendance statement** se saved attendance rows ka PDF milta hai. **My payslips** mein Company Admin ke Locked/Archived (finalized Locked) period ka PDF download hota hai; Draft/Unlocked payroll employee se hidden rehta hai. Naye payroll snapshots mein salary advance ka is mahine ka deduction aur remaining balance screen aur PDF dono mein dikhte hain; purane snapshots mein value na ho to unavailable bataya jata hai. My payslips ka Monthly/Yearly payroll report apne finalized payslip totals aur monthly breakdown PDF mein deta hai.
 
 **Iske Fayde (Benefits)**  
 Employee apne company-linked records hi dekh sakta hai; attendance slip saved status/time dikhati hai aur missing date ko apne aap absence nahi banati. Payslip net pay ke saath advance deduction aur baaki due ko transparent banata hai.
@@ -331,7 +354,8 @@ Employee apne company-linked records hi dekh sakta hai; attendance slip saved st
 2. Pending/approved/rejected status dekhein; correction ke liye request pending ho to edit/delete options use karein.
 3. Attendance → Monthly attendance statement mein month select karke **Download attendance PDF** dabayein.
 4. Navigation se **My payslips** kholein; locked period par **Download PDF** dabayein.
-5. Payslip/employee record missing ho to active company, employee profile-link aur payroll lock status admin se verify karwayein.
+5. Monthly/Yearly payroll report ke liye period mode/year select karke totals review karein aur **Download selected report PDF** dabayein.
+6. Payslip/employee record missing ho to active company, employee profile-link aur payroll lock status admin se verify karwayein.
 
 **Source:** [`src/pages/app/LeaveShiftPage.jsx`](./src/pages/app/LeaveShiftPage.jsx), [`src/components/attendance/EmployeeAttendanceSlip.jsx`](./src/components/attendance/EmployeeAttendanceSlip.jsx), [`src/pages/app/MyPayslipsPage.jsx`](./src/pages/app/MyPayslipsPage.jsx), migration `20261207000100_employee_slip_access.sql`.
 
@@ -359,6 +383,8 @@ Employee apne company-linked records hi dekh sakta hai; attendance slip saved st
 | Advance installment cap, balance summary and transaction history | Company Admin | Net-pay-safe recovery, carry-forward and audited ledger visibility | `PayrollPage`, `set_payroll_advance_recovery_cap`, `get_payroll_advance_balances`, `get_salary_advance_ledger` |
 | Locked/archived salary slip with advance balance | Employee | Private per-employee payroll PDF with this-month deduction and outstanding balance | `MyPayslipsPage` |
 | Attendance statement PDF | Employee | Monthly saved attendance statement | `EmployeeAttendanceSlip` |
+| Monthly/yearly attendance & payroll report (company + employee scope) | Company Admin | Filtered summaries, daily/monthly detail, totals, CSV and print/PDF | `ReportsPage`, `attendancePayrollReport.js`, `get_salary_advance_balances_as_of_dates` |
+| Monthly/yearly personal payroll report | Employee | Own finalized payroll totals and PDF only | `MyPayslipsPage` |
 | Subscription checkout/payment history | Company Admin | Server-priced plan upgrade | `SubscriptionPage`, Razorpay Edge Functions |
 | White-label branding | Company Admin | Company-facing brand settings | `SubscriptionPage`, `update_company_branding` RPC |
 
@@ -372,6 +398,7 @@ Employee apne company-linked records hi dekh sakta hai; attendance slip saved st
 - QR active status, valid-from/expiry, site, allowed punch type aur remaining uses check karein.
 - On-duty pending approvals aur payroll-period discrepancies daily review karein.
 - Payroll export/print ke baad payroll summary aur calculation boundary (half-day/paid leave/overtime monetary handling) company policy ke against manually reconcile karein.
+- Monthly/yearly Reports mein selected company, period basis, employee filters aur `Data through` date verify karein; reports badalne ke baad dobara generate karein.
 
 ### Mobile camera / GPS / HTTPS
 
@@ -404,6 +431,15 @@ Employee apne company-linked records hi dekh sakta hai; attendance slip saved st
 - Check-in/out time badalna ho to **Add manual attendance** use karein; **Correct** status-only hai aur timestamps nahi badalta.
 - Source `Admin manual`, `marked_by`, reason aur audit trail verify karein. Employee ka self punch admin RPC se alag path hai.
 
+### Attendance / Payroll reports
+
+- Reports page sirf Company Admin ko dikhna chahiye; access/empty data issue par active company membership aur latest report migration apply status check karein.
+- Payroll totals sirf Locked periods se aate hain. Draft/Unlocked report mein expected nahi hain; payroll lock ke baad report regenerate karein.
+- Yearly Employee-Wise view mein Calendar Jan–Dec ya Financial Apr–Mar basis sahi select karein; partial current period ka `Data through` date header mein hota hai.
+- Missing attendance se Absent sirf Active employees ke scheduled working day par infer hota hai. Inactive employee absence ke liye explicit attendance record chahiye; system exit date infer nahi karta.
+- CSV/print mein stale filters dikh rahe hon to updated filters ke baad **Generate report** dobara karein. Browser print preview mein landscape/scale option check karein.
+- Closing Advance Balance selected date tak Salary Advance Ledger entries minus finalized Locked payroll recoveries ka snapshot hai; unfinalized payroll recovery abhi include nahi hoti.
+
 ### Razorpay test/live verification
 
 - Frontend `VITE_RAZORPAY_KEY_ID` aur Supabase Edge secrets `RAZORPAY_KEY_ID` pair same environment (test/test ya live/live) ke hon.
@@ -417,5 +453,6 @@ Employee apne company-linked records hi dekh sakta hai; attendance slip saved st
 
 - Attendance + team: [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), [`src/components/attendance/TeamAttendanceManager.jsx`](./src/components/attendance/TeamAttendanceManager.jsx)
 - Shift/leave/payroll: [`src/pages/app/LeaveShiftPage.jsx`](./src/pages/app/LeaveShiftPage.jsx), [`src/pages/app/PayrollPage.jsx`](./src/pages/app/PayrollPage.jsx)
+- Attendance/payroll reports: [`src/pages/app/ReportsPage.jsx`](./src/pages/app/ReportsPage.jsx), [`src/lib/attendancePayrollReport.js`](./src/lib/attendancePayrollReport.js), migration [`20261209000300_attendance_payroll_reports.sql`](./supabase/migrations/20261209000300_attendance_payroll_reports.sql)
 - Offline, biometric and billing functions: [`src/lib/offlineAttendanceQueue.js`](./src/lib/offlineAttendanceQueue.js), [`supabase/functions/`](./supabase/functions/)
 - Core security history: `20261126000000_multi_tenant_foundation.sql`, `20261130000000_security_hardening.sql`, `20261130000700_mandatory_face_attendance.sql`, `20261208000200_admin_manual_attendance.sql`, `20261208000000_razorpay_subscription_billing.sql`, `20261209000000_attendance_shift_rules_and_on_duty.sql`

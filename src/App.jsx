@@ -18,6 +18,7 @@ const OrganizationPage = lazy(() => import('./pages/app/OrganizationPage'))
 const AttendancePage = lazy(() => import('./pages/app/AttendancePage'))
 const LeaveShiftPage = lazy(() => import('./pages/app/LeaveShiftPage'))
 const PayrollPage = lazy(() => import('./pages/app/PayrollPage'))
+const ReportsPage = lazy(() => import('./pages/app/ReportsPage'))
 const MyPayslipsPage = lazy(() => import('./pages/app/MyPayslipsPage'))
 const SubscriptionPage = lazy(() => import('./pages/app/SubscriptionPage'))
 
@@ -52,6 +53,7 @@ export default function App() {
                   <Route element={<ProtectedRoute roles={['COMPANY_ADMIN']} />}>
                     <Route path="company/organization" element={<OrganizationPage />} />
                     <Route path="payroll" element={<PayrollPage />} />
+                    <Route path="reports" element={<ReportsPage />} />
                     <Route path="subscription" element={<SubscriptionPage />} />
                   </Route>
                   <Route element={<ProtectedRoute superAdmin />}>

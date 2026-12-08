@@ -10,6 +10,13 @@ export default function MyPayslipsPage() {
   const [slips, setSlips] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [reportMode, setReportMode] = useState('MONTHLY')
+  const [reportMonth, setReportMonth] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
+  const [reportYear, setReportYear] = useState(String(new Date().getFullYear()))
+  const [yearType, setYearType] = useState('CALENDAR')
 
   useEffect(() => {
     let active = true
@@ -126,6 +133,170 @@ export default function MyPayslipsPage() {
     doc.save(`payslip-${record.period.period_start}-${record.period.period_end}.pdf`)
   }
 
+  function getSelfReportBounds() {
+    if (reportMode === 'MONTHLY') {
+      const [year, month] = reportMonth.split('-').map(Number)
+      if (!year || !month) return null
+      return {
+        startDate: `${reportMonth}-01`,
+        endDate: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
+        label: new Intl.DateTimeFormat('en-IN', {
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        }).format(new Date(Date.UTC(year, month - 1, 1))),
+      }
+    }
+    const year = Number(reportYear)
+    if (!year) return null
+    const financial = yearType === 'FINANCIAL'
+    const endYear = financial ? year + 1 : year
+    const startMonth = financial ? 4 : 1
+    const endMonth = financial ? 3 : 12
+    return {
+      startDate: `${year}-${String(startMonth).padStart(2, '0')}-01`,
+      endDate: new Date(Date.UTC(endYear, endMonth, 0)).toISOString().slice(0, 10),
+      label: financial ? `FY ${year}-${String(year + 1).slice(-2)} (Apr–Mar)` : `Calendar year ${year}`,
+    }
+  }
+
+  const selfReportBounds = getSelfReportBounds()
+  const selfReportSlips = selfReportBounds
+    ? slips.filter((slip) => (
+      slip.period.period_end >= selfReportBounds.startDate
+      && slip.period.period_end <= selfReportBounds.endDate
+    ))
+    : []
+  const selfReportTotals = selfReportSlips.reduce((totals, slip) => {
+    const snapshot = slip.calculation_snapshot ?? {}
+    totals.gross += Number(slip.gross_amount_minor || 0)
+    totals.deductions += Number(slip.deductions_minor || 0)
+    totals.net += Number(slip.net_amount_minor || 0)
+    totals.advanceTaken += Number(snapshot.advances_issued_this_period_minor || 0)
+    totals.advanceDeducted += Number(snapshot.salary_advance_deduction_minor || 0)
+    const periodEnd = slip.period.period_end
+    if (!totals.latestPeriodEnd || periodEnd > totals.latestPeriodEnd) {
+      totals.latestPeriodEnd = periodEnd
+      totals.closingBalance = snapshot.advance_remaining_balance_minor == null
+        ? null
+        : Number(snapshot.advance_remaining_balance_minor)
+    }
+    return totals
+  }, {
+    gross: 0,
+    deductions: 0,
+    net: 0,
+    advanceTaken: 0,
+    advanceDeducted: 0,
+    latestPeriodEnd: '',
+    closingBalance: null,
+  })
+
+  const yearlySelfReportRows = reportMode === 'YEARLY'
+    ? selfReportSlips.reduce((rows, slip) => {
+      const key = slip.period.period_end.slice(0, 7)
+      const row = rows.get(key) ?? {
+        month: key,
+        gross: 0,
+        deductions: 0,
+        net: 0,
+        advanceTaken: 0,
+        advanceDeducted: 0,
+        closingBalance: null,
+        latestPeriodEnd: '',
+      }
+      const snapshot = slip.calculation_snapshot ?? {}
+      row.gross += Number(slip.gross_amount_minor || 0)
+      row.deductions += Number(slip.deductions_minor || 0)
+      row.net += Number(slip.net_amount_minor || 0)
+      row.advanceTaken += Number(snapshot.advances_issued_this_period_minor || 0)
+      row.advanceDeducted += Number(snapshot.salary_advance_deduction_minor || 0)
+      if (!row.latestPeriodEnd || slip.period.period_end > row.latestPeriodEnd) {
+        row.latestPeriodEnd = slip.period.period_end
+        row.closingBalance = snapshot.advance_remaining_balance_minor == null
+          ? null
+          : Number(snapshot.advance_remaining_balance_minor)
+      }
+      rows.set(key, row)
+      return rows
+    }, new Map())
+    : new Map()
+  const yearlySelfReportRowsSorted = [...yearlySelfReportRows.values()]
+    .sort((left, right) => left.month.localeCompare(right.month))
+
+  async function downloadSelfReport() {
+    if (!employee || !selfReportBounds || !selfReportSlips.length) return
+    const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable'),
+    ])
+    const doc = new jsPDF()
+    const title = `${reportMode === 'MONTHLY' ? 'Monthly' : 'Yearly'} Payroll Report`
+    doc.setFontSize(18)
+    doc.text(`Attendance Pro Enterprise - ${title}`, 14, 18)
+    doc.setFontSize(10)
+    doc.text(`Employee: ${employee.full_name || 'Employee'} · ${employee.employee_code || ''}`, 14, 28)
+    doc.text(`Period: ${selfReportBounds.label}`, 14, 34)
+
+    const summaryRows = [
+      ['Gross salary', selfReportTotals.gross],
+      ['Deductions', selfReportTotals.deductions],
+      ['Advance taken', selfReportTotals.advanceTaken],
+      ['Advance deducted', selfReportTotals.advanceDeducted],
+      ['Net payable', selfReportTotals.net],
+      ['Closing advance balance', selfReportTotals.closingBalance],
+    ].map(([label, amount]) => [
+      label,
+      amount == null ? 'Not available in historical payslip data' : formatMinorForPdf(amount),
+    ])
+    autoTable(doc, {
+      startY: 42,
+      head: [['Selected period total', 'Amount']],
+      body: summaryRows,
+    })
+
+    if (reportMode === 'YEARLY') {
+      autoTable(doc, {
+        startY: doc.lastAutoTable.finalY + 8,
+        head: [['Month', 'Gross', 'Advance Taken', 'Advance Deducted', 'Net Payable', 'Closing Balance']],
+        body: yearlySelfReportRowsSorted.map((row) => [
+          row.month,
+          formatMinorForPdf(row.gross),
+          formatMinorForPdf(row.advanceTaken),
+          formatMinorForPdf(row.advanceDeducted),
+          formatMinorForPdf(row.net),
+          row.closingBalance == null
+            ? 'Not available'
+            : formatMinorForPdf(row.closingBalance),
+        ]),
+      })
+    } else {
+      autoTable(doc, {
+        startY: doc.lastAutoTable.finalY + 8,
+        head: [['Pay period', 'Gross', 'Deductions', 'Advance Taken', 'Advance Deducted', 'Net Payable', 'Closing Balance']],
+        body: selfReportSlips.map((slip) => {
+          const snapshot = slip.calculation_snapshot ?? {}
+          return [
+            `${slip.period.period_start} to ${slip.period.period_end}`,
+            formatMinorForPdf(slip.gross_amount_minor),
+            formatMinorForPdf(slip.deductions_minor),
+            snapshot.advances_issued_this_period_minor == null
+              ? 'Not available'
+              : formatMinorForPdf(snapshot.advances_issued_this_period_minor),
+            snapshot.salary_advance_deduction_minor == null
+              ? 'Not available'
+              : formatMinorForPdf(snapshot.salary_advance_deduction_minor),
+            formatMinorForPdf(slip.net_amount_minor),
+            snapshot.advance_remaining_balance_minor == null
+              ? 'Not available'
+              : formatMinorForPdf(snapshot.advance_remaining_balance_minor),
+          ]
+        }),
+      })
+    }
+    doc.save(`my-payroll-${reportMode.toLowerCase()}-${selfReportBounds.startDate}.pdf`)
+  }
+
   return (
     <main className="min-h-[100dvh] bg-slate-950 px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100">
       <div className="mx-auto max-w-4xl">
@@ -133,6 +304,94 @@ export default function MyPayslipsPage() {
         <h1 className="mt-2 text-3xl font-bold">My payslips</h1>
         <p className="mt-2 text-sm text-slate-400">Payslip PDFs become available after your Company Admin locks the payroll period.</p>
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+        {!loading && employee && (
+          <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
+            <h2 className="text-xl font-semibold">My monthly / yearly payroll report</h2>
+            <p className="mt-1 text-sm text-slate-400">Yeh report sirf aapke finalized Locked/Archived payslips se banti hai.</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <label className="text-sm">Period
+                <select value={reportMode} onChange={(event) => setReportMode(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3">
+                  <option value="MONTHLY">Monthly</option>
+                  <option value="YEARLY">Yearly</option>
+                </select>
+              </label>
+              {reportMode === 'MONTHLY' ? (
+                <label className="text-sm">Month + Year
+                  <input type="month" value={reportMonth} onChange={(event) => setReportMonth(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3" />
+                </label>
+              ) : (
+                <>
+                  <label className="text-sm">Year
+                    <select value={reportYear} onChange={(event) => setReportYear(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3">
+                      {Array.from({ length: 16 }, (_, index) => new Date().getFullYear() - index).map((value) => (
+                        <option key={value} value={value}>{value}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-sm">Year basis
+                    <select value={yearType} onChange={(event) => setYearType(event.target.value)} className="mt-1 block min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3">
+                      <option value="CALENDAR">Calendar year (Jan–Dec)</option>
+                      <option value="FINANCIAL">Financial year (Apr–Mar)</option>
+                    </select>
+                  </label>
+                </>
+              )}
+            </div>
+            {selfReportSlips.length ? (
+              <>
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  {[
+                    ['Gross salary', selfReportTotals.gross],
+                    ['Advance taken', selfReportTotals.advanceTaken],
+                    ['Advance deducted', selfReportTotals.advanceDeducted],
+                    ['Net payable', selfReportTotals.net],
+                    ['Closing advance balance', selfReportTotals.closingBalance],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-lg bg-slate-950/60 p-3">
+                      <p className="text-xs text-slate-400">{label}</p>
+                      <p className="mt-1 text-sm font-semibold">
+                        {value == null ? 'Not available' : formatMinor(value)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                {reportMode === 'YEARLY' && (
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="min-w-[700px] w-full text-left text-xs">
+                      <thead className="text-slate-400">
+                        <tr>
+                          <th className="p-2">Month</th>
+                          <th className="p-2">Gross</th>
+                          <th className="p-2">Advance Taken</th>
+                          <th className="p-2">Advance Deducted</th>
+                          <th className="p-2">Net Payable</th>
+                          <th className="p-2">Closing Balance</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {yearlySelfReportRowsSorted.map((row) => (
+                          <tr key={row.month} className="border-t border-slate-800">
+                            <td className="p-2">{row.month}</td>
+                            <td className="p-2">{formatMinor(row.gross)}</td>
+                            <td className="p-2">{formatMinor(row.advanceTaken)}</td>
+                            <td className="p-2">{formatMinor(row.advanceDeducted)}</td>
+                            <td className="p-2">{formatMinor(row.net)}</td>
+                            <td className="p-2">{row.closingBalance == null ? 'Not available' : formatMinor(row.closingBalance)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <button type="button" onClick={downloadSelfReport} className="mt-4 min-h-11 rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950">
+                  Download selected report PDF
+                </button>
+              </>
+            ) : (
+              <p className="mt-4 text-sm text-slate-400">Selected period mein locked payslip available nahi hai.</p>
+            )}
+          </section>
+        )}
         {loading ? (
           <p role="status" className="mt-6 text-sm text-slate-400">Loading your payroll records...</p>
         ) : error ? null : slips.length === 0 ? (

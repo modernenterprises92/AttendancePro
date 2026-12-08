@@ -329,6 +329,21 @@
     page-break-inside: avoid;
   }
 
+  .report-daily-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-daily-table td {
+    white-space: nowrap !important;
+  }
+
+  .report-daily-table td:nth-child(10) {
+    max-width: 28mm;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .report-legend,
   .report-signoff {
     margin-top: 12px !important;

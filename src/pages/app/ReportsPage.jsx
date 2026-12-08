@@ -545,7 +545,7 @@ export default function ReportsPage() {
   return (
     <main className="print-report min-h-[100dvh] px-4 py-6 text-slate-100 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[1600px]">
-        <div className="mb-6">
+        <div className="print-hidden mb-6">
           <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Reports</p>
           <h1 className="mt-2 text-3xl font-bold">Attendance & Payroll Reports</h1>
           <p className="mt-2 text-sm text-slate-400">Monthly ya yearly company summary banayein, ya employee ka detailed report export karein.</p>
@@ -747,7 +747,7 @@ export default function ReportsPage() {
               </div>
             ) : (
               <div className="report-table-scroll mt-5 overflow-x-auto">
-                <table className="min-w-[1050px] w-full border-collapse text-left text-xs">
+                <table className="report-daily-table min-w-[1050px] w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-slate-950 text-slate-300">
                       {['Date', 'Schedule', 'Attendance / Field approval', 'Late min', 'Worked min', 'Overtime h', 'Approved leave', 'Admin-Regularized', 'Source', 'Visit note', 'Sync'].map((label) => (
@@ -760,14 +760,21 @@ export default function ReportsPage() {
                       <tr key={row.date} className="border-t border-slate-800">
                         <td className="whitespace-nowrap px-3 py-2">{row.date}</td>
                         <td className="whitespace-nowrap px-3 py-2">{row.schedule}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{row.status}</td>
+                        <td className="whitespace-nowrap px-3 py-2">
+                          <span
+                            aria-label={row.status}
+                            title={row.status}
+                          >
+                            {row.status === 'Absent (no attendance record)' ? 'Absent' : row.status}
+                          </span>
+                        </td>
                         <td className="px-3 py-2">{row.late_minutes}</td>
                         <td className="px-3 py-2">{row.working_minutes || '—'}</td>
                         <td className="px-3 py-2">{(row.overtime_minutes / 60).toFixed(2)}</td>
                         <td className="px-3 py-2">{row.approved_leave ? 'Yes' : '—'}</td>
                         <td className="px-3 py-2">{row.admin_regularized ? 'Yes' : '—'}</td>
                         <td className="px-3 py-2">{row.source || '—'}</td>
-                        <td className="max-w-64 px-3 py-2">{row.visit_note || '—'}</td>
+                        <td className="max-w-64 px-3 py-2" title={row.visit_note || undefined}>{row.visit_note || '—'}</td>
                         <td className="px-3 py-2">{row.pending_sync ? 'Pending' : 'Synced'}</td>
                       </tr>
                     ))}

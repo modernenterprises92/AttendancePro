@@ -12,6 +12,9 @@ export default function LeaveShiftPage() {
   const [requestEmployees, setRequestEmployees] = useState({})
   const [shifts, setShifts] = useState([])
   const [holidays, setHolidays] = useState([])
+  const [shiftEmployees, setShiftEmployees] = useState([])
+  const [shiftAssignments, setShiftAssignments] = useState([])
+  const [companyTimezone, setCompanyTimezone] = useState('Asia/Kolkata')
   const [employeeId, setEmployeeId] = useState(null)
   const [editingRequest, setEditingRequest] = useState(null)
   const [editingShift, setEditingShift] = useState(null)
@@ -38,15 +41,22 @@ export default function LeaveShiftPage() {
     setEmployeeId(employee.data?.id ?? null)
 
     const canReviewLeaveRequests = role === 'COMPANY_ADMIN' || role === 'MANAGER'
-    const [typeResult, requestResult, shiftResult, holidayResult] = await Promise.all([
+    const [typeResult, requestResult, shiftResult, holidayResult, shiftEmployeeResult, assignmentResult, settingsResult] = await Promise.all([
       supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance,is_active').eq('company_id', companyId).order('name'),
       canReviewLeaveRequests
         ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false })
         : employee.data
           ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.data.id).order('created_at', { ascending: false })
           : Promise.resolve({ data: [], error: null }),
-      supabase.from('shifts').select('id,name,code,shift_type,start_time,end_time,grace_minutes,break_minutes,overtime_enabled,is_active').eq('company_id', companyId).order('name'),
+      supabase.from('shifts').select('id,name,code,shift_type,start_time,end_time,grace_minutes,break_minutes,overtime_enabled,weekly_off_days,half_day_minutes,overtime_after_minutes,is_active').eq('company_id', companyId).order('name'),
       supabase.from('company_holidays').select('id,name,holiday_date,is_optional').eq('company_id', companyId).order('holiday_date'),
+      role === 'COMPANY_ADMIN'
+        ? supabase.from('employees').select('id,employee_code,full_name').eq('company_id', companyId).eq('employment_status', 'ACTIVE').order('full_name')
+        : Promise.resolve({ data: [], error: null }),
+      role === 'COMPANY_ADMIN'
+        ? supabase.from('employee_shifts').select('id,employee_id,shift_id,effective_from,effective_to').eq('company_id', companyId).order('effective_from', { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
+      supabase.from('company_settings').select('timezone').eq('company_id', companyId).maybeSingle(),
     ])
 
     setLeaveTypes(typeResult.data ?? [])
@@ -54,7 +64,13 @@ export default function LeaveShiftPage() {
     setRequests(leaveRequests)
     setShifts(shiftResult.data ?? [])
     setHolidays(holidayResult.data ?? [])
-    const readErrors = [typeResult.error, requestResult.error, shiftResult.error, holidayResult.error].filter(Boolean)
+    setShiftEmployees(shiftEmployeeResult.data ?? [])
+    setShiftAssignments(assignmentResult.data ?? [])
+    setCompanyTimezone(settingsResult.data?.timezone || 'Asia/Kolkata')
+    const readErrors = [
+      typeResult.error, requestResult.error, shiftResult.error, holidayResult.error,
+      shiftEmployeeResult.error, assignmentResult.error, settingsResult.error,
+    ].filter(Boolean)
 
     if (canReviewLeaveRequests && leaveRequests.length > 0) {
       const employeeIds = [...new Set(leaveRequests.map((request) => request.employee_id))]
@@ -195,6 +211,9 @@ export default function LeaveShiftPage() {
       grace_minutes: Number(form.get('graceMinutes') || 0),
       break_minutes: Number(form.get('breakMinutes') || 0),
       overtime_enabled: form.get('overtime') === 'on',
+      weekly_off_days: form.getAll('weeklyOffDays').map(Number),
+      half_day_minutes: Number(form.get('halfDayMinutes') || 0),
+      overtime_after_minutes: Number(form.get('overtimeAfterMinutes') || 0),
     }
     const { error: saveError } = editingShift
       ? await supabase.from('shifts').update(values).eq('id', editingShift.id).eq('company_id', companyId)
@@ -204,6 +223,26 @@ export default function LeaveShiftPage() {
       setSuccess(editingShift ? 'Shift updated.' : 'Shift created.')
       setEditingShift(null)
       formElement.reset()
+      await loadData()
+    }
+  }
+
+  async function assignShift(event) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setError('')
+    setSuccess('')
+    const { error: assignmentError } = await supabase.rpc('assign_employee_shift', {
+      p_company_id: companyId,
+      p_employee_id: form.get('employeeId'),
+      p_shift_id: form.get('shiftId'),
+      p_effective_from: form.get('effectiveFrom'),
+      p_effective_to: form.get('effectiveTo') || null,
+    })
+    if (assignmentError) setError(assignmentError.message)
+    else {
+      setSuccess('Shift assigned. The previous assignment was closed at the day before the new effective date.')
+      event.currentTarget.reset()
       await loadData()
     }
   }
@@ -265,7 +304,7 @@ export default function LeaveShiftPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100">
+    <main className="min-h-[100dvh] bg-slate-950 px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100">
       <div className="mx-auto max-w-6xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Time and leave</p>
         <h1 className="mt-2 text-3xl font-bold">Shifts and leave</h1>
@@ -381,6 +420,7 @@ export default function LeaveShiftPage() {
             {role === 'COMPANY_ADMIN' && (
               <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
                 <h2 className="text-xl font-semibold">{editingShift ? 'Edit shift' : 'Create shift'}</h2>
+                <p className="mt-1 text-xs text-slate-400">Shift dates/times and late calculations use company timezone: {companyTimezone}.</p>
                 <form key={editingShift?.id ?? 'new-shift'} onSubmit={addShift} className="mt-4 space-y-3">
                   <input name="name" required defaultValue={editingShift?.name ?? ''} placeholder="Shift name" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   <input name="code" defaultValue={editingShift?.code ?? ''} placeholder="Code" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
@@ -394,9 +434,35 @@ export default function LeaveShiftPage() {
                     <input name="startTime" type="time" defaultValue={editingShift?.start_time ?? ''} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                     <input name="endTime" type="time" defaultValue={editingShift?.end_time ?? ''} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </div>
-                  <input name="graceMinutes" type="number" min="0" defaultValue={editingShift?.grace_minutes ?? 0} placeholder="Grace minutes" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-                  <input name="breakMinutes" type="number" min="0" defaultValue={editingShift?.break_minutes ?? 0} placeholder="Break minutes" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  <label className="block text-sm">Grace period (minutes)
+                    <input name="graceMinutes" type="number" min="0" max="240" defaultValue={editingShift?.grace_minutes ?? 10} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm">Unpaid break (minutes)
+                    <input name="breakMinutes" type="number" min="0" max="600" defaultValue={editingShift?.break_minutes ?? 0} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm">Half-day threshold (worked minutes; 0 = half of scheduled shift)
+                    <input name="halfDayMinutes" type="number" min="0" max="1440" defaultValue={editingShift?.half_day_minutes ?? 240} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
+                  <label className="block text-sm">Overtime starts after extra minutes
+                    <input name="overtimeAfterMinutes" type="number" min="0" max="1440" defaultValue={editingShift?.overtime_after_minutes ?? 0} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                  </label>
                   <label className="flex items-center gap-2 text-sm"><input name="overtime" type="checkbox" defaultChecked={editingShift?.overtime_enabled ?? false} /> Overtime enabled</label>
+                  <fieldset>
+                    <legend className="text-sm">Weekly off days</legend>
+                    <div className="mt-2 grid grid-cols-4 gap-2 text-xs sm:grid-cols-7">
+                      {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((day, index) => (
+                        <label key={day} className="flex min-h-10 items-center gap-2 rounded-lg border border-slate-700 px-2">
+                          <input
+                            type="checkbox"
+                            name="weeklyOffDays"
+                            value={index}
+                            defaultChecked={(editingShift?.weekly_off_days ?? []).includes(index)}
+                          />
+                          {day.slice(0, 3)}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
                   <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">{editingShift ? 'Save changes' : 'Create shift'}</button>
                   {editingShift && <button type="button" onClick={() => setEditingShift(null)} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel edit</button>}
                 </form>
@@ -410,7 +476,8 @@ export default function LeaveShiftPage() {
                     <article key={shift.id} className="rounded-lg border border-slate-800 p-4">
                       <p className="font-semibold">{shift.name}</p>
                       <p className="mt-1 text-sm text-slate-400">{shift.shift_type} · {shift.start_time || '--'} to {shift.end_time || '--'}</p>
-                      <p className="mt-1 text-xs text-slate-500">Grace {shift.grace_minutes}m · Break {shift.break_minutes}m</p>
+                      <p className="mt-1 text-xs text-slate-500">Grace {shift.grace_minutes}m · Break {shift.break_minutes}m · Half-day below {shift.half_day_minutes || '½ shift'}m</p>
+                      <p className="mt-1 text-xs text-slate-500">Weekly off: {(shift.weekly_off_days ?? []).map((day) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][day]).join(', ') || 'Not set'} · Overtime {shift.overtime_enabled ? `after ${shift.overtime_after_minutes}m extra` : 'disabled'}</p>
                       {role === 'COMPANY_ADMIN' && (
                         <div className="mt-3 flex gap-2">
                           <button type="button" onClick={() => setEditingShift(shift)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>
@@ -423,6 +490,49 @@ export default function LeaveShiftPage() {
               )}
             </section>
           </div>
+        )}
+
+        {tab === 'shifts' && role === 'COMPANY_ADMIN' && (
+          <section className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+              <h2 className="text-xl font-semibold">Assign shift to employee</h2>
+              <p className="mt-1 text-xs text-slate-400">New assignment closes any overlapping older assignment for this employee.</p>
+              <form onSubmit={assignShift} className="mt-4 space-y-3">
+                <select name="employeeId" required className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                  <option value="">Select employee</option>
+                  {shiftEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name} · {employee.employee_code}</option>)}
+                </select>
+                <select name="shiftId" required className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
+                  <option value="">Select shift</option>
+                  {shifts.filter((shift) => shift.is_active).map((shift) => <option key={shift.id} value={shift.id}>{shift.name}</option>)}
+                </select>
+                <label className="block text-sm">Effective from
+                  <input name="effectiveFrom" type="date" required className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                </label>
+                <label className="block text-sm">Effective to (optional)
+                  <input name="effectiveTo" type="date" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                </label>
+                <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">Assign shift</button>
+              </form>
+            </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+              <h2 className="text-xl font-semibold">Employee shift assignments</h2>
+              {shiftAssignments.length === 0 ? <p className="mt-4 text-sm text-slate-400">No shift assignments.</p> : (
+                <div className="mt-4 space-y-2">
+                  {shiftAssignments.map((assignment) => (
+                    <article key={assignment.id} className="rounded-lg border border-slate-800 p-3">
+                      <p className="font-medium">
+                        {shiftEmployees.find((employee) => employee.id === assignment.employee_id)?.full_name || 'Employee'}
+                        {' · '}
+                        {shifts.find((shift) => shift.id === assignment.shift_id)?.name || 'Shift'}
+                      </p>
+                      <p className="text-xs text-slate-400">{assignment.effective_from} to {assignment.effective_to || 'Ongoing'}</p>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
         )}
 
         {tab === 'holidays' && (

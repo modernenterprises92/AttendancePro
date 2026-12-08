@@ -111,6 +111,7 @@ export default function AttendancePage() {
   const companyId = activeMembership?.company_id
   const userId = user?.id
   const isCompanyAdmin = activeMembership?.role === 'COMPANY_ADMIN'
+  const canManageAttendance = ['COMPANY_ADMIN', 'MANAGER'].includes(activeMembership?.role)
   const [attendanceLoading, setAttendanceLoading] = useState(true)
   const [employeeId, setEmployeeId] = useState(null)
   const [todayRecord, setTodayRecord] = useState(null)
@@ -180,6 +181,10 @@ export default function AttendancePage() {
   const [selfieProviderConfigured, setSelfieProviderConfigured] = useState(null)
   const [selfieProviderError, setSelfieProviderError] = useState('')
   const [faceVerificationRequired, setFaceVerificationRequired] = useState(true)
+  const [fieldMode, setFieldMode] = useState(false)
+  const [fieldVisitNote, setFieldVisitNote] = useState('')
+  const [gpsAttendanceRequired, setGpsAttendanceRequired] = useState(true)
+  const [faceEnrollmentAllowed, setFaceEnrollmentAllowed] = useState(true)
   const [syncMessage, setSyncMessage] = useState('')
   const [pendingAttendanceAttempt, setPendingAttendanceAttempt] = useState(null)
   const attendanceScopeRef = useRef({ companyId, userId })
@@ -240,7 +245,7 @@ export default function AttendancePage() {
     setError('')
     const employee = await supabase
       .from('employees')
-      .select('id,attendance_mode,geofence_required,assigned_geofence_id,attendance_face_verification_required')
+      .select('id,attendance_mode,geofence_required,assigned_geofence_id,attendance_face_verification_required,gps_attendance_required,face_enrollment_allowed')
       .eq('company_id', companyId)
       .eq('user_id', user.id)
       .maybeSingle()
@@ -263,13 +268,14 @@ export default function AttendancePage() {
     setEmployeeId(employee.data.id)
     const featureResult = await supabase
       .from('company_settings')
-      .select('face_verification_enabled,face_enrollment_enabled,gps_attendance_enabled,geofencing_enabled,qr_attendance_enabled,remote_attendance_enabled')
+      .select('timezone,face_verification_enabled,face_enrollment_enabled,gps_attendance_enabled,geofencing_enabled,qr_attendance_enabled,remote_attendance_enabled')
       .eq('company_id', companyId)
       .maybeSingle()
     if (!isCurrentRequest()) return
     if (featureResult.error) setError(featureResult.error.message)
     else if (featureResult.data) {
       setCompanyFeatures(featureResult.data)
+      setCompanyTimezone(featureResult.data.timezone || 'Asia/Kolkata')
       setFaceVerificationRequired(
         employee.data.attendance_mode !== 'GPS_ONLY'
         && employee.data.attendance_mode !== 'QR_GPS'
@@ -280,10 +286,12 @@ export default function AttendancePage() {
     setAttendanceMode(employee.data.attendance_mode || 'SELFIE_GPS')
     setGeofenceRequired(employee.data.geofence_required !== false)
     setAssignedGeofenceId(employee.data.assigned_geofence_id ?? null)
+    setGpsAttendanceRequired(employee.data.gps_attendance_required !== false)
+    setFaceEnrollmentAllowed(employee.data.face_enrollment_allowed !== false)
 
     const activeAttemptResult = await supabase
       .from('attendance_attempts')
-      .select('id,event_type,idempotency_key,state,expires_at')
+      .select('id,event_type,idempotency_key,state,expires_at,on_duty_note')
       .eq('company_id', companyId)
       .eq('employee_id', employee.data.id)
       .eq('user_id', user.id)
@@ -320,6 +328,7 @@ export default function AttendancePage() {
       }
       setPendingAttendanceAttempt({
         ...activeAttemptResult.data,
+        onDuty: Boolean(activeAttemptResult.data.on_duty_note),
         companyId,
         employeeId: employee.data.id,
         userId,
@@ -332,9 +341,10 @@ export default function AttendancePage() {
       setPendingAttendanceAttempt(null)
     }
 
-    const today = new Date().toISOString().slice(0, 10)
+    const today = dateTimePartsInZone(new Date(), featureResult.data?.timezone || 'Asia/Kolkata')
+    const attendanceDate = `${today.year}-${today.month}-${today.day}`
     const [recordResult, eventResult] = await Promise.all([
-      supabase.from('attendance_records').select('*').eq('employee_id', employee.data.id).eq('attendance_date', today).maybeSingle(),
+      supabase.from('attendance_records').select('*').eq('employee_id', employee.data.id).eq('attendance_date', attendanceDate).maybeSingle(),
       supabase.from('attendance_events').select('id,event_type,occurred_at,sync_status,payload').eq('employee_id', employee.data.id).order('occurred_at', { ascending: false }).limit(10),
     ])
     if (!isCurrentRequest()) return
@@ -590,6 +600,7 @@ export default function AttendancePage() {
           && companyFeatures.face_verification_enabled !== false
           && data?.face_verification_required !== false,
         )
+        setFaceEnrollmentAllowed(data?.face_enrollment_allowed !== false)
         setBiometricDeletionPending(data?.deletion_pending === true)
       })
     return () => {
@@ -718,7 +729,7 @@ export default function AttendancePage() {
     }
   }, [companyId, user, loadAttendance])
 
-  function captureLocation() {
+  function captureLocation(requireFresh = false) {
     setLocationError('')
     if (!navigator.geolocation) {
       setLocationError('GPS location is not available in this browser.')
@@ -728,16 +739,20 @@ export default function AttendancePage() {
       (position) => setLocation({
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
+        capturedAt: Date.now(),
       }),
       () => setLocationError('Unable to access your current location.'),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: requireFresh ? 0 : 30000 },
     )
   }
 
   async function finalizeExemptAttendanceAttempt(attempt) {
     setBusy('FINALIZE')
     setError('')
-    const { error: finalizeError } = await supabase.rpc('finalize_attendance_attempt', {
+    const finalizeFunction = attempt.onDuty
+      ? 'finalize_on_duty_attendance_attempt'
+      : 'finalize_attendance_attempt'
+    const { error: finalizeError } = await supabase.rpc(finalizeFunction, {
       p_attempt_id: attempt.id,
     })
     if (finalizeError) {
@@ -773,6 +788,34 @@ export default function AttendancePage() {
     const idempotencyKey = createIdempotencyKey()
     const occurredAt = new Date().toISOString()
     if (['CHECK_IN', 'CHECK_OUT'].includes(eventType)) {
+      if (fieldMode && (
+        attendanceMode !== 'SELFIE_GPS'
+        || !faceVerificationRequired
+        || companyFeatures.face_verification_enabled !== true
+      )) {
+        setError('Field / on-duty punching requires mandatory Selfie + GPS verification enabled for your employee profile.')
+        setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
+        return
+      }
+      if (fieldMode && qrToken.trim()) {
+        setError('QR mode cannot be combined with Field / On-Duty mode. Clear the QR token and use a live selfie instead.')
+        setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
+        return
+      }
+      if (fieldMode && fieldVisitNote.trim().length < 5) {
+        setError('Enter a visit purpose or client/site note (at least 5 characters) before starting on-duty attendance.')
+        setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
+        return
+      }
+      if (fieldMode && (!location?.capturedAt || Date.now() - location.capturedAt > 60000)) {
+        setError('Capture a fresh live GPS fix within one minute before using Field / On-Duty mode.')
+        setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
+        return
+      }
       if (!navigator.onLine) {
         setError('Check-in and check-out require an internet connection for server-side attendance finalization; nothing was queued.')
         setBusy('')
@@ -785,7 +828,13 @@ export default function AttendancePage() {
         attendanceAttemptSubmitLockRef.current = false
         return
       }
-      if (location?.latitude == null || location?.longitude == null) {
+      const locationRequired = gpsAttendanceRequired
+        || geofenceRequired
+        || Boolean(assignedGeofenceId)
+        || fieldMode
+        || attendanceMode === 'QR_GPS'
+        || (companyFeatures.geofencing_enabled === true && companyFeatures.remote_attendance_enabled !== true)
+      if (locationRequired && (location?.latitude == null || location?.longitude == null)) {
         setError('Capture your GPS location before checking in or out.')
         setBusy('')
         attendanceAttemptSubmitLockRef.current = false
@@ -820,6 +869,12 @@ export default function AttendancePage() {
         attendanceAttemptSubmitLockRef.current = false
         return
       }
+      if (fieldMode && (selfieProviderConfigured !== true || !faceEnrolled || !consent)) {
+        setError(getAttendanceReadinessError())
+        setBusy('')
+        attendanceAttemptSubmitLockRef.current = false
+        return
+      }
       if (faceVerificationRequired && (selfieProviderConfigured !== true || !faceEnrolled || !consent)) {
         setError(getAttendanceReadinessError())
         setBusy('')
@@ -832,13 +887,15 @@ export default function AttendancePage() {
       let attemptId
       let attemptError
       try {
-        const result = await supabase.rpc('begin_attendance_attempt', {
+        const result = await supabase.rpc(fieldMode ? 'begin_on_duty_attendance_attempt' : 'begin_attendance_attempt', {
           p_company_id: companyId,
           p_event_type: eventType,
           p_idempotency_key: idempotencyKey,
-          p_latitude: location?.latitude ?? null,
-          p_longitude: location?.longitude ?? null,
-          p_qr_token: qrToken.trim() || null,
+          p_latitude: locationRequired ? location?.latitude ?? null : null,
+          p_longitude: locationRequired ? location?.longitude ?? null : null,
+          ...(fieldMode
+            ? { p_visit_note: fieldVisitNote.trim() }
+            : { p_qr_token: qrToken.trim() || null }),
         })
         attemptId = result.data
         attemptError = result.error
@@ -860,6 +917,8 @@ export default function AttendancePage() {
         employeeId,
         userId,
         eventType,
+        onDuty: fieldMode,
+        visitNote: fieldMode ? fieldVisitNote.trim() : null,
         idempotencyKey,
         verificationId: null,
         storagePath: null,
@@ -1179,6 +1238,10 @@ export default function AttendancePage() {
       setError('Explicit employee enrollment consent is required.')
       return
     }
+    if (purpose === 'ENROLLMENT' && (!faceEnrollmentAllowed || !companyFeatures.face_enrollment_enabled)) {
+      setError('Face enrollment is disabled for this employee or company.')
+      return
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
       setSelfieCameraError('Camera capture is unavailable in this browser. Use a supported browser over HTTPS.')
       return
@@ -1439,9 +1502,12 @@ export default function AttendancePage() {
       })
 
       setSelfieUploadStage('Finalizing verified attendance...')
-      const finalized = await supabase.rpc('finalize_attendance_attempt', {
+      const finalized = await supabase.rpc(
+        pendingAttempt.onDuty ? 'finalize_on_duty_attendance_attempt' : 'finalize_attendance_attempt',
+        {
         p_attempt_id: pendingAttempt.id,
-      })
+        },
+      )
       if (finalized.error) {
         throw new Error(`Face verification passed, but attendance was not finalized: ${finalized.error.message}. Retry finalization.`)
       }
@@ -1458,7 +1524,9 @@ export default function AttendancePage() {
       setSelfieBlob(null)
       if (selfiePreview) URL.revokeObjectURL(selfiePreview)
       setSelfiePreview('')
-      setSyncMessage(`${pendingAttempt.eventType.replace('_', ' ')} recorded after face identity and liveness verification.`)
+      setSyncMessage(pendingAttempt.onDuty
+        ? `${pendingAttempt.eventType.replace('_', ' ')} recorded with live GPS and verified selfie. On-duty approval is pending.`
+        : `${pendingAttempt.eventType.replace('_', ' ')} recorded after face identity and liveness verification.`)
       await loadAttendance()
     } catch (verificationError) {
       setError(verificationError.message || 'Attendance verification failed; no attendance was recorded.')
@@ -1471,6 +1539,10 @@ export default function AttendancePage() {
   }
 
   async function submitBiometricEnrollment() {
+    if (!faceEnrollmentAllowed) {
+      setError('Face enrollment has been disabled for this employee by a company admin.')
+      return
+    }
     if (!companyId || !selfieBlob || selfiePurpose !== 'ENROLLMENT' || !enrollmentConsent) {
       setError('Capture a selfie and provide explicit consent before enrollment.')
       return
@@ -1598,15 +1670,16 @@ export default function AttendancePage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100">
+    <main className="min-h-[100dvh] bg-slate-950 px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100">
       <OfflineStatus />
       <div className="mx-auto max-w-4xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">My attendance</p>
         <h1 className="mt-2 text-3xl font-bold">Attendance</h1>
 
-        {isCompanyAdmin && (
+        {canManageAttendance && (
           <TeamAttendanceManager
             companyId={companyId}
+            isCompanyAdmin={isCompanyAdmin}
             onFaceRequirementChanged={(changedEmployeeId, required) => {
               if (changedEmployeeId === employeeId) setFaceVerificationRequired(required)
             }}
@@ -1910,14 +1983,46 @@ export default function AttendancePage() {
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-xl font-semibold">Record attendance</h2>
           <div className="mt-4 flex flex-wrap gap-3">
-            <button type="button" onClick={captureLocation} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Capture GPS</button>
+            <button type="button" onClick={() => captureLocation(fieldMode)} className="min-h-11 rounded-lg border border-slate-700 px-4 py-2.5 text-sm">{fieldMode ? 'Capture fresh GPS' : 'Capture GPS'}</button>
             {location && <span className="self-center text-sm text-emerald-300">GPS captured</span>}
           </div>
+          <label className="mt-4 flex items-start gap-3 rounded-lg border border-slate-700 p-3 text-sm">
+            <input
+              type="checkbox"
+              checked={fieldMode}
+              disabled={Boolean(currentPendingAttendanceAttempt) || attendanceMode !== 'SELFIE_GPS' || !faceVerificationRequired}
+              onChange={(event) => {
+                setFieldMode(event.target.checked)
+                if (event.target.checked) setQrToken('')
+              }}
+              className="mt-1"
+            />
+            <span>
+              <span className="font-semibold">Field / On-Duty mode</span>
+              <span className="mt-1 block text-xs text-slate-400">
+                Outside geofence punch ke liye current GPS + fresh verified selfie mandatory hai; QR aur face-exempt profiles supported nahi. Submission par admin/supervisor approval pending rahegi.
+              </span>
+            </span>
+          </label>
+          {fieldMode && (
+            <label className="mt-3 block text-sm">
+              Visit purpose / client / site note (required)
+              <textarea
+                value={fieldVisitNote}
+                minLength={5}
+                maxLength={500}
+                required
+                onChange={(event) => setFieldVisitNote(event.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+                placeholder="Client visit, site inspection, delivery, or on-duty reason"
+              />
+            </label>
+          )}
           <div className="mt-4">
             <label htmlFor="qrToken" className="mb-2 block text-sm">QR token (optional)</label>
-            <input id="qrToken" value={qrToken} disabled={!companyFeatures.qr_attendance_enabled} onChange={(event) => setQrToken(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 disabled:opacity-50" placeholder={companyFeatures.qr_attendance_enabled ? 'Scan or enter the company token' : 'QR attendance is disabled'} />
+            <input id="qrToken" value={qrToken} disabled={!companyFeatures.qr_attendance_enabled || fieldMode} onChange={(event) => setQrToken(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 disabled:opacity-50" placeholder={fieldMode ? 'QR is disabled in Field / On-Duty mode' : companyFeatures.qr_attendance_enabled ? 'Scan or enter the company token' : 'QR attendance is disabled'} />
             <div className="mt-3 flex flex-wrap gap-3">
-              <button type="button" disabled={!companyFeatures.qr_attendance_enabled || qrImageBusy} onClick={() => {
+              <button type="button" disabled={!companyFeatures.qr_attendance_enabled || fieldMode || qrImageBusy} onClick={() => {
                 setQrScannerError('')
                 setQrScannerOpen((open) => !open)
               }} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">
@@ -1928,7 +2033,7 @@ export default function AttendancePage() {
                 <input
                   type="file"
                   accept="image/*"
-                  disabled={!companyFeatures.qr_attendance_enabled || qrImageBusy}
+                  disabled={!companyFeatures.qr_attendance_enabled || fieldMode || qrImageBusy}
                   onChange={scanQrImage}
                   className="sr-only"
                 />
@@ -1941,7 +2046,7 @@ export default function AttendancePage() {
             <p className="mt-2 text-xs text-slate-500">Scan with the camera or choose a saved QR image. Image decoding runs on this device and works offline; validating attendance and recording check-in/out still requires internet, GPS, and your signed-in employee account.</p>
           </div>
           <p className="mt-3 text-xs text-slate-400">
-            Attendance mode: {attendanceMode === 'GPS_ONLY' ? 'GPS Only' : attendanceMode === 'QR_GPS' ? 'QR + GPS' : 'Selfie + GPS'} · GPS {companyFeatures.gps_attendance_enabled ? 'enabled' : 'disabled'} · Geofence {companyFeatures.geofencing_enabled ? (geofenceRequired ? 'required' : 'optional') : 'disabled'}
+            Attendance mode: {attendanceMode === 'GPS_ONLY' ? 'GPS Only' : attendanceMode === 'QR_GPS' ? 'QR + GPS' : 'Selfie + GPS'} · GPS {companyFeatures.gps_attendance_enabled ? (gpsAttendanceRequired ? 'required' : 'optional by employee policy') : 'disabled'} · Geofence {companyFeatures.geofencing_enabled ? (geofenceRequired ? 'required' : 'optional') : 'disabled'}
             {assignedGeofenceId ? ' · Assigned geofence required' : ''}
           </p>
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -1961,7 +2066,7 @@ export default function AttendancePage() {
           </p>
           {currentPendingAttendanceAttempt && (
             <p role="status" className="mt-3 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">
-              {currentPendingAttendanceAttempt.eventType.replace('_', ' ')} {faceVerificationRequired
+              {currentPendingAttendanceAttempt.onDuty ? 'Field / On-Duty · ' : ''}{currentPendingAttendanceAttempt.eventType.replace('_', ' ')} {faceVerificationRequired
                 ? `is awaiting face verification (${currentPendingAttendanceAttempt.state || 'STARTED'}). No attendance has been recorded.`
                 : attendanceMode === 'GPS_ONLY'
                   ? 'is ready for GPS-only finalization. No attendance has been recorded yet.'
@@ -1982,7 +2087,7 @@ export default function AttendancePage() {
               : 'Selfie + GPS attendance requires active enrollment, explicit selfie consent, and a fresh provider-verified identity and liveness result unless a company admin has applied an employee exemption.'}
           </p>
           <p className="mt-3 text-sm text-slate-300">
-            Face enrollment status: {biometricDeletionPending ? 'Provider deletion pending' : faceEnrolled ? 'Enrolled' : 'Not enrolled'}.
+            Face enrollment status: {biometricDeletionPending ? 'Provider deletion pending' : faceEnrolled ? 'Enrolled' : 'Not enrolled'} · {faceEnrollmentAllowed ? 'Enrollment allowed' : 'Enrollment disabled by admin'}.
           </p>
           <p className="mt-1 text-sm text-slate-300">
             Face-provider configuration: {selfieProviderConfigured === null ? 'Checking' : selfieProviderConfigured ? 'Configured' : 'Unavailable or not configured'}.
@@ -2000,7 +2105,7 @@ export default function AttendancePage() {
           </p>
           {!companyFeatures.face_enrollment_enabled && <p className="mt-2 text-sm text-amber-300">Face enrollment is disabled by your company admin.</p>}
           <label className="mt-4 flex items-start gap-3 text-sm text-slate-300">
-            <input type="checkbox" checked={enrollmentConsent} onChange={(event) => setEnrollmentConsent(event.target.checked)} className="mt-1" />
+            <input type="checkbox" checked={enrollmentConsent} disabled={!faceEnrollmentAllowed || !companyFeatures.face_enrollment_enabled} onChange={(event) => setEnrollmentConsent(event.target.checked)} className="mt-1" />
             <span>I explicitly consent to secure face enrollment for identity verification. I can withdraw this consent and request template deletion.</span>
           </label>
           {biometricDeletionPending && <p role="status" className="mt-3 text-sm text-amber-300">The provider has not yet confirmed template deletion. Use the retry action below when the provider is available.</p>}
@@ -2065,7 +2170,7 @@ export default function AttendancePage() {
             ) : currentPendingAttendanceAttempt && !faceVerificationRequired ? null : (
               <button
                 type="button"
-                disabled={Boolean(busy) || !enrollmentConsent || !companyFeatures.face_enrollment_enabled}
+                disabled={Boolean(busy) || !enrollmentConsent || !companyFeatures.face_enrollment_enabled || !faceEnrollmentAllowed}
                 onClick={() => {
                   setSelfiePurpose('ENROLLMENT')
                   if (selfieBlob && selfiePurpose === 'ENROLLMENT') retakeSelfie('ENROLLMENT')
@@ -2076,7 +2181,7 @@ export default function AttendancePage() {
                 {selfieBlob && selfiePurpose === 'ENROLLMENT' ? 'Retake enrollment selfie' : 'Capture enrollment selfie'}
               </button>
             )}
-            <button type="button" disabled={busy === 'ENROLL' || !selfieBlob || selfiePurpose !== 'ENROLLMENT' || !enrollmentConsent || !companyFeatures.face_enrollment_enabled || selfieProviderConfigured !== true} onClick={submitBiometricEnrollment} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
+            <button type="button" disabled={busy === 'ENROLL' || !selfieBlob || selfiePurpose !== 'ENROLLMENT' || !enrollmentConsent || !companyFeatures.face_enrollment_enabled || !faceEnrollmentAllowed || selfieProviderConfigured !== true} onClick={submitBiometricEnrollment} className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
               {busy === 'ENROLL' ? 'Enrolling...' : faceEnrolled ? 'Re-enroll face' : 'Enroll face'}
             </button>
             {currentPendingAttendanceAttempt && !faceVerificationRequired && (

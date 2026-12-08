@@ -21,16 +21,18 @@ function formatTime(value) {
   return value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'
 }
 
-export default function TeamAttendanceManager({ companyId, onFaceRequirementChanged }) {
+export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFaceRequirementChanged }) {
   const [date, setDate] = useState(localDateValue)
   const [employees, setEmployees] = useState([])
   const [records, setRecords] = useState([])
+  const [onDutyRequests, setOnDutyRequests] = useState([])
   const [verificationHistory, setVerificationHistory] = useState([])
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savingFaceRequirementFor, setSavingFaceRequirementFor] = useState('')
+  const [savingControlsFor, setSavingControlsFor] = useState('')
   const [manualOpen, setManualOpen] = useState(false)
   const [manualEmployeeId, setManualEmployeeId] = useState('')
   const [manualSearch, setManualSearch] = useState('')
@@ -49,7 +51,7 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
 
     const employeeResult = await supabase
       .from('employees')
-      .select('id,employee_code,full_name,email,attendance_mode,attendance_face_verification_required')
+      .select('id,employee_code,full_name,email,attendance_mode,attendance_face_verification_required,gps_attendance_required,geofence_required,assigned_geofence_id,face_enrollment_allowed')
       .eq('company_id', companyId)
       .eq('employment_status', 'ACTIVE')
       .order('full_name')
@@ -67,13 +69,14 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
     if (!nextEmployees.length) {
       setRecords([])
       setVerificationHistory([])
+      setOnDutyRequests([])
       setLoading(false)
       return
     }
 
     const recordResult = await supabase
       .from('attendance_records')
-      .select('id,employee_id,attendance_date,status,check_in_at,check_out_at,verified,verification_status,source,reason,marked_by')
+      .select('id,employee_id,attendance_date,status,check_in_at,check_out_at,late_minutes,working_minutes,overtime_minutes,verified,verification_status,source,reason,marked_by')
       .eq('company_id', companyId)
       .eq('attendance_date', date)
       .in('employee_id', nextEmployees.map((employee) => employee.id))
@@ -83,11 +86,23 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
       setError(recordResult.error.message)
       setRecords([])
       setVerificationHistory([])
+      setOnDutyRequests([])
     }
     else {
       const nextRecords = recordResult.data ?? []
       setRecords(nextRecords)
       if (nextRecords.length) {
+        const onDutyResult = await supabase
+          .from('on_duty_attendance')
+          .select('id,employee_id,attendance_record_id,visit_note,approval_status,review_note,check_in_event_id,check_out_event_id')
+          .eq('company_id', companyId)
+          .in('attendance_record_id', nextRecords.map((record) => record.id))
+        if (onDutyResult.error) {
+          setError(onDutyResult.error.message)
+          setOnDutyRequests([])
+        } else {
+          setOnDutyRequests(onDutyResult.data ?? [])
+        }
         const verificationResult = await supabase
           .from('attendance_verifications')
           .select('id,attendance_record_id,attendance_attempt_id,verification_status,identity_verified,confidence,minimum_confidence_used,liveness_verified,provider_request_id,created_at')
@@ -122,6 +137,7 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
         }
       } else {
         setVerificationHistory([])
+        setOnDutyRequests([])
       }
     }
     setLoading(false)
@@ -257,7 +273,62 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
     setSavingFaceRequirementFor('')
   }
 
+  async function reviewOnDuty(request, decision) {
+    const reviewNote = window.prompt(`Optional ${decision.toLowerCase()} note`)?.trim() || null
+    setError('')
+    setSuccess('')
+    const { error: reviewError } = await supabase.rpc('review_on_duty_attendance', {
+      p_company_id: companyId,
+      p_on_duty_attendance_id: request.id,
+      p_decision: decision,
+      p_review_note: reviewNote,
+    })
+    if (reviewError) setError(reviewError.message)
+    else {
+      setSuccess(`On-duty request ${decision.toLowerCase()}.`)
+      await loadAttendance()
+    }
+  }
+
+  async function toggleAttendanceControl(employee, field) {
+    const nextValues = {
+      gpsRequired: employee.gps_attendance_required !== false,
+      geofenceRequired: employee.geofence_required !== false,
+      faceEnrollmentAllowed: employee.face_enrollment_allowed !== false,
+    }
+    nextValues[field] = !nextValues[field]
+    if (!nextValues.gpsRequired && (nextValues.geofenceRequired || employee.assigned_geofence_id)) {
+      setError('GPS cannot be disabled while a geofence is required or assigned. Disable geofence first and remove any assigned fence.')
+      return
+    }
+    const reason = window.prompt('Enter an audit reason (5-500 characters).')
+    if (reason === null) return
+    if (reason.trim().length < 5 || reason.trim().length > 500) {
+      setError('The audit reason must be between 5 and 500 characters.')
+      return
+    }
+
+    setSavingControlsFor(employee.id)
+    setError('')
+    setSuccess('')
+    const { error: controlsError } = await supabase.rpc('set_employee_attendance_controls', {
+      p_company_id: companyId,
+      p_employee_id: employee.id,
+      p_gps_required: nextValues.gpsRequired,
+      p_geofence_required: nextValues.geofenceRequired,
+      p_face_enrollment_allowed: nextValues.faceEnrollmentAllowed,
+      p_reason: reason.trim(),
+    })
+    if (controlsError) setError(controlsError.message)
+    else {
+      setSuccess(`Attendance controls updated for ${employee.full_name}; the change was audit logged.`)
+      await loadAttendance()
+    }
+    setSavingControlsFor('')
+  }
+
   const recordByEmployee = new Map(records.map((record) => [record.employee_id, record]))
+  const onDutyByEmployee = new Map(onDutyRequests.map((request) => [request.employee_id, request]))
   const verificationsByRecord = new Map()
   verificationHistory.forEach((verification) => {
     const history = verificationsByRecord.get(verification.attendance_record_id) ?? []
@@ -290,14 +361,14 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
               className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
             />
           </label>
-          <button
+          {isCompanyAdmin && <button
             type="button"
             onClick={() => openManualForm()}
             disabled={!employees.length || saving}
             className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50"
           >
             Add manual attendance
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -317,9 +388,11 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
                 <th className="p-2">Employee</th>
                 <th className="p-2">Face verification</th>
                 <th className="p-2">Status</th>
+                <th className="p-2">Late / work / OT</th>
                 <th className="p-2">Check in</th>
                 <th className="p-2">Check out</th>
                 <th className="p-2">Source</th>
+                <th className="p-2">On-duty approval</th>
                 <th className="p-2">Face verification history</th>
                 <th className="p-2">Action</th>
               </tr>
@@ -327,6 +400,7 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
             <tbody>
               {employees.map((employee) => {
                 const record = recordByEmployee.get(employee.id)
+                const onDutyRequest = onDutyByEmployee.get(employee.id)
                 return (
                   <tr key={employee.id} className="border-t border-slate-800">
                     <td className="p-2">
@@ -335,7 +409,7 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
                     </td>
                     <td className="p-2">
                       <p className="text-xs">{employee.attendance_face_verification_required ? 'Required' : 'Admin-exempt'}</p>
-                      <button
+                      {isCompanyAdmin && <button
                         type="button"
                         disabled={Boolean(savingFaceRequirementFor) || saving}
                         onClick={() => toggleFaceRequirement(employee)}
@@ -347,14 +421,55 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
                             ? 'Allow without face'
                             : 'Require face'}
                       </button>
+                      }
+                      {isCompanyAdmin && (
+                        <div className="mt-2 flex max-w-56 flex-wrap gap-1">
+                          {[
+                            ['gpsRequired', employee.gps_attendance_required !== false, 'GPS'],
+                            ['geofenceRequired', employee.geofence_required !== false, 'Geofence'],
+                            ['faceEnrollmentAllowed', employee.face_enrollment_allowed !== false, 'Enrollment'],
+                          ].map(([field, enabled, label]) => (
+                            <button
+                              key={field}
+                              type="button"
+                              disabled={Boolean(savingControlsFor) || saving}
+                              onClick={() => toggleAttendanceControl(employee, field)}
+                              title={field === 'faceEnrollmentAllowed' ? 'Controls new face enrollment; does not delete an existing template.' : `Per-employee ${label.toLowerCase()} policy`}
+                              className="min-h-9 rounded-md border border-slate-700 px-2 py-1 text-[11px] disabled:opacity-50"
+                            >
+                              {savingControlsFor === employee.id ? 'Saving...' : `${label}: ${enabled ? 'On' : 'Off'}`}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </td>
                     <td className="p-2">{record?.status ?? 'NOT_RECORDED'}</td>
+                    <td className="p-2 text-xs">
+                      Late {record?.late_minutes ?? 0}m
+                      <span className="block text-slate-400">Worked {record?.working_minutes ?? '—'}m · OT {record?.overtime_minutes ?? 0}m</span>
+                    </td>
                     <td className="p-2">{formatTime(record?.check_in_at)}</td>
                     <td className="p-2">{formatTime(record?.check_out_at)}</td>
                     <td className="p-2">
                       {record?.source === 'admin_manual'
                         ? <span title={record.reason || 'Admin manual entry'}>Admin manual</span>
                         : record ? 'Self / verified' : '—'}
+                    </td>
+                    <td className="p-2">
+                      {onDutyRequest ? (
+                        <div className="min-w-40">
+                          <span className={onDutyRequest.approval_status === 'APPROVED' ? 'text-emerald-300' : onDutyRequest.approval_status === 'REJECTED' ? 'text-red-300' : 'text-amber-300'}>
+                            {onDutyRequest.approval_status}
+                          </span>
+                          <p className="mt-1 max-w-xs whitespace-normal text-xs text-slate-400">{onDutyRequest.visit_note}</p>
+                          {onDutyRequest.approval_status === 'PENDING' && (
+                            <div className="mt-2 flex gap-2">
+                              <button type="button" onClick={() => reviewOnDuty(onDutyRequest, 'APPROVED')} className="min-h-9 rounded-md bg-emerald-500 px-2 py-1 text-xs font-semibold text-slate-950">Approve</button>
+                              <button type="button" onClick={() => reviewOnDuty(onDutyRequest, 'REJECTED')} className="min-h-9 rounded-md border border-red-800 px-2 py-1 text-xs text-red-200">Reject</button>
+                            </div>
+                          )}
+                        </div>
+                      ) : '—'}
                     </td>
                     <td className="p-2">
                       {(verificationsByRecord.get(record?.id) ?? []).length ? (
@@ -382,13 +497,13 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
                       )}
                     </td>
                     <td className="p-2">
-                      <button
+                      {isCompanyAdmin && <button
                         type="button"
                         onClick={() => startCorrection(employee, record)}
                         className="rounded-md border border-slate-700 px-2 py-1 text-xs hover:bg-slate-800"
                       >
                         Correct
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 )

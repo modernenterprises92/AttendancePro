@@ -20,6 +20,8 @@ export default function PayrollPage() {
   const [salaryAdvances, setSalaryAdvances] = useState([])
   const [selectedPeriod, setSelectedPeriod] = useState('')
   const [records, setRecords] = useState([])
+  const [attendanceRows, setAttendanceRows] = useState([])
+  const [attendanceReportError, setAttendanceReportError] = useState('')
   const [editingSalary, setEditingSalary] = useState(null)
   const [editingRecord, setEditingRecord] = useState(null)
   const [advanceRequestId, setAdvanceRequestId] = useState(() => crypto.randomUUID())
@@ -84,6 +86,35 @@ export default function PayrollPage() {
         else setRecords(data ?? [])
       })
   }, [selectedPeriod, companyId])
+
+  useEffect(() => {
+    let active = true
+    const period = periods.find((item) => item.id === selectedPeriod)
+    if (!selectedPeriod || !companyId || !period) {
+      setAttendanceRows([])
+      setAttendanceReportError('')
+      return () => { active = false }
+    }
+
+    supabase
+      .from('attendance_records')
+      .select('employee_id,attendance_date,status,late_minutes,working_minutes,overtime_minutes,source,reason')
+      .eq('company_id', companyId)
+      .gte('attendance_date', period.period_start)
+      .lte('attendance_date', period.period_end)
+      .order('attendance_date')
+      .then(({ data, error: reportError }) => {
+        if (!active) return
+        if (reportError) {
+          setAttendanceReportError(reportError.message)
+          setAttendanceRows([])
+        } else {
+          setAttendanceReportError('')
+          setAttendanceRows(data ?? [])
+        }
+      })
+    return () => { active = false }
+  }, [selectedPeriod, companyId, periods])
 
   async function createPeriod(event) {
     event.preventDefault()
@@ -284,6 +315,42 @@ export default function PayrollPage() {
     return employees.find((employee) => employee.id === employeeId)?.full_name ?? 'Employee'
   }
 
+  function downloadAttendanceCsv() {
+    const fields = ['Employee', 'Employee ID', 'Date', 'Status', 'Late minutes', 'Worked minutes', 'Overtime minutes', 'Source', 'Reason']
+    const quoteCsv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
+    const lines = [
+      fields.map(quoteCsv).join(','),
+      ...attendanceRows.map((row) => [
+        employeeName(row.employee_id),
+        row.employee_id,
+        row.attendance_date,
+        row.status,
+        row.late_minutes,
+        row.working_minutes,
+        row.overtime_minutes,
+        row.source,
+        row.reason,
+      ].map(quoteCsv).join(',')),
+    ]
+    const url = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `attendance-${selectedPeriod}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const attendanceTotals = attendanceRows.reduce((totals, row) => {
+    const status = String(row.status || '').toUpperCase()
+    if (['PRESENT', 'EARLY_DEPARTURE'].includes(status)) totals.present += 1
+    if (status === 'LATE') totals.late += 1
+    if (status === 'HALF_DAY') totals.halfDay += 1
+    if (['ON_LEAVE', 'LEAVE'].includes(status)) totals.leave += 1
+    if (row.source === 'admin_manual' || status === 'REGULARIZED') totals.regularized += 1
+    totals.overtimeMinutes += Number(row.overtime_minutes || 0)
+    return totals
+  }, { present: 0, late: 0, halfDay: 0, leave: 0, regularized: 0, overtimeMinutes: 0 })
+
   const appliedMinorByAdvance = salaryAdvances.reduce((totals, advance) => {
     totals[advance.id] = (advance.salary_advance_applications ?? [])
       .reduce((sum, application) => sum + application.amount_minor, 0)
@@ -323,7 +390,7 @@ export default function PayrollPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100">
+    <main className="min-h-[100dvh] bg-slate-950 px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100">
       <div className="mx-auto max-w-6xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Payroll</p>
         <h1 className="mt-2 text-3xl font-bold">Payroll management</h1>
@@ -434,6 +501,64 @@ export default function PayrollPage() {
               </div>
             )}
             {selectedPeriod && <p className="mt-2 text-xs text-slate-500">Unlock requires an audit reason and is blocked when payroll has a payment or issued payslip.</p>}
+            {selectedPeriod && (
+              <section className="mt-6 rounded-lg border border-slate-700 p-4" aria-labelledby="attendance-report-title">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 id="attendance-report-title" className="font-semibold">Monthly attendance summary</h3>
+                    <p className="mt-1 text-xs text-slate-400">{attendanceRows.length} attendance / regularization entries for this payroll period.</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={!attendanceRows.length} onClick={downloadAttendanceCsv} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">Export CSV</button>
+                    <button type="button" disabled={!attendanceRows.length} onClick={() => window.print()} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">Print report</button>
+                  </div>
+                </div>
+                {attendanceReportError && <p role="alert" className="mt-3 text-sm text-red-300">{attendanceReportError}</p>}
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  {[
+                    ['Present', attendanceTotals.present],
+                    ['Late', attendanceTotals.late],
+                    ['Half-day', attendanceTotals.halfDay],
+                    ['Overtime', `${attendanceTotals.overtimeMinutes} min`],
+                    ['Leave', attendanceTotals.leave],
+                    ['Admin regularized', attendanceTotals.regularized],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-lg bg-slate-950 p-3">
+                      <p className="text-xs text-slate-400">{label}</p>
+                      <p className="mt-1 font-semibold">{value}</p>
+                    </div>
+                  ))}
+                </div>
+                {attendanceRows.length > 0 && (
+                  <div className="mt-4 max-h-80 overflow-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 bg-slate-900 text-slate-400">
+                        <tr>
+                          <th className="p-2">Date</th>
+                          <th className="p-2">Employee</th>
+                          <th className="p-2">Status / source</th>
+                          <th className="p-2">Late</th>
+                          <th className="p-2">Worked</th>
+                          <th className="p-2">Overtime</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {attendanceRows.map((row) => (
+                          <tr key={`${row.employee_id}-${row.attendance_date}`} className="border-t border-slate-800">
+                            <td className="p-2">{row.attendance_date}</td>
+                            <td className="p-2">{employeeName(row.employee_id)}</td>
+                            <td className="p-2">{row.status}{row.source === 'admin_manual' ? ' · Admin regularized' : ''}</td>
+                            <td className="p-2">{row.late_minutes}m</td>
+                            <td className="p-2">{row.working_minutes ?? '—'}m</td>
+                            <td className="p-2">{row.overtime_minutes}m</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
             {records.length === 0 ? (
               <p className="mt-5 text-sm text-slate-400">
                 {selectedPeriod

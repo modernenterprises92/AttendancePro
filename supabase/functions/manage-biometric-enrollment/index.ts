@@ -166,7 +166,7 @@ Deno.serve(async (request) => {
     }
     let employeeQuery = admin
       .from('employees')
-      .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_consent_at,biometric_consent_revoked_at,biometric_enrollment_status,biometric_deletion_pending,attendance_face_verification_required')
+      .select('id,user_id,company_id,employment_status,biometric_subject_id,biometric_consent_at,biometric_consent_revoked_at,biometric_enrollment_status,biometric_deletion_pending,attendance_face_verification_required,face_enrollment_allowed')
       .eq('company_id', companyId)
     employeeQuery = employeeId !== undefined
       ? employeeQuery.eq('id', employeeId)
@@ -211,6 +211,7 @@ Deno.serve(async (request) => {
           && employee.biometric_consent_revoked_at === null
           && employee.biometric_deletion_pending === false,
         face_verification_required: employee.attendance_face_verification_required !== false,
+        face_enrollment_allowed: employee.face_enrollment_allowed !== false,
         deletion_pending: employee.biometric_deletion_pending,
       }, 200, corsHeaders)
     }
@@ -289,6 +290,9 @@ Deno.serve(async (request) => {
     }
 
     if (body.action === 'enroll') {
+      if (employee.face_enrollment_allowed === false) {
+        return jsonResponse({ error: 'Face enrollment is disabled for this employee by company admin policy' }, 403, corsHeaders)
+      }
       if (employee.employment_status !== 'ACTIVE' || body.consent !== true) {
         return jsonResponse({
           error: employee.employment_status !== 'ACTIVE'

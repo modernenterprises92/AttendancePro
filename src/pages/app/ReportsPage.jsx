@@ -41,6 +41,24 @@ const numericColumns = [
   ['closing_advance_balance_minor', 'Closing Advance Balance (INR)'],
 ]
 
+const printNumericColumnLabels = {
+  working_days: 'Working Days',
+  present: 'Present',
+  on_duty: 'On Duty',
+  late_marks: 'Late Marks',
+  late_minutes: 'Late Min',
+  half_days: 'Half-Days',
+  approved_leaves: 'Approved Leave',
+  absent: 'Absent',
+  admin_regularized: 'Admin Reg.',
+  overtime_minutes: 'Overtime (h)',
+  gross_salary_minor: 'Gross Salary',
+  advance_taken_minor: 'Advance Issued',
+  advance_deducted_minor: 'Advance Deducted',
+  net_payable_minor: 'Net Payable',
+  closing_advance_balance_minor: 'Closing Balance',
+}
+
 function getTodayInZone(timeZone) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
@@ -710,10 +728,14 @@ export default function ReportsPage() {
                       <th className="whitespace-nowrap px-3 py-2">Code</th>
                       <th className="whitespace-nowrap px-3 py-2">Department</th>
                       <th className="whitespace-nowrap px-3 py-2">Location</th>
-                      <th className="whitespace-nowrap px-3 py-2">Employment Status</th>
+                      <th className="whitespace-nowrap px-3 py-2">Emp. Status</th>
                       <th className="whitespace-nowrap px-3 py-2">Payroll Status</th>
                       {report.isYearlyEmployee && <th className="whitespace-nowrap px-3 py-2">Month</th>}
-                      {numericColumns.map(([, label]) => <th key={label} className="whitespace-nowrap px-3 py-2 text-right">{label}</th>)}
+                      {numericColumns.map(([key, label]) => (
+                        <th key={label} title={label} className="whitespace-nowrap px-3 py-2 text-right">
+                          {printNumericColumnLabels[key] || label}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>

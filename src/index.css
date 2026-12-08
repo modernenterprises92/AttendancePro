@@ -268,7 +268,7 @@
   }
 
   .report-paper article {
-    border-color: #d1d5db !important;
+    border-color: #cbd5e1 !important;
     background: #fff !important;
   }
 
@@ -292,7 +292,7 @@
 
   .report-paper thead tr,
   .report-paper tfoot tr {
-    background: #f3f4f6 !important;
+    background: #f1f5f9 !important;
   }
 
   .report-table-scroll {
@@ -317,11 +317,20 @@
 
   .report-paper th,
   .report-paper td {
-    border: 1px solid #d1d5db;
+    border: 1px solid #e2e8f0;
     color: #111827 !important;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
     padding: 3px !important;
     white-space: normal !important;
+    hyphens: none;
+  }
+
+  .report-paper th {
+    word-break: keep-all;
+  }
+
+  .report-paper td {
+    word-break: normal;
   }
 
   .report-paper tr {

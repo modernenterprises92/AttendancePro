@@ -334,6 +334,7 @@ function emptyMetrics() {
     advance_deducted_minor: 0,
     net_payable_minor: 0,
     closing_advance_balance_minor: 0,
+    payroll_record_count: 0,
   }
 }
 
@@ -417,6 +418,7 @@ function addPayrollMetrics(metrics, employee, startDate, endDate, indexes) {
   for (const record of payrollRecords) {
     const period = indexes.payrollPeriodById.get(record.payroll_period_id)
     if (!period || period.period_end < startDate || period.period_end > endDate) continue
+    metrics.payroll_record_count += 1
     metrics.gross_salary_minor += Number(record.gross_amount_minor || 0)
     metrics.net_payable_minor += Number(record.net_amount_minor || 0)
     const applications = indexes.applicationsByRecord.get(record.id) ?? []
@@ -488,6 +490,7 @@ export function sumReportRows(rows) {
   const totals = emptyMetrics()
   for (const row of rows) {
     for (const key of reportMetricKeys) totals[key] += Number(row[key] || 0)
+    totals.payroll_record_count += Number(row.payroll_record_count || 0)
   }
   return totals
 }

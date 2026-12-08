@@ -217,15 +217,24 @@
 @media print {
   @page {
     size: landscape;
-    margin: 12mm;
+    margin: 10mm;
   }
 
+  html,
   body {
     min-width: 0;
+    width: 100%;
+    height: auto !important;
+    overflow: visible !important;
     background: #fff !important;
     color: #111827 !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
+  }
+
+  #root {
+    min-height: 0 !important;
+    overflow: visible !important;
   }
 
   .print-hidden {
@@ -233,16 +242,24 @@
   }
 
   .print-report {
+    width: 100% !important;
     min-height: 0 !important;
     padding: 0 !important;
     color: #111827 !important;
   }
 
+  .print-report > div {
+    width: 100% !important;
+    max-width: none !important;
+  }
+
   .report-paper {
+    width: 100% !important;
     border: 0 !important;
     background: #fff !important;
     box-shadow: none !important;
     padding: 0 !important;
+    overflow: visible !important;
   }
 
   .report-paper,
@@ -255,30 +272,66 @@
     background: #fff !important;
   }
 
+  .report-header,
+  .report-summary-grid,
+  .report-summary-grid article,
+  .report-legend,
+  .report-signoff {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-summary-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+  }
+
+  .report-summary-grid article {
+    padding: 5px !important;
+  }
+
   .report-paper thead tr,
   .report-paper tfoot tr {
     background: #f3f4f6 !important;
   }
 
   .report-table-scroll {
+    width: 100% !important;
     overflow: visible !important;
   }
 
   .report-paper table {
     width: 100% !important;
     min-width: 0 !important;
+    table-layout: fixed;
     font-size: 7pt !important;
+  }
+
+  .report-paper thead {
+    display: table-header-group;
+  }
+
+  .report-paper tfoot {
+    display: table-footer-group;
   }
 
   .report-paper th,
   .report-paper td {
     border: 1px solid #d1d5db;
     color: #111827 !important;
+    overflow-wrap: anywhere;
+    padding: 3px !important;
     white-space: normal !important;
   }
 
   .report-paper tr {
     break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-legend,
+  .report-signoff {
+    margin-top: 12px !important;
   }
 }
 

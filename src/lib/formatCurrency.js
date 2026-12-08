@@ -1,8 +1,11 @@
 export function formatMinor(amount) {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-  }).format((amount || 0) / 100)
+  const minorAmount = Number(amount ?? 0)
+  const safeAmount = Number.isFinite(minorAmount) ? minorAmount : 0
+  const formattedAmount = new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(safeAmount / 100)
+  return `₹${formattedAmount}`
 }
 
 export function formatMinorForPdf(amount) {

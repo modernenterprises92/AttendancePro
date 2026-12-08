@@ -230,13 +230,15 @@ Installment cap se salary advance poora ek hi mahine mein recover karne ka press
 
 #### B7. Attendance & Payroll Reports Generator
 
-**Kya Hai (Feature)**  
+**Kya Hai (Feature)**
+
 Company Admin ke liye **Reports** page company-scoped attendance, approved leave, on-duty aur finalized payroll/advance data ko ek exportable report mein dikhata hai. Period **Monthly** (month + year) ya **Yearly** (Calendar Jan–Dec / Financial Apr–Mar) ho sakta hai; scope **All Employees** ya **Employee-Wise** hai. Employee-wise monthly view day-by-day rows deta hai, jabki yearly view month-by-month breakdown deta hai. Optional filters department, location aur Active / All employees hain.
 
 Metrics mein Working Days, Present, On-Duty/Field, Late Marks/Minutes, Half-Days, Approved Leaves, Absent, Admin-Regularized, Overtime Hours, Gross Salary, Advance Taken/Deducted, Net Payable aur Closing Advance Balance shamil hain. Salary values sirf **Locked** payroll periods se aati hain; Draft/Unlocked figures report mein expose nahi hote. Employee apne **My payslips** page par apne finalized payslips ke Monthly/Yearly payroll totals aur PDF report download kar sakta hai.
 
-**Iske Fayde (Benefits)**  
-Admin ko ek hi jagah company-wide comparison ya selected employee ka audit-friendly breakdown milta hai. CSV Excel-compatible hai (company, selected period, generated timestamp aur totals row included); **Print / Save as PDF** responsive layout ko clean print view mein badalta hai. Employee self-report sirf uske own company-linked finalized payslips par based hai.
+**Iske Fayde (Benefits)**
+
+Admin ko ek hi jagah company-wide comparison ya selected employee ka audit-friendly breakdown milta hai. INR amounts screen aur CSV mein `₹1,100.00` format mein consistent hain; company totals har employee ka closing advance balance ek baar sum karte hain. CSV mein company, period, scope, generated timestamp, clear missing-payroll note aur totals row shamil hote hain. **Print / Save as PDF** report rules/legend aur Prepared By / Authorized Signatory block ke saath clean print layout deta hai. Employee self-report sirf uske own company-linked finalized payslips par based hai.
 
 **Use Kaise Karein (Step-by-Step)**
 1. Company Admin role mein sign in karke correct **Active company → Reports** kholein.
@@ -247,7 +249,7 @@ Admin ko ek hi jagah company-wide comparison ya selected employee ka audit-frien
 6. **Export CSV / Excel** se CSV download karein, ya **Print / Save as PDF** dabakar browser print dialog mein Save as PDF chunein. Mobile par wide tables horizontal scroll hoti hain.
 7. Employee apne **My payslips → My monthly / yearly payroll report** mein period/year select karke on-screen finalized totals dekhe aur **Download selected report PDF** use kare.
 
-**Calculation boundary:** Assigned employee ke effective shift ke configured weekly offs aur non-optional company holidays working-day count se exclude hote hain. Effective shift na ho to Mon–Fri default (Saturday/Sunday weekly off) aur non-optional holidays use hote hain. Joining date se pehle din count nahi hote. Missing attendance ko Absent sirf ACTIVE employees ke scheduled working days par infer kiya jata hai; inactive employees ke liye schema mein exit date nahi, isliye sirf explicit `ABSENT` record count hota hai. Selected period ka future hissa report se clip hota hai aur `Data through` date header mein dikhta hai. Approved leave alag count hoti hai; payroll formula par iska automatic paid-day effect nahi maana ja sakta. Closing advance balance selected report date tak issued advances minus Locked payroll recoveries hai.
+**Calculation boundary:** Assigned employee ke effective shift ke configured weekly offs aur non-optional company holidays working-day count se exclude hote hain. Effective shift na ho to Mon–Fri default (Saturday/Sunday weekly off) aur non-optional holidays use hote hain. Joining date se pehle din count nahi hote. Missing attendance ko Absent sirf ACTIVE employees ke scheduled working days par infer kiya jata hai; inactive employees ke liye schema mein exit date nahi, isliye sirf explicit `ABSENT` record count hota hai. Selected period ka future hissa report se clip hota hai aur `Data through` date header mein dikhta hai. Approved leave alag count hoti hai; payroll formula par iska automatic paid-day effect nahi maana ja sakta. Closing advance balance selected report date tak issued advances minus Locked payroll recoveries hai; All Employees total individual closing balances ka sum hai. Gross Salary `₹0.00` ho to row note batata hai ki Locked payroll record nahi mila, ya locked record ka saved gross zero hai—salary rate se estimate nahi hota.
 
 **Source:** [`src/pages/app/ReportsPage.jsx`](./src/pages/app/ReportsPage.jsx), [`src/lib/attendancePayrollReport.js`](./src/lib/attendancePayrollReport.js), employee self-report [`src/pages/app/MyPayslipsPage.jsx`](./src/pages/app/MyPayslipsPage.jsx), migration [`20261209000300_attendance_payroll_reports.sql`](./supabase/migrations/20261209000300_attendance_payroll_reports.sql). Admin report route Company Admin-only hai; database reads company ID ke saath scoped hain, aur advance balance RPC caller ke company role / own employee identity validate karta hai.
 

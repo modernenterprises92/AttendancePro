@@ -111,7 +111,23 @@ function totalRowFor(reportRows, totals, periodLabel) {
   }
 }
 
+function getReportTotals(report) {
+  const totals = sumReportRows(report.rows ?? [])
+  if (report.isYearlyEmployee) {
+    totals.closing_advance_balance_minor = report.rows.at(-1)?.closing_advance_balance_minor ?? 0
+  }
+  return totals
+}
+
+function getGrossSalaryNote(row) {
+  if (Number(row.gross_salary_minor || 0) > 0) return ''
+  return Number(row.payroll_record_count || 0) > 0
+    ? 'Locked payroll gross is zero'
+    : 'No locked payroll record; salary is not estimated'
+}
+
 function buildCsv(report, companyName, generatedAt) {
+  const totals = getReportTotals(report)
   const headers = [
     'Employee',
     'Employee Code',
@@ -119,6 +135,13 @@ function buildCsv(report, companyName, generatedAt) {
     'Location',
     'Status',
     'Period / Date',
+    'Schedule',
+    'Attendance / Field Approval',
+    'Worked Minutes',
+    'Source',
+    'Visit Note',
+    'Sync',
+    'Gross Salary Note',
     ...numericColumns.map(([, label]) => label),
   ]
   const lines = [
@@ -127,16 +150,12 @@ function buildCsv(report, companyName, generatedAt) {
     ['Selected period', report.periodLabel],
     ['Scope', report.scopeLabel],
     ['Generated', generatedAt],
+    ...(report.detailRows.length
+      ? [['Payroll columns', 'Period totals; blank on individual daily detail rows']]
+      : []),
     [],
     [
-      ...headers.slice(0, 6),
-      'Schedule',
-      'Attendance / Field Approval',
-      'Worked Minutes',
-      'Source',
-      'Visit Note',
-      'Sync',
-      ...headers.slice(6),
+      ...headers,
     ],
   ]
   const rows = report.detailRows.length
@@ -150,14 +169,15 @@ function buildCsv(report, companyName, generatedAt) {
         visit_note: row.visit_note,
         sync_status: row.pending_sync ? 'Pending' : 'Synced',
         ...row.metrics,
+        payroll_record_count: report.selectedEmployee?.payroll_record_count ?? 0,
       }))
     : report.rows
   for (const row of rows) {
     lines.push([
       row.employee_name,
       row.employee_code,
-      row.department_name,
-      row.branch_name,
+      row.department_name || '—',
+      row.branch_name || '—',
       row.employment_status,
       row.period_label || report.periodLabel,
       row.schedule || '',
@@ -166,14 +186,17 @@ function buildCsv(report, companyName, generatedAt) {
       row.source || '',
       row.visit_note || '',
       row.sync_status || '',
+      report.detailRows.length ? '' : getGrossSalaryNote(row),
       ...numericColumns.map(([key]) => key === 'overtime_minutes'
         ? (Number(row[key] || 0) / 60).toFixed(2)
-        : moneyMetricKeys.includes(key)
-          ? (Number(row[key] || 0) / 100).toFixed(2)
+        : moneyMetricKeys.includes(key) && report.detailRows.length
+          ? ''
+          : moneyMetricKeys.includes(key)
+          ? formatReportMoney(Number(row[key] || 0))
           : row[key] ?? 0),
     ])
   }
-  const total = totalRowFor(rows, report.totals, report.periodLabel)
+  const total = totalRowFor(rows, totals, report.periodLabel)
   lines.push([
     'TOTAL',
     '',
@@ -187,17 +210,18 @@ function buildCsv(report, companyName, generatedAt) {
     '',
     '',
     '',
+    '',
     ...numericColumns.map(([key]) => key === 'overtime_minutes'
       ? (Number(total[key] || 0) / 60).toFixed(2)
       : moneyMetricKeys.includes(key)
-        ? (Number(total[key] || 0) / 100).toFixed(2)
+        ? formatReportMoney(Number(total[key] || 0))
         : total[key] ?? 0),
   ])
   return `\uFEFF${lines.map((line) => line.map(toCsvCell).join(',')).join('\r\n')}`
 }
 
 export default function ReportsPage() {
-  const { activeMembership } = useAuth()
+  const { activeMembership, profile } = useAuth()
   const companyId = activeMembership?.company_id
   const currentYear = new Date().getFullYear()
   const [companyName, setCompanyName] = useState('')
@@ -442,12 +466,17 @@ export default function ReportsPage() {
     return numericColumns.map(([key]) => (
       <td key={key} className="whitespace-nowrap px-3 py-2 text-right tabular-nums-data">
         {formatMetric(row[key], key)}
+        {key === 'gross_salary_minor' && !Number(row[key] || 0) && (
+          <span className="block whitespace-normal text-left text-[10px] font-normal text-slate-400">
+            {getGrossSalaryNote(row)}
+          </span>
+        )}
       </td>
     ))
   }
 
   const reportSummaryRows = report?.isYearlyEmployee ? report.rows : report?.rows ?? []
-  const printTotals = report?.totals
+  const printTotals = report ? getReportTotals(report) : null
 
   return (
     <main className="print-report min-h-[100dvh] px-4 py-6 text-slate-100 sm:px-6 lg:px-8">
@@ -555,14 +584,19 @@ export default function ReportsPage() {
 
         {report && report.configurationKey === reportConfigurationKey && (
           <section className="report-paper rounded-xl border border-slate-800 bg-slate-900 p-4 sm:p-6">
-            <header className="border-b border-slate-700 pb-4">
+            <header className="report-header border-b border-slate-700 pb-4">
               <p className="text-sm font-semibold uppercase tracking-wide text-cyan-400">{companyName}</p>
               <h2 className="mt-1 text-2xl font-bold">{report.title}</h2>
-              <p className="mt-1 text-sm text-slate-300">{report.periodLabel} · {report.scopeLabel}</p>
-              <p className="mt-1 text-xs text-slate-400">Data through {report.dataThroughDate} · Generated {generatedAt} ({companyTimezone})</p>
+              <p className="mt-1 text-sm text-slate-300">
+                Scope: {periodMode === 'MONTHLY' ? 'Monthly' : 'Yearly'} · {report.scopeLabel}
+              </p>
+              <p className="mt-1 text-sm text-slate-300">Selected period: {report.periodLabel}</p>
+              <p className="mt-1 text-xs text-slate-400">
+                Data through: {report.dataThroughDate} · Generated: {generatedAt} ({companyTimezone})
+              </p>
             </header>
 
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            <div className="report-summary-grid mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               {[
                 ['Working Days', printTotals.working_days],
                 ['Present', printTotals.present],
@@ -624,9 +658,7 @@ export default function ReportsPage() {
                       {numericColumns.map(([key]) => (
                         <td key={key} className="whitespace-nowrap px-3 py-2 text-right">
                           {formatMetric(
-                            report.isYearlyEmployee && key === 'closing_advance_balance_minor'
-                              ? report.rows.at(-1)?.[key] ?? 0
-                              : report.totals[key],
+                            printTotals[key],
                             key,
                           )}
                         </td>
@@ -665,6 +697,30 @@ export default function ReportsPage() {
                 </table>
               </div>
             )}
+
+            <section className="report-legend mt-6 rounded-lg border border-slate-700 p-4" aria-labelledby="report-rules-title">
+              <h3 id="report-rules-title" className="font-semibold">Report Rules &amp; Legend</h3>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-300">
+                <li>Working Days: effective assigned-shift days, excluding weekly offs and non-optional company holidays; without a shift, Monday–Friday is used.</li>
+                <li>Absent: explicit ABSENT entries, plus missing records on scheduled working days for Active employees without approved leave. Inactive employees’ missing days are not inferred.</li>
+                <li>Admin-Regularized: attendance rows marked by the admin-manual source or REGULARIZED status.</li>
+                <li>Gross Salary ₹0.00: no locked payroll record was included, or the saved locked gross itself is zero; salary is not estimated from a salary rate.</li>
+                <li>Closing Advance Balance: advances issued through the report’s data-through date, less recoveries in Locked payroll periods; company totals sum each employee’s closing balance once.</li>
+              </ul>
+            </section>
+
+            <footer className="report-signoff mt-10 grid gap-8 sm:grid-cols-2">
+              <div>
+                <p className="text-sm font-semibold">Prepared By</p>
+                <p className="mt-1">{profile?.full_name || 'Company Admin'}</p>
+                <p className="mt-1 text-xs text-slate-400">{generatedAt} ({companyTimezone})</p>
+              </div>
+              <div className="sm:justify-self-end sm:w-72">
+                <p className="text-sm font-semibold">Authorized Signatory</p>
+                <div className="mt-10 border-b border-slate-500" />
+                <p className="mt-2 text-xs text-slate-400">Name, signature &amp; company seal</p>
+              </div>
+            </footer>
 
             <div className="print-hidden mt-5 flex flex-wrap justify-end gap-2">
               <button type="button" onClick={exportCsv} className="min-h-10 rounded-lg border border-slate-700 px-4 py-2 text-sm">Export CSV / Excel</button>

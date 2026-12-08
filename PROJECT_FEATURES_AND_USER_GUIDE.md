@@ -1,0 +1,415 @@
+# Attendance Pro Enterprise — Project Features & User Guide
+
+> **Scope:** Yeh guide repository ke React/Vite pages, attendance components, PWA helpers, Supabase Edge Functions aur SQL migrations ke code par based hai. “Available” ka matlab feature ka current source mein UI/backend support hona hai; billing keys, biometric provider, deployed migrations aur company configuration phir bhi correctly set hone chahiye.
+
+## 1. System Overview & Architecture
+
+**Attendance Pro Enterprise** ek multi-tenant attendance, leave aur payroll SaaS app hai. Frontend React/Vite PWA hai; static app Vercel par serve ho sakti hai. Supabase Auth sign-in, Postgres data/RPCs, Row Level Security (RLS), private Storage aur Edge Functions handle karta hai. React routes lazy-load hote hain aur `ProtectedRoute` user, company membership, role ya Super Admin access check karta hai.
+
+### Company isolation aur roles
+
+- Business records `company_id` ke saath store/query hote hain. RLS policies aur security-definer RPCs active company membership, role, employee ownership aur same-company IDs validate karte hain.
+- Company switcher sirf un accounts ko dikhta hai jin ke paas ek se zyada memberships hain. Har company-scoped action mein active company context use hota hai.
+- **Super Admin** platform companies, pending applications aur subscription plans manage karta hai.
+- **Company Admin** apni company ka organization, attendance policy, QR, payroll, subscription aur manual attendance manage karta hai.
+- **Manager** ko route/data access ke hisaab se attendance/leave review aur on-duty approvals mil sakte hain. Current Organization UI mein Manager role assign karne ka control nahi hai.
+- **Employee** apne linked employee profile ke through attendance, leave aur apne locked payslips use karta hai.
+
+### PWA, offline aur responsive UI
+
+- `vite-plugin-pwa` manifest aur service worker ke zariye app shell/static assets ko install/cache karne mein madad karta hai. Iska matlab yeh nahi ki poora HR portal ya Supabase data offline available hai.
+- `OfflineStatus` Online/Offline state aur IndexedDB mein current user/company ke pending queue count dikhata hai.
+- `offlineAttendanceQueue` idempotency key ke saath user/company scoped **break events** (`BREAK_START`, `BREAK_END`) rakh sakta hai. Internet lautne par Attendance page in events ko server par retry karta hai.
+- **Check-in/check-out offline nahi hote**: face verification/finalization, QR validation aur attendance writes ke liye internet chahiye. Purane/offline check-in/out queue records ko sync karne ke bajaye blocked mark kiya jata hai, taaki stale punch/face evidence se attendance create na ho.
+- App shell mobile par horizontally scrollable navigation aur desktop par sidebar use karta hai. Attendance, shift, payroll forms responsive grids/tables use karte hain; camera preview mobile-friendly `playsInline` mode mein hai. Camera/GPS ke liye browser permission aur HTTPS zaroori hai.
+
+### Main code locations
+
+- Routes/role gates: [`src/App.jsx`](./src/App.jsx), [`src/components/auth/ProtectedRoute.jsx`](./src/components/auth/ProtectedRoute.jsx), [`src/layouts/AppLayout.jsx`](./src/layouts/AppLayout.jsx)
+- Supabase client/auth context: [`src/lib/supabase.js`](./src/lib/supabase.js), [`src/context/useAuth.js`](./src/context/useAuth.js)
+- PWA queue/status: [`src/lib/offlineAttendanceQueue.js`](./src/lib/offlineAttendanceQueue.js), [`src/components/pwa/OfflineStatus.jsx`](./src/components/pwa/OfflineStatus.jsx), [`vite.config.js`](./vite.config.js)
+- Database policy history: [`supabase/migrations/`](./supabase/migrations/)
+- Edge Functions: [`supabase/functions/`](./supabase/functions/)
+
+## 2. Role-Based Master Feature Catalog
+
+Har feature ke neeche **Kya Hai**, **Iske Fayde**, aur **Use Kaise Karein** diya hai. Access current route guards aur database policies ke mutabik hota hai.
+
+### A. Super Admin / Platform Owner Features
+
+#### A1. Company application review & approval
+
+**Kya Hai (Feature)**  
+Signed-in applicant **Company application** page se company name, legal name, contact, address aur timezone submit karta hai. Application status applicant ko dikhta hai. Super Admin page par pending applications review, approve ya reject hoti hain; rejection ke liye reason mandatory hai. Approval company aur company-admin membership/setup flow trigger karta hai.
+
+**Iske Fayde (Benefits)**  
+Har nayi company controlled approval se onboard hoti hai; timezone aur business contact approval se pehle capture hote hain. Pending application duplicate submit karne se UI rokta hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Applicant sign in karke **Company application** khole, required company name/email bhare aur timezone confirm kare.
+2. Submit ke baad **My applications** mein status dekhe. Pending application ko wahi se edit/delete kiya ja sakta hai.
+3. Super Admin **Platform → Applications** mein pending request khole.
+4. **Approve** se application accept kare; **Reject** dabane par rejection reason enter kare.
+5. Approval ke baad applicant ko company access na dikhe to sign out/in karke membership refresh karayein; approved application ke liye duplicate request na banayein.
+
+**Source:** [`src/pages/app/CompanyApplicationPage.jsx`](./src/pages/app/CompanyApplicationPage.jsx), [`src/pages/app/SuperAdminApplicationsPage.jsx`](./src/pages/app/SuperAdminApplicationsPage.jsx), migrations `20261126000200_company_application_hardening.sql`, `20261129000200_company_application_management.sql`.
+
+#### A2. Multi-tenant company directory/creation
+
+**Kya Hai (Feature)**  
+**Platform → Companies** company directory aur Super Admin company creation form hai. Direct creation mein Company Admin ka Supabase Auth login pehle se maujood aur verified hona chahiye; yeh form account ya invitation create nahi karta. New company ko trial subscription ke saath create kiya jata hai.
+
+**Iske Fayde (Benefits)**  
+Platform owner authorized verified user ko company admin bana sakta hai aur company timezone/contact ko setup ke waqt define kar sakta hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Super Admin **Platform → Companies** khole.
+2. Company name, existing verified Admin login email aur optional legal/contact details bhare.
+3. Company timezone select/enter karke **Create company** dabaye.
+4. Company directory mein company name, slug, timezone aur status verify kare.
+
+**Current UI boundary:** directory company creation/list/status display deta hai; yahan se company suspend/edit lifecycle control expose nahi hota.
+
+**Source:** [`src/pages/app/PlatformCompaniesPage.jsx`](./src/pages/app/PlatformCompaniesPage.jsx), migration `20261129000800_super_admin_company_creation.sql`.
+
+#### A3. Subscription plan/pricing management
+
+**Kya Hai (Feature)**  
+**Platform → Subscription plans** par plan create/edit, active/inactive status, currency, employee limit, trial duration, fixed ya per-employee pricing, aur features JSON object configure hota hai. Subscription history wale plans permanently delete nahi kiye ja sakte.
+
+**Iske Fayde (Benefits)**  
+Different customer tiers/pricing ko app deploy kiye baghair configure kiya ja sakta hai; plan features aur employee limits centralized rehte hain.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Super Admin **Platform → Subscription plans** khole.
+2. Name/code, pricing model, price, currency, optional employee limit, trial days aur valid JSON features set kare.
+3. **Active and available for subscription** tick karke **Create plan** dabaye.
+4. Existing plan badalne ke liye **Edit** use kare; unused plan remove karne ke liye **Delete** use kare.
+5. Validation/deletion error aaye to plan history/JSON object check karein; history-linked plan delete nahi hoga.
+
+**Source:** [`src/pages/app/PlatformPlansPage.jsx`](./src/pages/app/PlatformPlansPage.jsx), migration `20261129000400_subscription_plan_management.sql`.
+
+### B. Company Admin & Manager Features
+
+#### B1. Organization, employees, locations aur company controls
+
+**Kya Hai (Feature)**  
+**Organization** page mein branches, departments, designations, employees, geofences aur company-wide attendance feature toggles hain. Employee profile create/edit karte waqt attendance mode, department/designation/branch, assigned geofence, joining date aur verified sign-in email set kiya ja sakta hai. Profile create karne se Auth account/invitation nahi banta; employee verified email se sign in karega. Active employee access deactivate/reactivate ho sakta hai. History-linked employee hard-delete RPC se protect hota hai.
+
+Company-wide controls: face enrollment, face verification, GPS, geofencing, QR aur remote attendance. Remote setting apne aap har employee ke liye geofence bypass nahi hai; assigned/employee-required fence aur QR/site rules phir bhi lag sakte hain.
+
+**Iske Fayde (Benefits)**  
+Branches/departments/sites ek company ke andar scoped rehte hain; employee ko intended punch mode/geofence diya ja sakta hai. Deactivation account/history ko preserve karte hue attendance access rokta hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. **Organization** mein pehle branch, department/designation aur geofence banayein.
+2. Geofence ke liye map/device se coordinates lein, branch (optional), radius aur active status confirm karein.
+3. **Employees → Add employee** mein employee code, name, verified sign-in email, org assignments aur attendance mode (`SELFIE_GPS`, `GPS_ONLY`, `QR_GPS`) set karein.
+4. Employee ko app URL aur profile wale verified email se sign-in instructions dein; profile sign-in ke baad link hota hai.
+5. Employee rows se attendance mode, geofence requirement/assignment, enrollment aur access state manage karein.
+6. **Feature Controls** par company-wide policies badal kar **Save feature controls** dabayein.
+7. Employee access rokne ke liye **Deactivate**; wapas dene ke liye **Reactivate** use karein. Delete alag permanent action hai aur referenced data hone par block ho sakta hai.
+
+**Source:** [`src/pages/app/OrganizationPage.jsx`](./src/pages/app/OrganizationPage.jsx), migrations `20261126000300_employee_organization_hardening.sql`, `20261129000000_organization_record_management.sql`, `20261129000700_employee_access_deactivation.sql`.
+
+#### B2. Per-employee security controls
+
+**Kya Hai (Feature)**  
+Attendance > Team attendance mein Company Admin per-employee face-verification requirement ko audit reason ke saath require/exempt kar sakta hai. Naye attendance controls mein GPS required, geofence required aur face enrollment allowed toggles bhi admin reason ke saath hain. GPS ko disable nahi kiya ja sakta jab geofence required ya assigned ho. Organization employee row par attendance mode/geofence assignment aur admin face enrollment bhi available hai.
+
+**Iske Fayde (Benefits)**  
+Company-wide defaults ke bawajood role/site-specific controls; exemption/toggle changes audit log mein actor aur reason ke saath aate hain. Face enrollment disable karna existing biometric template ko delete nahi karta.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Admin **Attendance → Team attendance** mein employee find kare.
+2. Face requirement ko badalne ke liye **Allow without face / Require face** use kare aur confirmation/audit reason de.
+3. GPS, Geofence ya Enrollment toggle par click karke 5–500 character reason enter kare.
+4. GPS disable karne se pehle geofence requirement off kare aur assigned geofence hataaye; server invalid combination reject karega.
+5. Enrollment disable karne par nayi face enrollment rukti hai; existing template ko remove karne ke liye Organization/biometric withdrawal flow alag use karein.
+
+**Source:** [`src/components/attendance/TeamAttendanceManager.jsx`](./src/components/attendance/TeamAttendanceManager.jsx), [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), Edge Function [`manage-biometric-enrollment`](./supabase/functions/manage-biometric-enrollment/index.ts), migrations `20261130000800_admin_face_verification_exemptions.sql`, `20261202000000_admin_feature_controls_and_enrollment.sql`, `20261209000000_attendance_shift_rules_and_on_duty.sql`.
+
+#### B3. QR Attendance tokens
+
+**Kya Hai (Feature)**  
+Company Admin **Attendance → Company attendance QR** mein secure company-wide ya single-site QR generate karta hai. Valid-from time/company timezone, days/months/years validity, check-in/check-out/both mode, optional max uses, duplicate-active protection, location label/coordinates configure hote hain. QR regenerate karne par old token revoke hota hai; active token immediately revoke bhi ho sakta hai.
+
+**Iske Fayde (Benefits)**  
+Branch-scoped, time-limited/use-limited QR ko operational site par print/share kiya ja sakta hai. Token raw form mein QR create samay milta hai; DB token hash aur server-side attendance policy use karta hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. **Attendance → Company attendance QR** kholein.
+2. QR name, `COMPANY` ya `SITE` scope/site, optional location name/coordinates set karein.
+3. Company timezone mein start date/time aur expiry preset/custom duration choose karein.
+4. Maximum use, attendance mode aur duplicate-active preference set karke **Generate secure QR** dabayein.
+5. Preview se **Download PNG**, **Print** ya supported device par **Share** karein.
+6. QR management mein validity/use count check karein; zaroorat par **Scan history**, **Regenerate** ya **Revoke** karein.
+7. Employee app mein sign in karke built-in QR camera/image scanner/token entry use kare. Server valid QR, branch/site, GPS aur required geofence verify karta hai.
+
+**Important:** native camera se QR kholna automatic app deep-link nahi hai. QR image device par decode ho sakti hai, lekin attendance submit karna online hota hai.
+
+**Source:** [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), [`QR_ADMIN_USER_GUIDE.md`](./QR_ADMIN_USER_GUIDE.md), migration `20261130000200_enterprise_qr_attendance.sql`.
+
+#### B4. Admin manual attendance & regularization
+
+**Kya Hai (Feature)**  
+Company Admin ke Team attendance table mein **Add manual attendance** punch add/merge karta hai; **Correct** status-only correction karta hai aur punch timestamps ko change nahi karta. Manual/status corrections ke liye mandatory 5–500 character reason, `marked_by`, `source=admin_manual` aur audit before/after state persist hota hai.
+
+**Iske Fayde (Benefits)**  
+Missed punch/final correction traceable rehti hai, duplicate employee/date rows nahi banti, aur self-attendance face-evidence guard ko manual path se alag rakha gaya hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. **Attendance → Team attendance** mein date choose karein.
+2. **Add manual attendance** se active employee, punch type (`check_in`, `check_out`, `both`), status aur local time enter karein.
+3. Reason (5–500 chars) likhkar save karein. `LEAVE` status ke liye punch times nahi hote.
+4. Sirf status fix karna ho to **Correct** choose karein, allowed status select karein aur reason dein; timestamps unchanged rehte hain.
+5. Table mein **Admin manual** source, status, check-in/out aur late/work/overtime metrics verify karein.
+
+**Status/source nuance:** manual statuses mein `PRESENT`, `HALF_DAY`, `REMOTE`, `LEAVE`, `REGULARIZED` aate hain; status correction set mein `PRESENT`, `ABSENT`, `HALF_DAY`, `LATE`, `EARLY_DEPARTURE`, `ON_LEAVE` aate hain. Manager UI mein approval ho sakti hai, lekin manual write RPC Company Admin-only hai.
+
+**Source:** [`src/components/attendance/TeamAttendanceManager.jsx`](./src/components/attendance/TeamAttendanceManager.jsx), migration [`20261208000200_admin_manual_attendance.sql`](./supabase/migrations/20261208000200_admin_manual_attendance.sql).
+
+#### B5. Shifts, grace/late rules, holidays aur leave
+
+**Kya Hai (Feature)**  
+**Leave & shifts** mein leave types/requests, company holidays aur company shifts configure hote hain. Shift mein start/end, grace, break, overtime enablement, weekly-off weekdays, half-day threshold, overtime threshold aur effective-date employee assignment hoti hai. Attendance write par database trigger company timezone mein assigned shift ke mutabik `late_minutes`, `working_minutes`, `overtime_minutes` calculate karta hai aur self punches ko `PRESENT`, `LATE` ya short-worked threshold par `HALF_DAY` mark karta hai. Overnight shift supported hai.
+
+- Late status tab lagta hai jab check-in shift start + grace se **aage** ho; `late_minutes` shift start se whole minutes count karta hai.
+- Working minutes mein check-in/out elapsed time se recorded break duration minus hota hai.
+- Half-day status configured `half_day_minutes` se kam worked time par lagta hai; `0` par scheduled shift ka aadha threshold use hota hai.
+- Overtime tab banta hai jab overtime enabled ho aur worked minutes scheduled working duration + `overtime_after_minutes` se zyada hon.
+- Weekly offs shift config mein hain; holidays `company_holidays` mein date-based records hain.
+
+**Iske Fayde (Benefits)**  
+Late/half-day/overtime ka status client clock par depend nahi, database record write par company timezone se calculate hota hai. Effective-dated shift assignment se employee schedule badla ja sakta hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. **Leave & shifts → Shifts** mein Company Admin shift name, type, local start/end, grace (jaise 10–15m), break, half-day/overtime thresholds aur weekly off days set kare.
+2. Shift save kare; UI par company timezone confirm kare.
+3. **Assign shift to employee** mein active employee, shift aur effective-from/to dates dekar assign kare. Naya assignment overlapping purana assignment close karta hai; overlapping future assignment ho to pehle usko resolve karein.
+4. **Holidays** tab mein company holiday date/name add karein; optional holiday flag available hai.
+5. **Leave** tab mein employee leave request submit kare. Company Admin/Manager pending request approve/reject kar sakta hai; review note optional hai.
+6. Team attendance/payroll report mein generated status/minutes review karein.
+
+**Payroll/leave boundary:** approved leave request apne aap daily attendance record `ON_LEAVE` nahi banati. Paid leave flag payroll mein automatic paid-day treatment nahi deta. Current payroll formula shift weekly-offs/holidays ko denominator mein automatically apply nahi karta; payroll calculate/lock karne se pehle policy reconcile karein.
+
+**Source:** [`src/pages/app/LeaveShiftPage.jsx`](./src/pages/app/LeaveShiftPage.jsx), shift migration [`20261209000000_attendance_shift_rules_and_on_duty.sql`](./supabase/migrations/20261209000000_attendance_shift_rules_and_on_duty.sql), existing leave/shift migration `20261126000600_shift_leave_hardening.sql`.
+
+#### B6. Payroll lifecycle, salary advance ledger aur audited unlock/archive
+
+**Kya Hai (Feature)**  
+Company Admin salary structures, salary advances aur payroll periods ka lifecycle manage karta hai: **Draft → Locked ↔ Unlocked**, aur finalized Locked periods ko **Archived / Unarchive** kar sakta hai. Recalculation/correction, lock, audited unlock, archive/restore aur Draft deletion server RPCs se company scope mein validate hote hain. Unlock reason (`unlocked_by`, `unlocked_at`, `unlock_reason`) aur archive metadata (`archived_by`, `archived_at`, `archive_reason`) period par persist hote hain; audit log har transition ka before/after record rakhta hai.
+
+Salary advance ledger pay date/reference/reason rakhta hai; calculation eligible outstanding advances recover karti hai, lekin net pay se zyada nahi. Draft period deletion se payroll record aur uski advance-allocation rows delete/reverse hoti hain, aur deletion se pehle snapshot audit log mein store hota hai. Payment, payslip ya adjustment history wale Draft ko delete/recalculate nahi kiya ja sakta. Historical `CALCULATED` periods migration ke waqt Draft mein map hote hain.
+
+Payroll page selected period ke attendance records ka monthly summary (`Present`, `Late`, `Half-day`, `Overtime minutes`, `Leave`, `Admin regularized`) dikhata hai, CSV export aur browser print deta hai.
+
+**Iske Fayde (Benefits)**  
+Locked/archived payroll par direct edit/delete blocked hai; advance ledger balance deletion/recalculation ke baad bhi consistent rehta hai. Active/Archived filter se main list clean rehti hai, payslip history safe rehti hai, aur attendance/source report payroll-period review ke liye exportable hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. **Payroll → Configure salary** mein active employee, base amount aur effective dates save karein.
+2. **Record salary advance** mein actually paid amount/date/reference aur reason record karein. Best practice: payroll calculate karne se pehle advance ledger mein entry karein.
+3. Period start/end banakar period select karein, phir **Calculate** dabayein. Calculation ke baad advance diya/record kiya gaya ho to pehle se calculated payroll mein deduction **automatically update nahi hota**. Us payroll period par **Calculate dobara** chalayein (period unlocked ho aur uske payroll records par payment, issued payslip ya adjustment history na ho); warna eligible next payroll calculation mein outstanding balance recover hoga.
+4. Draft payroll rows verify/correct karein; period row ke **Edit / Recalculate** se recalculate karein. Confirmed Draft ko **Lock** karein; employee payslips sirf Locked state mein available hain.
+5. Locked period edit karne ke liye **Unlock (Audited)** chunein aur 5–500 character reason dein. Payment/issued-payslip restrictions apply hote hain. Unlocked period recalculate/correct karke **Re-Lock** karein.
+6. Old Locked period par **Archive** chunein aur reason dein; **Archived** filter mein jaakar slips view/export ya reason ke saath **Unarchive** karein.
+7. Sirf Draft period **Delete Draft** se permanently delete hota hai; confirmation mein linked advance deductions release hone ki baat verify karein. Locked/Unlocked/Archived period hard-delete nahi hota.
+8. Attendance summary/counts review karke **Export CSV** ya **Print report** use karein.
+
+**Advance eligibility rule:** advance ka `paid_on` payroll period ke end date tak hona chahiye. Har calculation outstanding ledger balance ko net pay tak recover karti hai; bacha hua balance aage carry hota hai. Recalculate karne par pehle wali advance allocations safely replace hoti hain, lekin period locked ho ya payment/issued payslip/adjustment history ho to recalculate blocked hai. Locked period ke case mein admin ko audited unlock try karna hoga; financial history maujood ho to unlock bhi allowed nahi ho sakta.
+
+**Current calculation boundary:** base payroll code present days ke liye `PRESENT`, `LATE`, `EARLY_DEPARTURE` count karta hai. Half-day ko half unit ke roop mein prorate karna, paid leave ko automatically include karna, shift-based working days/holidays se denominator nikalna, aur attendance overtime minutes se overtime money automatically derive karna current payroll formula mein enabled nahi hai. Overtime amount payroll record mein alag amount field hai; admin ko company policy ke mutabik verify/correct karna chahiye.
+
+**Source:** [`src/pages/app/PayrollPage.jsx`](./src/pages/app/PayrollPage.jsx), [`src/pages/app/MyPayslipsPage.jsx`](./src/pages/app/MyPayslipsPage.jsx), migrations [`20261207000300_audited_payroll_unlock.sql`](./supabase/migrations/20261207000300_audited_payroll_unlock.sql), [`20261207000400_salary_advance_ledger.sql`](./supabase/migrations/20261207000400_salary_advance_ledger.sql), [`20261209000100_payroll_lifecycle_archive.sql`](./supabase/migrations/20261209000100_payroll_lifecycle_archive.sql).
+
+#### B7. Razorpay billing, plan upgrade aur white-label
+
+**Kya Hai (Feature)**  
+**Subscription** page active plans, company usage, payment history aur white-label branding dikhata hai. Checkout order `create-razorpay-order` Edge Function server par plan amount calculate karke banata hai; `verify-razorpay-payment` signature/provider payment verify karta hai; `razorpay-webhook` independently signed webhook/payment ko process karta hai. Plan activation server-confirmed payment ke baad hota hai.
+
+**Iske Fayde (Benefits)**  
+Frontend se price trust nahi kiya jata; per-employee billing active employee count se server par calculate hoti hai. Payment signature/webhook validation aur DB RPC transition se subscription update controlled rehta hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Platform Admin se **Platform → Subscription plans** par active plan, price, currency, limit aur trial duration confirm karein.
+2. Company Admin **Subscription** page par usage/current plan aur available plan verify kare.
+3. Checkout ke liye Vercel frontend par public `VITE_RAZORPAY_KEY_ID` configure karein.
+4. Supabase Edge Function secrets mein `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` rakhein; secret values kabhi `VITE_` variable mein nahi.
+5. Razorpay dashboard mein payment webhook ko deployed `razorpay-webhook` Edge Function URL par set karein; configured origin allow-list ko deployed site origin tak limit karein.
+6. **Subscribe and pay** se test payment verify karein. Payment history/status aur subscription usage reload karke confirm karein.
+7. Live mode se pehle test/live key pair, webhook secret, URL, allowed origin aur test transaction ka end-to-end status verify karein.
+
+**Current boundary:** code server-verified payment-based plan activation dikhata hai; is UI/flow se automatic recurring Razorpay mandate/auto-renewal assume na karein. White-label settings isi page par save hote hain.
+
+**Source:** [`src/pages/app/SubscriptionPage.jsx`](./src/pages/app/SubscriptionPage.jsx), Edge Functions [`create-razorpay-order`](./supabase/functions/create-razorpay-order/index.ts), [`verify-razorpay-payment`](./supabase/functions/verify-razorpay-payment/index.ts), [`razorpay-webhook`](./supabase/functions/razorpay-webhook/index.ts), migration `20261208000000_razorpay_subscription_billing.sql`, [`RAZORPAY_BILLING_SETUP.md`](./RAZORPAY_BILLING_SETUP.md).
+
+### C. Employee / Field Staff Features
+
+#### C1. Office/geofence punch-in/out with selfie, GPS & face verification
+
+**Kya Hai (Feature)**  
+Attendance page employee profile ke mode aur company policy ke mutabik check-in/out attempt shuru karta hai. Selfie-required mode mein fresh camera selfie, explicit consent, active face enrollment aur Edge Function/provider identity + liveness + confidence verification ke baad hi DB attendance final hoti hai. GPS/geofence/branch rules aur active membership server par dobara check hote hain.
+
+**Iske Fayde (Benefits)**  
+Attempt start hona attendance record hone ke barabar nahi; unverified selfie, offline punch, invalid geofence ya duplicate punch server reject karta hai. Every event idempotency key ke saath record hota hai.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Sign in karke sahi **Active company** select karein.
+2. Company policy ke hisaab se enrollment aur consent complete karein; Attendance page par **Capture GPS** dabakar permission dein.
+3. **Record attendance → Check in** dabayein. Selfie-required ho to camera se fresh selfie lein, preview verify karein aur **Verify face & finalize attendance** dabayein.
+4. Check-out ke liye current GPS ke saath **Check out** karein aur fresh selfie verify karein (agar policy require karti hai).
+5. Status/punch event page par confirm karein; pending verification message ka matlab record abhi finalize nahi hua.
+
+**Source:** [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), Edge Functions [`verify-attendance`](./supabase/functions/verify-attendance/index.ts), [`manage-biometric-enrollment`](./supabase/functions/manage-biometric-enrollment/index.ts), migrations `20261130000700_mandatory_face_attendance.sql`, `20261202000000_admin_feature_controls_and_enrollment.sql`.
+
+#### C2. Field / On-Duty attendance
+
+**Kya Hai (Feature)**  
+Attendance page ka **Field / On-Duty mode** office/site geofence ke bahar client visit/site work record karne ke liye hai. Is path mein geofence bypass sirf dedicated RPC se hota hai; valid fresh GPS, `SELFIE_GPS` employee mode, mandatory face-verification policy aur server-verified selfie/liveness phir bhi required hain. Visit purpose/client/site note 5–500 characters ka hota hai. QR ke saath combine nahi hota. Request manager/admin approval ke liye pending rehti hai.
+
+**Iske Fayde (Benefits)**  
+Field visit ko office punch se alag evidence/approval milta hai; note/event record aur approval history company-scoped/audit logged hoti hai, bina normal office geofence rule ko sab employees ke liye off kiye.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Employee ka mode **Selfie + GPS** ho, face verification/enrollment enabled ho aur consent diya ho—warna admin se policy check karwayein.
+2. Attendance mein **Field / On-Duty mode** tick karein; QR field disabled rahega.
+3. Client/site purpose note enter karke **Capture fresh GPS** dabayein. Live fix ek minute ke andar capture karein.
+4. **Check in** karein, camera se fresh selfie capture karke verify/finalize karein. Check-out par bhi fresh GPS/selfie flow use karein.
+5. Team Attendance mein Company Admin/Manager request ka note/status dekhe aur **Approve** ya **Reject** kare.
+
+**Important boundary:** punch finalize hone par attendance row likhi jaati hai; approval `on_duty_attendance` request ko review karta hai, attendance row ko automatically erase/convert nahi karta. Rejected request ke baad policy ke mutabik admin attendance separately review kare.
+
+**Source:** [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), [`src/components/attendance/TeamAttendanceManager.jsx`](./src/components/attendance/TeamAttendanceManager.jsx), migration [`20261209000000_attendance_shift_rules_and_on_duty.sql`](./supabase/migrations/20261209000000_attendance_shift_rules_and_on_duty.sql).
+
+#### C3. Dynamic QR attendance
+
+**Kya Hai (Feature)**  
+Employee Attendance page ka live camera scanner, saved QR image decoder ya token input use karke company/site attendance QR apply karta hai. QR check-in/out internet, GPS aur account session ke bina complete nahi hota.
+
+**Iske Fayde (Benefits)**  
+Server QR expiry, max uses, check-in/out scope, employee/site association, geofence aur duplicate punch check karta hai. QR tokens raw value ke bajaye hashed store hote hain.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Admin se active site/company QR lein.
+2. Sign in karke sahi company select karein.
+3. **Scan QR with camera**, **Choose QR image**, ya token entry use karein.
+4. GPS capture karke Check in/Check out karein; QR mode plus face/GPS policy ke mutabik prompts follow karein.
+5. Token invalid/expired/used ho to admin se fresh/regenerated QR lein.
+
+#### C4. Offline queue & reconnect sync
+
+**Kya Hai (Feature)**  
+IndexedDB queue `BREAK_START`/`BREAK_END` ko user/company scope aur unique idempotency key ke saath temporarily store karti hai. Online event par Attendance page replays pending break events; synced entries queue se remove hoti hain aur errors par pending rehti hain.
+
+**Iske Fayde (Benefits)**  
+Network interruption mein supported break event lost hone ka risk kam hota hai aur duplicate retries server key se idempotent hoti hain.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Network ke bina break start/end karein; UI saved/pending message aur OfflineStatus check karein.
+2. Network lautne par Attendance page/app active rakhein; `online` event par retry hota hai.
+3. Pending counter clear hona ya synchronization message aana verify karein.
+4. Offline check-in/out ke liye queue par bharosa na karein; internet par fresh punch + face verification karein. QR attendance bhi offline submit nahi hoti.
+
+**Source:** [`src/lib/offlineAttendanceQueue.js`](./src/lib/offlineAttendanceQueue.js), [`src/components/pwa/OfflineStatus.jsx`](./src/components/pwa/OfflineStatus.jsx).
+
+#### C5. Leave requests, attendance statement & payslips
+
+**Kya Hai (Feature)**  
+Employee **Leave & shifts** se date-range leave request/reason bhejta aur apna status dekhta hai. Attendance page ke **Monthly attendance statement** se saved attendance rows ka PDF milta hai. **My payslips** mein Company Admin ke locked period ka PDF download hota hai; unlocked payroll slip employee ke liye hidden rehti hai.
+
+**Iske Fayde (Benefits)**  
+Employee apne company-linked records hi dekh sakta hai; attendance slip saved status/time dikhati hai aur missing date ko apne aap absence nahi banati.
+
+**Use Kaise Karein (Step-by-Step)**
+1. **Leave & shifts → Leave** mein active leave type, start/end date aur reason select karke submit karein.
+2. Pending/approved/rejected status dekhein; correction ke liye request pending ho to edit/delete options use karein.
+3. Attendance → Monthly attendance statement mein month select karke **Download attendance PDF** dabayein.
+4. Navigation se **My payslips** kholein; locked period par **Download PDF** dabayein.
+5. Payslip/employee record missing ho to active company, employee profile-link aur payroll lock status admin se verify karwayein.
+
+**Source:** [`src/pages/app/LeaveShiftPage.jsx`](./src/pages/app/LeaveShiftPage.jsx), [`src/components/attendance/EmployeeAttendanceSlip.jsx`](./src/components/attendance/EmployeeAttendanceSlip.jsx), [`src/pages/app/MyPayslipsPage.jsx`](./src/pages/app/MyPayslipsPage.jsx), migration `20261207000100_employee_slip_access.sql`.
+
+## 3. Quick Feature Matrix
+
+| Module / Feature | Target Role | Main Business Benefit | Key Page / Edge Function |
+|---|---|---|---|
+| Company application submit/edit/status | Applicant | Controlled company onboarding | `CompanyApplicationPage` |
+| Application approve/reject | Super Admin | Verified tenant provisioning | `SuperAdminApplicationsPage`, `review_company_application` RPC |
+| Company creation/directory | Super Admin | New company + verified admin + trial setup | `PlatformCompaniesPage`, `create_company_as_super_admin` RPC |
+| Plan/pricing configuration | Super Admin | Central fixed/per-employee tiers | `PlatformPlansPage`, `save_subscription_plan` RPC |
+| Branches/departments/designations | Company Admin | Organized company hierarchy | `OrganizationPage` |
+| Employee profile/access lifecycle | Company Admin | Employee provisioning/deactivation with history retained | `OrganizationPage`, `set_employee_access_status` RPC |
+| Company attendance feature flags | Company Admin | Enable/disable methods per tenant | `OrganizationPage` |
+| Employee mode/geofence assignment | Company Admin | Site/mode policy per employee | `OrganizationPage` |
+| Per-employee GPS/geofence/enrollment and face controls | Company Admin | Audited security exceptions and controls | `TeamAttendanceManager`, `set_employee_attendance_controls` RPC |
+| Company/site QR create, print, revoke, regenerate | Company Admin | Time/use/site-controlled punch token | `AttendancePage`, `create_enterprise_attendance_qr` RPC |
+| Office selfie/GPS/QR attendance | Employee | Evidence-backed punch with duplicate protection | `AttendancePage`, `verify-attendance` |
+| Field/on-duty note, GPS, face + approval | Employee; Admin/Manager review | Controlled outside-site work | `AttendancePage`, `TeamAttendanceManager` |
+| Manual attendance/regularization | Company Admin | Traceable missed-punch/status correction | `TeamAttendanceManager`, `admin_mark_attendance` RPC |
+| Shift/grace/late/half-day/overtime metrics | Company Admin; all attendance users | Timezone-consistent attendance classification | `LeaveShiftPage`, shift-rules migration |
+| Leave requests and approval | Employee; Admin/Manager | Request and decision workflow | `LeaveShiftPage`, `submit_leave_request` / `decide_leave_request` RPCs |
+| Offline break queue | Employee | Retry supported breaks on reconnection | `offlineAttendanceQueue.js`, `OfflineStatus` |
+| Payroll, advances, unlock and attendance CSV | Company Admin | Auditable payroll review and export | `PayrollPage`, `calculate_payroll` RPC |
+| Locked salary slip | Employee | Private per-employee payroll PDF | `MyPayslipsPage` |
+| Attendance statement PDF | Employee | Monthly saved attendance statement | `EmployeeAttendanceSlip` |
+| Subscription checkout/payment history | Company Admin | Server-priced plan upgrade | `SubscriptionPage`, Razorpay Edge Functions |
+| White-label branding | Company Admin | Company-facing brand settings | `SubscriptionPage`, `update_company_branding` RPC |
+
+## 4. Daily Operations & Troubleshooting Checklist
+
+### Daily admin checks
+
+- Header mein active company ka naam confirm karein; employee, QR, payroll ya attendance action se pehle wrong tenant switch na reh gaya ho.
+- Employee profile mein correct attendance mode, branch, assigned geofence, selfie/GPS/geofence policy aur active access verify karein.
+- Shift start/end/grace/weekly-offs, employee effective assignment aur company timezone verify karein; manual/exception entry reason ke bina save na karein.
+- QR active status, valid-from/expiry, site, allowed punch type aur remaining uses check karein.
+- On-duty pending approvals aur payroll-period discrepancies daily review karein.
+- Payroll export/print ke baad payroll summary aur calculation boundary (half-day/paid leave/overtime monetary handling) company policy ke against manually reconcile karein.
+
+### Mobile camera / GPS / HTTPS
+
+- Camera aur precise GPS browser permissions allow karein; phone Settings mein Location/Camera service bhi enabled ho.
+- Camera/GPS browser permissions production HTTPS origin ya trusted localhost par kaam karti hain; HTTP/non-secure origin par browser API block ho sakti hai.
+- Camera busy/black ho to doosri video-call/camera app band karein, page reload karein, permission re-allow karein aur HTTPS check karein.
+- GPS timeout aaye to location services on karein, open area mein fresh fix lein, browser location permission “Allow” karein. On-duty mode ke liye **Capture fresh GPS** use karke ek minute ke andar punch karein.
+- Selfie error aaye to employee mode, company face-enrollment/verification toggles, employee enrollment state, consent aur provider configuration check karein.
+
+### Geofence aur Field / On-Duty
+
+- Office punch reject ho to GPS coordinates, assigned branch/site geofence, active geofence radius, company/employee geofence toggle aur employee ki assigned fence confirm karein.
+- QR geofence bypass nahi karta. Normal office mode mein sahi site QR aur matching active geofence/GPS chahiye.
+- Client/site ke bahar work ho to **Field / On-Duty mode** select karein; note, fresh GPS, Selfie + GPS mode, required face verification/enrollment aur consent check karein. QR mode clear karein.
+- On-duty option unavailable ho to employee ko GPS-only/QR-only ya face-exempt profile mila ho sakta hai; yeh mode mandatory verified selfie maangta hai. Company Admin policy check kare.
+- Attendance row save hone ke baad **Team attendance** mein on-duty request approve/reject karein. Rejection attendance punch row ko automatically delete nahi karti—zaroorat par admin separately review/regularize kare.
+
+### Offline queue / sync
+
+- OfflineStatus par **pending sync** count dekhein; sirf supported break events queue/retry hote hain.
+- Internet reconnect ke baad app ko online rakhein aur Attendance page khula/reload karein; online event pending break replay karta hai.
+- Sync error bana rahe to displayed error dekhein; stale/wrong-company queue ya auth issue ke liye sahi user/company mein sign in karein.
+- Check-in/out offline perform/queue nahi hote. Purana legacy offline check-in/out blocked ho to naya online attempt fresh GPS/selfie ke saath shuru karein.
+- QR token decode offline ho sakta hai, par QR attendance validate/record karne ke liye internet chahiye.
+
+### Admin manual entry / regularization
+
+- “Employee missing” ho to correct active company, active employee, date aur employee-company relationship confirm karein.
+- Manual write fail ho to Company Admin role, 5–500 character reason, valid punch type, check-in-before-check-out, aur future-date restriction check karein.
+- Check-in/out time badalna ho to **Add manual attendance** use karein; **Correct** status-only hai aur timestamps nahi badalta.
+- Source `Admin manual`, `marked_by`, reason aur audit trail verify karein. Employee ka self punch admin RPC se alag path hai.
+
+### Razorpay test/live verification
+
+- Frontend `VITE_RAZORPAY_KEY_ID` aur Supabase Edge secrets `RAZORPAY_KEY_ID` pair same environment (test/test ya live/live) ke hon.
+- `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` ko frontend, Vercel `VITE_` variables, source files ya git mein kabhi na rakhein.
+- Razorpay dashboard webhook URL deployed `razorpay-webhook` function ka ho; webhook secret usi URL config se match kare.
+- Supabase Edge Function secrets set hon aur function deployed ho; billing origin allow-list mein exact production origin included ho.
+- Payment test ke baad checkout callback ke saath payment-order history, verified `PAID` status, selected plan/subscription usage aur webhook logs check karein. Sirf checkout window success ko final activation na samjhein.
+- Live rollout se pehle test credentials par complete payment + webhook flow run karein; amount server-side plan se aata hai.
+
+### Useful source files / migrations
+
+- Attendance + team: [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), [`src/components/attendance/TeamAttendanceManager.jsx`](./src/components/attendance/TeamAttendanceManager.jsx)
+- Shift/leave/payroll: [`src/pages/app/LeaveShiftPage.jsx`](./src/pages/app/LeaveShiftPage.jsx), [`src/pages/app/PayrollPage.jsx`](./src/pages/app/PayrollPage.jsx)
+- Offline, biometric and billing functions: [`src/lib/offlineAttendanceQueue.js`](./src/lib/offlineAttendanceQueue.js), [`supabase/functions/`](./supabase/functions/)
+- Core security history: `20261126000000_multi_tenant_foundation.sql`, `20261130000000_security_hardening.sql`, `20261130000700_mandatory_face_attendance.sql`, `20261208000200_admin_manual_attendance.sql`, `20261208000000_razorpay_subscription_billing.sql`, `20261209000000_attendance_shift_rules_and_on_duty.sql`

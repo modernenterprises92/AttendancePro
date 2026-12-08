@@ -64,8 +64,9 @@ export default function MyPayslipsPage() {
       }
       const periodsResult = await supabase
         .from('payroll_periods')
-        .select('id,period_start,period_end,status')
+        .select('id,period_start,period_end,status,is_archived')
         .eq('company_id', companyId)
+        .eq('status', 'LOCKED')
         .in('id', periodIds)
       if (!active) return
       if (periodsResult.error) {
@@ -76,7 +77,7 @@ export default function MyPayslipsPage() {
       const periodsById = Object.fromEntries((periodsResult.data ?? []).map((period) => [period.id, period]))
       const slipsWithPeriods = records
         .map((record) => ({ ...record, period: periodsById[record.payroll_period_id] }))
-        .filter((record) => record.period)
+        .filter((record) => record.period?.status === 'LOCKED')
       if (slipsWithPeriods.length !== records.length) {
         setError('Payroll records exist, but period details are not visible. Ask the administrator to apply the latest database migration and confirm your active company.')
       }
@@ -123,7 +124,7 @@ export default function MyPayslipsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100">
+    <main className="min-h-[100dvh] bg-slate-950 px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100">
       <div className="mx-auto max-w-4xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">My payroll</p>
         <h1 className="mt-2 text-3xl font-bold">My payslips</h1>
@@ -142,7 +143,7 @@ export default function MyPayslipsPage() {
                 <div>
                   <h2 className="font-semibold">{slip.period.period_start} to {slip.period.period_end}</h2>
                   <p className="mt-1 text-sm text-slate-400">
-                    Net pay: {formatMinor(slip.net_amount_minor)} · {slip.period.status}
+                    Net pay: {formatMinor(slip.net_amount_minor)} · {slip.period.is_archived ? 'Archived' : 'Locked'}
                   </p>
                 </div>
                 {slip.period.status === 'LOCKED' ? (

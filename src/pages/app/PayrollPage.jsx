@@ -11,6 +11,20 @@ function getLocalDateInputValue() {
 
 const defaultAdvancePaidOn = getLocalDateInputValue()
 
+function getPeriodStatusLabel(period) {
+  if (period.is_archived) return 'Archived'
+  if (period.status === 'UNLOCKED') return 'Unlocked'
+  if (period.status === 'LOCKED') return 'Locked'
+  return 'Draft'
+}
+
+function getPeriodStatusClasses(period) {
+  if (period.is_archived) return 'border-slate-600 bg-slate-800 text-slate-300'
+  if (period.status === 'LOCKED') return 'border-emerald-700 bg-emerald-950 text-emerald-300'
+  if (period.status === 'UNLOCKED') return 'border-amber-700 bg-amber-950 text-amber-300'
+  return 'border-cyan-800 bg-cyan-950 text-cyan-300'
+}
+
 export default function PayrollPage() {
   const { activeMembership } = useAuth()
   const companyId = activeMembership?.company_id
@@ -21,14 +35,31 @@ export default function PayrollPage() {
   const [selectedPeriod, setSelectedPeriod] = useState('')
   const [records, setRecords] = useState([])
   const [attendanceRows, setAttendanceRows] = useState([])
+  const [attendanceRowsPeriodId, setAttendanceRowsPeriodId] = useState('')
   const [attendanceReportError, setAttendanceReportError] = useState('')
   const [editingSalary, setEditingSalary] = useState(null)
   const [editingRecord, setEditingRecord] = useState(null)
   const [advanceRequestId, setAdvanceRequestId] = useState(() => crypto.randomUUID())
   const [isSavingAdvance, setIsSavingAdvance] = useState(false)
+  const [periodFilter, setPeriodFilter] = useState('ACTIVE')
+  const [periodAction, setPeriodAction] = useState(null)
+  const [auditPeriod, setAuditPeriod] = useState(null)
+  const [isSavingPeriodAction, setIsSavingPeriodAction] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
-  const selectedPeriodStatus = periods.find((period) => period.id === selectedPeriod)?.status
+  const selectedPeriodData = periods.find((period) => period.id === selectedPeriod)
+  const selectedPeriodStatus = selectedPeriodData?.status
+  const visibleAttendanceRows = attendanceRowsPeriodId === selectedPeriod ? attendanceRows : []
+  const visibleAttendanceReportError = attendanceRowsPeriodId === selectedPeriod ? attendanceReportError : ''
+  const visiblePeriods = periods.filter((period) => (
+    periodFilter === 'ARCHIVED' ? period.is_archived : !period.is_archived
+  ))
+  const canEditSelectedPeriod = Boolean(
+    selectedPeriodData
+    && !selectedPeriodData.is_archived
+    && ['DRAFT', 'UNLOCKED'].includes(selectedPeriodData.status),
+  )
+  const canViewSelectedPayslips = selectedPeriodStatus === 'LOCKED'
   const activeEmployees = employees.filter((employee) => employee.employment_status === 'ACTIVE')
 
   const loadData = useCallback(async () => {
@@ -41,7 +72,7 @@ export default function PayrollPage() {
     }
     setError('')
     const [periodResult, employeeResult, salaryResult, advanceResult] = await Promise.all([
-      supabase.from('payroll_periods').select('id,period_start,period_end,status,locked_at').eq('company_id', companyId).order('period_start', { ascending: false }),
+      supabase.from('payroll_periods').select('id,period_start,period_end,status,locked_at,locked_by,unlocked_by,unlocked_at,unlock_reason,is_archived,archived_by,archived_at,archive_reason').eq('company_id', companyId).order('period_start', { ascending: false }),
       supabase.from('employees').select('id,employee_code,full_name,email,employment_status').eq('company_id', companyId).order('full_name'),
       supabase.from('salary_structures').select('id,employee_id,base_amount_minor,effective_from,effective_to,is_locked').eq('company_id', companyId).order('effective_from', { ascending: false }),
       supabase.from('salary_advances').select('id,employee_id,amount_minor,paid_on,payment_reference,reason,created_at,salary_advance_applications(amount_minor)').eq('company_id', companyId).order('paid_on', { ascending: false }).limit(50),
@@ -91,8 +122,6 @@ export default function PayrollPage() {
     let active = true
     const period = periods.find((item) => item.id === selectedPeriod)
     if (!selectedPeriod || !companyId || !period) {
-      setAttendanceRows([])
-      setAttendanceReportError('')
       return () => { active = false }
     }
 
@@ -112,6 +141,7 @@ export default function PayrollPage() {
           setAttendanceReportError('')
           setAttendanceRows(data ?? [])
         }
+        setAttendanceRowsPeriodId(selectedPeriod)
       })
     return () => { active = false }
   }, [selectedPeriod, companyId, periods])
@@ -130,67 +160,98 @@ export default function PayrollPage() {
     else {
       setSuccess('Payroll period created.')
       setSelectedPeriod(data)
+      setRecords([])
+      setEditingRecord(null)
       event.currentTarget.reset()
       await loadData()
     }
   }
 
-  async function calculate() {
-    if (!selectedPeriod) return
+  async function calculate(periodId = selectedPeriod) {
+    if (!periodId) return
     setError('')
     setSuccess('')
     const { data, error: rpcError } = await supabase.rpc('calculate_payroll', {
       p_company_id: companyId,
-      p_payroll_period_id: selectedPeriod,
+      p_payroll_period_id: periodId,
     })
     if (rpcError) setError(rpcError.message)
     else {
       setSuccess(data > 0
         ? `Calculated ${data} payroll records.`
         : 'No records created. Add an active employee salary structure whose effective dates overlap this payroll period, then calculate again.')
+      setSelectedPeriod(periodId)
+      setEditingRecord(null)
       await loadData()
-      await loadRecords(selectedPeriod)
+      await loadRecords(periodId)
     }
   }
 
-  async function lockPeriod() {
-    if (!selectedPeriod) return
+  async function lockPeriod(periodId) {
+    if (!periodId) return
     setError('')
     setSuccess('')
     const { error: rpcError } = await supabase.rpc('lock_payroll_period', {
       p_company_id: companyId,
-      p_payroll_period_id: selectedPeriod,
+      p_payroll_period_id: periodId,
     })
     if (rpcError) setError(rpcError.message)
     else {
       setSuccess('Payroll period locked.')
+      if (selectedPeriod === periodId) setEditingRecord(null)
       await loadData()
     }
   }
 
-  async function unlockPeriod() {
-    if (!selectedPeriod || selectedPeriodStatus !== 'LOCKED') return
-    if (!window.confirm('Unlock this payroll period? Employee payslips will be hidden until it is locked again.')) return
-    const reason = window.prompt('Enter an unlock reason (5-500 characters).')
-    if (reason === null) return
+  function requestPeriodAction(action, period) {
     setError('')
-    setSuccess('')
-    const normalizedReason = reason.trim()
-    if (normalizedReason.length < 5 || normalizedReason.length > 500) {
-      setError('Unlock reason must be between 5 and 500 characters.')
+    setPeriodAction({ action, period })
+  }
+
+  async function submitPeriodAction(event) {
+    event.preventDefault()
+    if (!periodAction) return
+    const form = new FormData(event.currentTarget)
+    const reason = form.get('reason')?.toString().trim() ?? ''
+    if (reason.length < 5 || reason.length > 500) {
+      setError('Reason must be between 5 and 500 characters.')
       return
     }
 
-    const { error: rpcError } = await supabase.rpc('unlock_payroll_period', {
-      p_company_id: companyId,
-      p_payroll_period_id: selectedPeriod,
-      p_reason: normalizedReason,
-    })
-    if (rpcError) setError(rpcError.message)
-    else {
-      setSuccess('Payroll period unlocked. Existing records were preserved; lock it again after reviewing your changes.')
+    setError('')
+    setSuccess('')
+    const { action, period } = periodAction
+    setIsSavingPeriodAction(true)
+    try {
+      const result = action === 'UNLOCK'
+        ? await supabase.rpc('unlock_payroll_period', {
+          p_company_id: companyId,
+          p_payroll_period_id: period.id,
+          p_reason: reason,
+        })
+        : await supabase.rpc('set_payroll_period_archived', {
+          p_company_id: companyId,
+          p_payroll_period_id: period.id,
+          p_archived: action === 'ARCHIVE',
+          p_reason: reason,
+        })
+      if (result.error) {
+        setError(result.error.message)
+        return
+      }
+
+      setSuccess(action === 'UNLOCK'
+        ? 'Payroll period unlocked. Payslips are hidden until it is locked again.'
+        : action === 'ARCHIVE'
+          ? 'Payroll period archived; historical records and advance allocations are preserved.'
+          : 'Payroll period restored to the active list.')
+      setPeriodAction(null)
       await loadData()
-      await loadRecords(selectedPeriod)
+      if (selectedPeriod === period.id) await loadRecords(period.id)
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : 'Unable to update payroll period.')
+    } finally {
+      setIsSavingPeriodAction(false)
     }
   }
 
@@ -272,7 +333,7 @@ export default function PayrollPage() {
 
   async function correctPayrollRecord(event) {
     event.preventDefault()
-    if (!editingRecord) return
+    if (!editingRecord || !canEditSelectedPeriod) return
     const form = new FormData(event.currentTarget)
     setError('')
     setSuccess('')
@@ -292,8 +353,8 @@ export default function PayrollPage() {
     }
   }
 
-  async function deleteEmptyPeriod(period) {
-    if (!window.confirm(`Permanently delete the empty draft period ${period.period_start} to ${period.period_end}?`)) return
+  async function deleteDraftPeriod(period) {
+    if (!window.confirm(`Permanently delete this Draft payroll period (${period.period_start} to ${period.period_end}) and release its linked salary advance deductions? This cannot be undone.`)) return
     setError('')
     setSuccess('')
     const { error: deleteError } = await supabase.rpc('delete_payroll_period_if_empty', {
@@ -302,10 +363,11 @@ export default function PayrollPage() {
     })
     if (deleteError) setError(deleteError.message)
     else {
-      setSuccess('Empty draft payroll period deleted.')
+      setSuccess('Draft payroll period deleted. Linked salary advance deductions were released.')
       if (selectedPeriod === period.id) {
         setSelectedPeriod('')
         setRecords([])
+        setEditingRecord(null)
       }
       await loadData()
     }
@@ -320,7 +382,7 @@ export default function PayrollPage() {
     const quoteCsv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
     const lines = [
       fields.map(quoteCsv).join(','),
-      ...attendanceRows.map((row) => [
+      ...visibleAttendanceRows.map((row) => [
         employeeName(row.employee_id),
         row.employee_id,
         row.attendance_date,
@@ -340,7 +402,7 @@ export default function PayrollPage() {
     URL.revokeObjectURL(url)
   }
 
-  const attendanceTotals = attendanceRows.reduce((totals, row) => {
+  const attendanceTotals = visibleAttendanceRows.reduce((totals, row) => {
     const status = String(row.status || '').toUpperCase()
     if (['PRESENT', 'EARLY_DEPARTURE'].includes(status)) totals.present += 1
     if (status === 'LATE') totals.late += 1
@@ -358,6 +420,7 @@ export default function PayrollPage() {
   }, {})
 
   async function downloadPayslip(record) {
+    if (!canViewSelectedPayslips) return
     const [{ jsPDF }, { default: autoTable }] = await Promise.all([
       import('jspdf'),
       import('jspdf-autotable'),
@@ -473,47 +536,103 @@ export default function PayrollPage() {
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-semibold">Payroll records</h2>
-              <select value={selectedPeriod} onChange={(event) => {
-                setSelectedPeriod(event.target.value)
-                setRecords([])
-              }} className="max-w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">
-                <option value="">Select period</option>
-                {periods.map((period) => (
-                  <option key={period.id} value={period.id}>{period.period_start} to {period.period_end} · {period.status}</option>
-                ))}
-              </select>
-            </div>
-            {periods.filter((period) => period.id === selectedPeriod && period.status === 'DRAFT').map((period) => (
-              <button key={period.id} type="button" onClick={() => deleteEmptyPeriod(period)} className="mt-3 rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300">
-                Delete empty draft period
-              </button>
-            ))}
-            {selectedPeriod && (
-              <div className="mt-4 flex flex-wrap gap-2">
-                {selectedPeriodStatus === 'LOCKED' ? (
-                  <button type="button" onClick={unlockPeriod} className="rounded-lg border border-amber-700 px-3 py-2 text-sm text-amber-300">Unlock period</button>
-                ) : (
-                  <>
-                    <button type="button" onClick={calculate} className="rounded-lg bg-cyan-500 px-3 py-2 text-sm font-semibold text-slate-950">Calculate</button>
-                    <button type="button" onClick={lockPeriod} className="rounded-lg border border-amber-700 px-3 py-2 text-sm text-amber-300">Lock period</button>
-                  </>
-                )}
+              <div className="inline-flex rounded-lg border border-slate-700 p-1" role="group" aria-label="Payroll period filter">
+                <button
+                  type="button"
+                  aria-pressed={periodFilter === 'ACTIVE'}
+                  onClick={() => setPeriodFilter('ACTIVE')}
+                  className={`min-h-10 rounded-md px-3 text-sm ${periodFilter === 'ACTIVE' ? 'bg-cyan-500 font-semibold text-slate-950' : 'text-slate-300'}`}
+                >
+                  Active
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={periodFilter === 'ARCHIVED'}
+                  onClick={() => setPeriodFilter('ARCHIVED')}
+                  className={`min-h-10 rounded-md px-3 text-sm ${periodFilter === 'ARCHIVED' ? 'bg-cyan-500 font-semibold text-slate-950' : 'text-slate-300'}`}
+                >
+                  Archived
+                </button>
               </div>
+            </div>
+            <div className="mt-4 space-y-3">
+              {visiblePeriods.length === 0 ? (
+                <p className="rounded-lg border border-slate-800 p-4 text-sm text-slate-400">
+                  No {periodFilter === 'ARCHIVED' ? 'archived' : 'active'} payroll periods.
+                </p>
+              ) : visiblePeriods.map((period) => (
+                <article key={period.id} className={`rounded-lg border p-4 ${selectedPeriod === period.id ? 'border-cyan-700 bg-slate-950' : 'border-slate-800 bg-slate-950/50'}`}>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">{period.period_start} to {period.period_end}</p>
+                      <span className={`mt-2 inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${getPeriodStatusClasses(period)}`}>
+                        {getPeriodStatusLabel(period)}
+                      </span>
+                      {period.is_archived && period.archive_reason && (
+                        <p className="mt-2 text-xs text-slate-400">Archive note: {period.archive_reason}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPeriod(period.id)
+                        setRecords([])
+                        setEditingRecord(null)
+                      }}
+                      className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm"
+                    >
+                      {selectedPeriod === period.id
+                        ? 'Viewing'
+                        : period.status === 'LOCKED' ? 'View slips' : 'View records'}
+                    </button>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {!period.is_archived && period.status === 'DRAFT' && (
+                      <>
+                        <button type="button" onClick={() => calculate(period.id)} className="min-h-10 rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300">Edit / Recalculate</button>
+                        <button type="button" onClick={() => lockPeriod(period.id)} className="min-h-10 rounded-lg border border-emerald-800 px-3 py-2 text-sm text-emerald-300">Lock</button>
+                        <button type="button" onClick={() => deleteDraftPeriod(period)} className="min-h-10 rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300">Delete Draft</button>
+                      </>
+                    )}
+                    {!period.is_archived && period.status === 'UNLOCKED' && (
+                      <>
+                        <button type="button" onClick={() => calculate(period.id)} className="min-h-10 rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300">Edit / Recalculate</button>
+                        <button type="button" onClick={() => lockPeriod(period.id)} className="min-h-10 rounded-lg border border-emerald-800 px-3 py-2 text-sm text-emerald-300">Re-Lock</button>
+                        <button type="button" onClick={() => setAuditPeriod(period)} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm">View Audit Note</button>
+                      </>
+                    )}
+                    {!period.is_archived && period.status === 'LOCKED' && (
+                      <>
+                        <button type="button" onClick={() => requestPeriodAction('UNLOCK', period)} className="min-h-10 rounded-lg border border-amber-800 px-3 py-2 text-sm text-amber-300">Unlock (Audited)</button>
+                        <button type="button" onClick={() => requestPeriodAction('ARCHIVE', period)} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm">Archive</button>
+                      </>
+                    )}
+                    {period.is_archived && (
+                      <button type="button" onClick={() => requestPeriodAction('UNARCHIVE', period)} className="min-h-10 rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300">Unarchive</button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+            {selectedPeriod && (
+              <p className="mt-4 text-sm text-slate-400">
+                Selected period: {selectedPeriodData?.period_start} to {selectedPeriodData?.period_end}
+              </p>
             )}
-            {selectedPeriod && <p className="mt-2 text-xs text-slate-500">Unlock requires an audit reason and is blocked when payroll has a payment or issued payslip.</p>}
+            {selectedPeriod && <p className="mt-2 text-xs text-slate-500">Unlock needs an audit reason and is blocked when payroll has payments or issued payslips. Employee payslips are visible only while the period is Locked.</p>}
             {selectedPeriod && (
               <section className="mt-6 rounded-lg border border-slate-700 p-4" aria-labelledby="attendance-report-title">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 id="attendance-report-title" className="font-semibold">Monthly attendance summary</h3>
-                    <p className="mt-1 text-xs text-slate-400">{attendanceRows.length} attendance / regularization entries for this payroll period.</p>
+                    <p className="mt-1 text-xs text-slate-400">{visibleAttendanceRows.length} attendance / regularization entries for this payroll period.</p>
                   </div>
                   <div className="flex gap-2">
-                    <button type="button" disabled={!attendanceRows.length} onClick={downloadAttendanceCsv} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">Export CSV</button>
-                    <button type="button" disabled={!attendanceRows.length} onClick={() => window.print()} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">Print report</button>
+                    <button type="button" disabled={!visibleAttendanceRows.length} onClick={downloadAttendanceCsv} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">Export CSV</button>
+                    <button type="button" disabled={!visibleAttendanceRows.length} onClick={() => window.print()} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">Print report</button>
                   </div>
                 </div>
-                {attendanceReportError && <p role="alert" className="mt-3 text-sm text-red-300">{attendanceReportError}</p>}
+                {visibleAttendanceReportError && <p role="alert" className="mt-3 text-sm text-red-300">{visibleAttendanceReportError}</p>}
                 <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                   {[
                     ['Present', attendanceTotals.present],
@@ -529,7 +648,7 @@ export default function PayrollPage() {
                     </div>
                   ))}
                 </div>
-                {attendanceRows.length > 0 && (
+                {visibleAttendanceRows.length > 0 && (
                   <div className="mt-4 max-h-80 overflow-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="sticky top-0 bg-slate-900 text-slate-400">
@@ -543,7 +662,7 @@ export default function PayrollPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {attendanceRows.map((row) => (
+                        {visibleAttendanceRows.map((row) => (
                           <tr key={`${row.employee_id}-${row.attendance_date}`} className="border-t border-slate-800">
                             <td className="p-2">{row.attendance_date}</td>
                             <td className="p-2">{employeeName(row.employee_id)}</td>
@@ -580,12 +699,16 @@ export default function PayrollPage() {
                         <td className="p-2">{formatMinor(record.calculation_snapshot?.salary_advance_deduction_minor ?? 0)}</td>
                         <td className="p-2 font-semibold">{formatMinor(record.net_amount_minor)}</td>
                         <td className="p-2">
-                          <button type="button" onClick={() => downloadPayslip(record)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">PDF</button>
+                          {canViewSelectedPayslips ? (
+                            <button type="button" onClick={() => downloadPayslip(record)} className="min-h-9 rounded-md border border-slate-700 px-3 py-1 text-xs">View / Export PDF</button>
+                          ) : (
+                            <span className="text-xs text-slate-500">Available after locking</span>
+                          )}
                         </td>
                         <td className="p-2">
                           <button
                             type="button"
-                            disabled={periods.find((period) => period.id === selectedPeriod)?.status === 'LOCKED'}
+                            disabled={!canEditSelectedPeriod}
                             onClick={() => setEditingRecord(record)}
                             className="rounded-md border border-slate-700 px-2 py-1 text-xs disabled:opacity-50"
                           >
@@ -598,7 +721,7 @@ export default function PayrollPage() {
                 </table>
               </div>
             )}
-            {editingRecord && (
+            {editingRecord && canEditSelectedPeriod && (
               <form onSubmit={correctPayrollRecord} className="mt-5 rounded-xl border border-amber-700 p-4">
                 <h3 className="font-semibold">Correct payroll record — {employeeName(editingRecord.employee_id)}</h3>
                 <p className="mt-1 text-xs text-slate-400">Financial corrections are audit logged. Salary advance recovery is preserved and reduced only if corrected net pay requires it.</p>
@@ -628,6 +751,79 @@ export default function PayrollPage() {
           </section>
         </div>
       </div>
+      {periodAction && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 sm:items-center sm:p-6">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="payroll-period-action-title"
+            className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
+          >
+            <h2 id="payroll-period-action-title" className="text-xl font-semibold">
+              {periodAction.action === 'UNLOCK'
+                ? 'Unlock payroll period'
+                : periodAction.action === 'ARCHIVE'
+                  ? 'Archive payroll period'
+                  : 'Restore archived payroll'}
+            </h2>
+            <p className="mt-2 text-sm text-slate-400">
+              {periodAction.period.period_start} to {periodAction.period.period_end}. Enter a reason (5–500 characters); this action is audit logged.
+            </p>
+            <form onSubmit={submitPeriodAction} className="mt-4 space-y-3">
+              <label className="block text-sm" htmlFor="payroll-period-action-reason">
+                {periodAction.action === 'UNLOCK' ? 'Unlock reason' : 'Archive / restore reason'}
+              </label>
+              <textarea
+                id="payroll-period-action-reason"
+                name="reason"
+                required
+                minLength="5"
+                maxLength="500"
+                rows="4"
+                autoFocus
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+              />
+              <div className="flex flex-wrap justify-end gap-2">
+                <button type="button" disabled={isSavingPeriodAction} onClick={() => setPeriodAction(null)} className="min-h-10 rounded-lg border border-slate-700 px-4 py-2 text-sm disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={isSavingPeriodAction} className="min-h-10 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">
+                  {isSavingPeriodAction ? 'Saving...' : periodAction.action === 'UNLOCK' ? 'Unlock' : periodAction.action === 'ARCHIVE' ? 'Archive' : 'Unarchive'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+      {auditPeriod && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 sm:items-center sm:p-6">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="payroll-audit-note-title"
+            className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl"
+          >
+            <h2 id="payroll-audit-note-title" className="text-xl font-semibold">Payroll unlock audit note</h2>
+            <dl className="mt-4 space-y-3 text-sm">
+              <div>
+                <dt className="text-slate-400">Period</dt>
+                <dd>{auditPeriod.period_start} to {auditPeriod.period_end}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-400">Unlock reason</dt>
+                <dd className="mt-1 whitespace-pre-wrap">{auditPeriod.unlock_reason || 'No unlock note is available.'}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-400">Unlocked at</dt>
+                <dd>{auditPeriod.unlocked_at ? new Date(auditPeriod.unlocked_at).toLocaleString() : 'Not available'}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-400">Unlocked by</dt>
+                <dd>{auditPeriod.unlocked_by || 'Not available'}</dd>
+              </div>
+            </dl>
+            <button type="button" onClick={() => setAuditPeriod(null)} className="mt-5 min-h-10 rounded-lg border border-slate-700 px-4 py-2 text-sm">Close</button>
+          </section>
+        </div>
+      )}
     </main>
   )
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 
 const statuses = ['PRESENT', 'ABSENT', 'HALF_DAY', 'LATE', 'EARLY_DEPARTURE', 'ON_LEAVE']
+const manualStatuses = ['PRESENT', 'HALF_DAY', 'REMOTE', 'LEAVE', 'REGULARIZED']
 
 function localDateValue() {
   const date = new Date()
@@ -30,6 +31,16 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savingFaceRequirementFor, setSavingFaceRequirementFor] = useState('')
+  const [manualOpen, setManualOpen] = useState(false)
+  const [manualEmployeeId, setManualEmployeeId] = useState('')
+  const [manualSearch, setManualSearch] = useState('')
+  const [manualForm, setManualForm] = useState({
+    punchType: 'both',
+    status: 'PRESENT',
+    checkIn: '',
+    checkOut: '',
+    reason: '',
+  })
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -62,7 +73,7 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
 
     const recordResult = await supabase
       .from('attendance_records')
-      .select('id,employee_id,attendance_date,status,check_in_at,check_out_at,verified,verification_status')
+      .select('id,employee_id,attendance_date,status,check_in_at,check_out_at,verified,verification_status,source,reason,marked_by')
       .eq('company_id', companyId)
       .eq('attendance_date', date)
       .in('employee_id', nextEmployees.map((employee) => employee.id))
@@ -164,6 +175,53 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
     setSaving(false)
   }
 
+  function openManualForm(employeeId = '') {
+    setManualEmployeeId(employeeId)
+    setManualSearch('')
+    setManualForm({
+      punchType: 'both',
+      status: 'PRESENT',
+      checkIn: '',
+      checkOut: '',
+      reason: '',
+    })
+    setManualOpen(true)
+    setError('')
+    setSuccess('')
+  }
+
+  async function saveManualAttendance(event) {
+    event.preventDefault()
+    const employee = employees.find((item) => item.id === manualEmployeeId)
+    if (!employee) {
+      setError('Select an active employee in this company.')
+      return
+    }
+
+    setSaving(true)
+    setError('')
+    setSuccess('')
+    const { error: manualError } = await supabase.rpc('admin_mark_attendance', {
+      p_company_id: companyId,
+      p_employee_id: employee.id,
+      p_attendance_date: date,
+      p_punch_type: manualForm.punchType,
+      p_status: manualForm.status,
+      p_check_in_time: manualForm.punchType === 'check_out' ? null : manualForm.checkIn || null,
+      p_check_out_time: manualForm.punchType === 'check_in' ? null : manualForm.checkOut || null,
+      p_reason: manualForm.reason.trim(),
+    })
+
+    if (manualError) {
+      setError(manualError.message)
+    } else {
+      setSuccess(`Manual attendance saved for ${employee.full_name}. The change was audit logged.`)
+      setManualOpen(false)
+      await loadAttendance()
+    }
+    setSaving(false)
+  }
+
   async function toggleFaceRequirement(employee) {
     const required = employee.attendance_face_verification_required !== false
     const nextRequired = !required
@@ -212,30 +270,40 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">Team attendance</h2>
-          <p className="mt-1 text-sm text-slate-400">View active employees and correct records with an audit reason.</p>
+          <p className="mt-1 text-sm text-slate-400">View team attendance, add manual punches, or correct status with an audit reason.</p>
         </div>
-        <label className="text-sm text-slate-300">
-          Attendance date
-          <input
-            type="date"
-            value={date}
-            max={localDateValue()}
-            onChange={(event) => {
-              setDate(event.target.value)
-              setLoading(true)
-              setError('')
-              setSuccess('')
-              setEditing(null)
-              setForm(null)
-            }}
-            className="mt-1 block rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
-          />
-        </label>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-sm text-slate-300">
+            Attendance date
+            <input
+              type="date"
+              value={date}
+              max={localDateValue()}
+              onChange={(event) => {
+                setDate(event.target.value)
+                setLoading(true)
+                setError('')
+                setSuccess('')
+                setEditing(null)
+                setForm(null)
+              }}
+              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => openManualForm()}
+            disabled={!employees.length || saving}
+            className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50"
+          >
+            Add manual attendance
+          </button>
+        </div>
       </div>
 
       {error && <div role="alert" className="mt-4 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
       {success && <div role="status" className="mt-4 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
-      <p className="mt-3 text-xs text-slate-500">Corrections may change attendance status only. Check-in/out times require verified attendance attempts and cannot be manually changed.</p>
+      <p className="mt-3 text-xs text-slate-500">Manual punches require a reason and are tagged admin_manual. Status-only corrections remain separate.</p>
 
       {loading ? (
         <p className="mt-5 text-sm text-slate-400">Loading attendance...</p>
@@ -251,6 +319,7 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
                 <th className="p-2">Status</th>
                 <th className="p-2">Check in</th>
                 <th className="p-2">Check out</th>
+                <th className="p-2">Source</th>
                 <th className="p-2">Face verification history</th>
                 <th className="p-2">Action</th>
               </tr>
@@ -282,6 +351,11 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
                     <td className="p-2">{record?.status ?? 'NOT_RECORDED'}</td>
                     <td className="p-2">{formatTime(record?.check_in_at)}</td>
                     <td className="p-2">{formatTime(record?.check_out_at)}</td>
+                    <td className="p-2">
+                      {record?.source === 'admin_manual'
+                        ? <span title={record.reason || 'Admin manual entry'}>Admin manual</span>
+                        : record ? 'Self / verified' : '—'}
+                    </td>
                     <td className="p-2">
                       {(verificationsByRecord.get(record?.id) ?? []).length ? (
                         <ul className="space-y-2">
@@ -322,6 +396,127 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
             </tbody>
           </table>
         </div>
+      )}
+
+      {manualOpen && (
+        <form onSubmit={saveManualAttendance} className="mt-5 rounded-lg border border-cyan-900 bg-slate-950 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="font-semibold">Manual attendance</h3>
+              <p className="mt-1 text-xs text-slate-400">For {date}; existing punches are merged for this employee and date.</p>
+            </div>
+            <button type="button" onClick={() => setManualOpen(false)} className="rounded-md border border-slate-700 px-3 py-1 text-sm">
+              Close
+            </button>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="text-sm">
+              Search employee
+              <input
+                type="search"
+                value={manualSearch}
+                onChange={(event) => setManualSearch(event.target.value)}
+                placeholder="Name, email, or employee code"
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+              />
+            </label>
+            <label className="text-sm">
+              Employee
+              <select
+                required
+                value={manualEmployeeId}
+                onChange={(event) => setManualEmployeeId(event.target.value)}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+              >
+                <option value="">Select employee</option>
+                {employees
+                  .filter((employee) => `${employee.full_name} ${employee.email ?? ''} ${employee.employee_code ?? ''}`
+                    .toLowerCase().includes(manualSearch.trim().toLowerCase()))
+                  .map((employee) => (
+                    <option key={employee.id} value={employee.id}>
+                      {employee.full_name} · {employee.employee_code}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="text-sm">
+              Punch type
+              <select
+                value={manualForm.punchType}
+                disabled={manualForm.status === 'LEAVE'}
+                onChange={(event) => setManualForm({ ...manualForm, punchType: event.target.value })}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 disabled:opacity-60"
+              >
+                <option value="check_in">Check-in</option>
+                <option value="check_out">Check-out</option>
+                <option value="both">Both punches</option>
+              </select>
+            </label>
+            <label className="text-sm">
+              Status
+              <select
+                value={manualForm.status}
+                onChange={(event) => {
+                  const status = event.target.value
+                  setManualForm({
+                    ...manualForm,
+                    status,
+                    punchType: status === 'LEAVE' ? 'both' : manualForm.punchType,
+                    checkIn: status === 'LEAVE' ? '' : manualForm.checkIn,
+                    checkOut: status === 'LEAVE' ? '' : manualForm.checkOut,
+                  })
+                }}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+              >
+                {manualStatuses.map((status) => (
+                  <option key={status} value={status}>{status.replace('_', ' ')}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm">
+              Check-in time
+              <input
+                type="time"
+                value={manualForm.checkIn}
+                disabled={manualForm.status === 'LEAVE' || manualForm.punchType === 'check_out'}
+                required={manualForm.status !== 'LEAVE' && manualForm.punchType !== 'check_out'}
+                onChange={(event) => setManualForm({ ...manualForm, checkIn: event.target.value })}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 disabled:opacity-60"
+              />
+            </label>
+            <label className="text-sm">
+              Check-out time
+              <input
+                type="time"
+                value={manualForm.checkOut}
+                disabled={manualForm.status === 'LEAVE' || manualForm.punchType === 'check_in'}
+                required={manualForm.status !== 'LEAVE' && manualForm.punchType !== 'check_in'}
+                onChange={(event) => setManualForm({ ...manualForm, checkOut: event.target.value })}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 disabled:opacity-60"
+              />
+            </label>
+          </div>
+          <label className="mt-3 block text-sm">
+            Reason / note (required, 5-500 characters)
+            <textarea
+              required
+              minLength={5}
+              maxLength={500}
+              rows="2"
+              value={manualForm.reason}
+              onChange={(event) => setManualForm({ ...manualForm, reason: event.target.value })}
+              className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+            />
+          </label>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="submit" disabled={saving} className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">
+              {saving ? 'Saving...' : 'Save manual attendance'}
+            </button>
+            <button type="button" disabled={saving} onClick={() => setManualOpen(false)} className="rounded-lg border border-slate-700 px-4 py-2 text-sm">
+              Cancel
+            </button>
+          </div>
+        </form>
       )}
 
       {editing && form && (

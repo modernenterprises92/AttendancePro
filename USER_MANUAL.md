@@ -157,7 +157,18 @@ QR mein secret token hota hai; database uska hash store karta hai. Dikhaye gaye 
 1. **Attendance date** chunein.
 2. Active employees, status, check-in/out times, face-verification requirement, aur available face-verification history dekhein.
 3. Verification history mein status, time, identity/liveness results, confidence aur minimum confidence, aur provider request ID dikh sakte hain.
-4. Employee ka attendance status badalne ke liye **Correct** click karein: `PRESENT`, `ABSENT`, `HALF_DAY`, `LATE`, `EARLY_DEPARTURE`, ya `ON_LEAVE`. Reason bharkar save karein. Corrections audit log mein record hote hain. Is UI mein check-in/out fields read-only hain; waqt manually badalne ka option nahi.
+4. **Add manual attendance** se active employee khojein/chunein, date, punch type (`Check-in`, `Check-out`, ya `Both punches`), status (`PRESENT`, `HALF_DAY`, `REMOTE`, `LEAVE`, ya `REGULARIZED`), aur time bharein. `LEAVE` ke liye punch times nahi lagte. Kam se kam 5 characters ka reason zaroor likhein. Maujooda employee/date record merge/update hota hai; duplicate attendance row nahi banti.
+5. **Correct** action status-only correction ke liye hai: `PRESENT`, `ABSENT`, `HALF_DAY`, `LATE`, `EARLY_DEPARTURE`, ya `ON_LEAVE`. Reason bharkar save karein. Is UI mein correction ke check-in/out fields read-only hain; punch time badalne ke liye **Add manual attendance** use karein.
+
+Manual attendance sirf selected company ke active **Company Admin** save kar sakte hain. Server employee aur company ka match dobara verify karta hai, reason aur `marked_by`/`admin_manual` metadata record karta hai, aur before/after state audit log mein rakhta hai. Employee ki self-attendance alag authenticated RPC flow se hoti hai.
+
+#### Manual attendance deploy karna
+
+1. Repository root se Supabase CLI ko sahi project se link karein (agar pehle se linked nahi hai): `npx supabase link --project-ref <project-ref>`. Project ref Supabase Dashboard ke project URL se lein.
+2. Nayi attendance status values aur admin-only RPC/table metadata wali migration apply karein: `npx supabase db push`.
+3. Migration apply hone ki pushti ke liye `npx supabase migration list` chalayein. `20261208000100` aur `20261208000200` dono remote migrations applied dikhne chahiye.
+4. Frontend ko Vercel par deploy karein. Is feature ke liye nayi Edge Function nahi hai, isliye `supabase functions deploy` chalane ki zaroorat nahi.
+5. Company Admin account se test karein: ek employee ko `check_in` mark karein, usi employee/date ke liye `check_out` mark karein, aur verify karein ki ek hi row merge hui aur reason/source/marked-by metadata save hua. Employee account se kisi aur employee ko mark karne ka RPC attempt denied hona chahiye.
 
 In alag status fields ka farq samjhein:
 

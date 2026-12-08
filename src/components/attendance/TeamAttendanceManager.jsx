@@ -411,6 +411,22 @@ export default function TeamAttendanceManager({ companyId, onFaceRequirementChan
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-sm">
+              Attendance date
+              <input
+                type="date"
+                required
+                value={date}
+                max={localDateValue()}
+                onChange={(event) => {
+                  setDate(event.target.value)
+                  setLoading(true)
+                  setError('')
+                  setSuccess('')
+                }}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+              />
+            </label>
+            <label className="text-sm">
               Search employee
               <input
                 type="search"

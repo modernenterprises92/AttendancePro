@@ -224,7 +224,7 @@ export default function DashboardPage() {
                 <Link
                   key={item.to}
                   to={item.to}
-                  className="group rounded-xl border border-slate-800 bg-slate-900 p-5 transition hover:border-cyan-700 hover:bg-slate-800"
+                  className="group min-w-0 rounded-xl border border-slate-800 bg-slate-900 p-5 transition hover:border-cyan-700 hover:bg-slate-800"
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-cyan-900/60 bg-cyan-950/20 text-cyan-400 transition group-hover:border-cyan-700">
@@ -232,8 +232,8 @@ export default function DashboardPage() {
                     </div>
                     <span className="mt-1 text-slate-500 transition group-hover:translate-x-1 group-hover:text-cyan-400">→</span>
                   </div>
-                  <h3 className="mt-4 text-lg font-semibold group-hover:text-cyan-300">{item.title}</h3>
-                  <p className="mt-2 text-sm text-slate-400">{item.description}</p>
+                  <h3 className="mt-4 text-lg font-semibold text-slate-100 group-hover:text-cyan-300">{item.title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-400">{item.description}</p>
                   <span className="mt-4 inline-block text-sm font-semibold text-cyan-400">Open</span>
                 </Link>
               ))}

@@ -97,16 +97,16 @@ export default function AppLayout() {
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="print-hidden border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900 md:hidden">
+        <header className="print-hidden min-h-14 border-b border-slate-200 bg-white px-3 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 dark:border-slate-800 dark:bg-slate-900 sm:px-4 md:hidden">
           <div className="flex items-center justify-between gap-3">
             <Link to="/app" className="min-w-0">
               <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-9 w-9" />
             </Link>
-            <div className="flex shrink-0 gap-2">
-              <button type="button" onClick={toggleTheme} className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+            <div className="flex shrink-0 gap-1.5">
+              <button type="button" onClick={toggleTheme} className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-slate-700">
                 {theme === 'light' ? 'Dark' : 'Light'}
               </button>
-              <button type="button" onClick={() => signOut()} className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+              <button type="button" onClick={() => signOut()} className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-slate-700">
                 Sign out
               </button>
             </div>
@@ -125,7 +125,7 @@ export default function AppLayout() {
               ))}
             </select>
           )}
-          <nav className="mt-3 flex gap-1 overflow-x-auto pb-1" aria-label="Primary navigation">
+          <nav className="mt-3 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1" aria-label="Primary navigation">
             {navigation.map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end} className={navClass}>
                 <AppIcon name={item.icon} className="h-4 w-4" />

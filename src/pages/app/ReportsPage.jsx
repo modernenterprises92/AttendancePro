@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import dejavuSansUrl from 'dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url'
 import { useAuth } from '../../context/useAuth'
 import { supabase } from '../../lib/supabase'
 import {
@@ -57,6 +58,25 @@ const printNumericColumnLabels = {
   advance_deducted_minor: 'Advance Deducted',
   net_payable_minor: 'Net Payable',
   closing_advance_balance_minor: 'Closing Balance',
+}
+
+const reportRules = [
+  'Working Days: effective assigned-shift days, excluding weekly offs and non-optional company holidays; without a shift, Monday–Friday is used.',
+  'Absent: explicit ABSENT entries, plus missing records on scheduled working days for Active employees without approved leave. Inactive employees’ missing days are not inferred.',
+  'Admin-Regularized: attendance rows marked by the admin-manual source or REGULARIZED status.',
+  'Payroll Status: per employee, matching payroll records are labeled Draft, Unlocked, Locked, Archived, or No Payroll Record. Draft/Unlocked amounts and advance deductions are calculated but provisional; Locked/Archived are finalized.',
+  'Gross Salary ₹0.00: no payroll record exists or the saved gross is zero; salary is not estimated from a salary rate.',
+  "Advance Issued in Report Range sums advances paid in the selected calendar/date range; Advance Deducted sums payroll applications in matching payroll periods. Closing Advance Balance uses the latest matching payroll period's remaining balance (same RPC as Payroll); when no payroll period exists, it uses the ledger balance through the attendance data-through date. Draft/Unlocked allocations are provisional and update after recalculation or deletion.",
+]
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
+  }
+  return window.btoa(binary)
 }
 
 function getTodayInZone(timeZone) {
@@ -119,6 +139,25 @@ function formatMetric(value, key) {
   if (moneyMetricKeys.includes(key)) return formatReportMoney(value)
   if (key === 'overtime_minutes') return formatReportHours(value)
   return Number(value || 0).toLocaleString('en-IN')
+}
+
+function getReportSummaryMetrics(totals) {
+  return [
+    ['Working Days', totals.working_days],
+    ['Present', totals.present],
+    ['On-Duty / Field', totals.on_duty],
+    ['Late Marks', totals.late_marks],
+    ['Half-Days', totals.half_days],
+    ['Approved Leaves', totals.approved_leaves],
+    ['Absent', totals.absent],
+    ['Admin-Regularized', totals.admin_regularized],
+    ['Overtime', formatReportHours(totals.overtime_minutes)],
+    ['Gross Salary', formatReportMoney(totals.gross_salary_minor)],
+    ['Advance Issued', formatReportMoney(totals.advance_taken_minor)],
+    ['Advance Deducted', formatReportMoney(totals.advance_deducted_minor)],
+    ['Net Payable', formatReportMoney(totals.net_payable_minor)],
+    ['Closing Advance Balance', formatReportMoney(totals.closing_advance_balance_minor)],
+  ]
 }
 
 function toCsvCell(value) {
@@ -281,6 +320,7 @@ export default function ReportsPage() {
   const [employeeId, setEmployeeId] = useState('')
   const [optionsLoading, setOptionsLoading] = useState(true)
   const [reportLoading, setReportLoading] = useState(false)
+  const [pdfLoading, setPdfLoading] = useState(false)
   const [error, setError] = useState('')
   const [report, setReport] = useState(null)
   const [generatedAt, setGeneratedAt] = useState('')
@@ -544,6 +584,270 @@ export default function ReportsPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
+  async function exportPdf() {
+    if (!report || report.configurationKey !== reportConfigurationKey || pdfLoading) return
+    setPdfLoading(true)
+    setError('')
+    try {
+      const [{ jsPDF }, { default: autoTable }, fontResponse] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+        fetch(dejavuSansUrl),
+      ])
+      if (!fontResponse.ok) throw new Error('Could not load the PDF font.')
+      const fontBase64 = arrayBufferToBase64(await fontResponse.arrayBuffer())
+      const doc = new jsPDF({
+        orientation: 'landscape',
+        unit: 'mm',
+        format: 'a4',
+      })
+      doc.addFileToVFS('DejaVuSans.ttf', fontBase64)
+      doc.addFont('DejaVuSans.ttf', 'DejaVuSans', 'normal')
+      doc.setFont('DejaVuSans', 'normal')
+      doc.setProperties({
+        title: report.title,
+        subject: `${report.scopeLabel} · ${report.periodLabel}`,
+        author: companyName,
+        creator: 'Attendance Pro Enterprise',
+      })
+
+      const pageWidth = doc.internal.pageSize.getWidth()
+      const pageHeight = doc.internal.pageSize.getHeight()
+      const margin = 10
+      const contentWidth = pageWidth - margin * 2
+      const totals = getReportTotals(report)
+      const summaryMetrics = getReportSummaryMetrics(totals)
+
+      doc.setFontSize(12)
+      doc.text(companyName || 'Company', margin, 14)
+      doc.setFontSize(9)
+      doc.text(report.title, margin, 20)
+      doc.setFontSize(7)
+      doc.text(`Scope: ${report.scopeLabel}`, margin, 25)
+      doc.text(`Selected period: ${report.periodLabel}  ·  Data through: ${report.dataThroughDate}`, margin, 29)
+      const exportTimestamp = new Intl.DateTimeFormat('en-IN', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Kolkata',
+      }).format(new Date())
+      doc.text(`Generated: ${exportTimestamp} (Asia/Kolkata)`, margin, 33)
+
+      const summaryColumns = 7
+      const summaryGap = 2
+      const cardWidth = (contentWidth - summaryGap * (summaryColumns - 1)) / summaryColumns
+      const cardHeight = 12
+      const summaryStartY = 37
+      summaryMetrics.forEach(([label, value], index) => {
+        const row = Math.floor(index / summaryColumns)
+        const column = index % summaryColumns
+        const x = margin + column * (cardWidth + summaryGap)
+        const y = summaryStartY + row * (cardHeight + summaryGap)
+        doc.setDrawColor(203, 213, 225)
+        doc.setLineWidth(0.2)
+        doc.rect(x, y, cardWidth, cardHeight)
+        doc.setFontSize(4.5)
+        doc.text(doc.splitTextToSize(String(label), cardWidth - 3), x + 1.5, y + 3.5)
+        doc.setFontSize(6.5)
+        doc.text(String(value), x + 1.5, y + 9.5, { maxWidth: cardWidth - 3 })
+      })
+
+      const hasSummaryTable = report.scope === 'ALL' || report.isYearlyEmployee
+      let tableHead
+      let tableBody
+      let columnStyles
+      let totalRowIndex
+      if (hasSummaryTable) {
+        const hasMonthColumn = report.isYearlyEmployee
+        const metricStart = hasMonthColumn ? 7 : 6
+        const headers = [
+          'Employee',
+          'Code',
+          'Department',
+          'Location',
+          'Emp. Status',
+          'Payroll',
+          ...(hasMonthColumn ? ['Month'] : []),
+          ...numericColumns.map(([key]) => printNumericColumnLabels[key] || key),
+        ]
+        const rows = reportSummaryRows.map((row) => [
+          row.employee_name || '',
+          row.employee_code || '',
+          row.department_name || '—',
+          row.branch_name || '—',
+          row.employment_status || '',
+          row.payroll_status || 'No Payroll Record',
+          ...(hasMonthColumn ? [row.period_label || ''] : []),
+          ...numericColumns.map(([key]) => formatMetric(row[key], key)),
+        ])
+        totalRowIndex = rows.length
+        rows.push([
+          'TOTAL',
+          '',
+          '',
+          '',
+          '',
+          '',
+          ...(hasMonthColumn ? [report.periodLabel] : []),
+          ...numericColumns.map(([key]) => formatMetric(totals[key], key)),
+        ])
+        tableHead = [headers]
+        tableBody = rows
+        columnStyles = {
+          0: { cellWidth: 28 },
+          1: { cellWidth: 13 },
+          2: { cellWidth: 20 },
+          3: { cellWidth: 20 },
+          4: { cellWidth: 17 },
+          5: { cellWidth: 18 },
+        }
+        if (hasMonthColumn) columnStyles[6] = { cellWidth: 14 }
+        numericColumns.forEach(([key], index) => {
+          columnStyles[metricStart + index] = {
+            cellWidth: moneyMetricKeys.includes(key) ? 15 : 8,
+            halign: 'right',
+          }
+        })
+      } else {
+        const detailHeaders = [
+          'Date',
+          'Schedule',
+          'Attendance',
+          'Late min',
+          'Worked min',
+          'OT (h)',
+          'Leave',
+          'Admin reg.',
+          'Source',
+          'Visit note',
+          'Sync',
+        ]
+        const workedMinutes = report.detailRows.reduce(
+          (sum, row) => sum + Number(row.working_minutes || 0),
+          0,
+        )
+        const detailRows = report.detailRows.map((row) => [
+          row.date,
+          row.schedule,
+          row.status === 'Absent (no attendance record)' ? 'Absent' : row.status,
+          String(row.late_minutes),
+          String(row.working_minutes || '—'),
+          (row.overtime_minutes / 60).toFixed(2),
+          row.approved_leave ? 'Yes' : '—',
+          row.admin_regularized ? 'Yes' : '—',
+          row.source || '—',
+          row.visit_note || '—',
+          row.pending_sync ? 'Pending' : 'Synced',
+        ])
+        totalRowIndex = detailRows.length
+        detailRows.push([
+          'TOTAL',
+          '',
+          '',
+          String(totals.late_minutes),
+          String(workedMinutes),
+          formatReportHours(totals.overtime_minutes),
+          String(totals.approved_leaves),
+          String(totals.admin_regularized),
+          '',
+          '',
+          '',
+        ])
+        tableHead = [detailHeaders]
+        tableBody = detailRows
+        columnStyles = {
+          0: { cellWidth: 20 },
+          1: { cellWidth: 27 },
+          2: { cellWidth: 30 },
+          3: { cellWidth: 15, halign: 'right' },
+          4: { cellWidth: 17, halign: 'right' },
+          5: { cellWidth: 14, halign: 'right' },
+          6: { cellWidth: 15 },
+          7: { cellWidth: 18 },
+          8: { cellWidth: 24 },
+          9: { cellWidth: 70 },
+          10: { cellWidth: 17 },
+        }
+      }
+
+      autoTable(doc, {
+        startY: summaryStartY + 2 * cardHeight + summaryGap + 5,
+        margin: { left: margin, right: margin, top: margin, bottom: 14 },
+        head: tableHead,
+        body: tableBody,
+        showHead: 'everyPage',
+        rowPageBreak: 'avoid',
+        tableWidth: 'auto',
+        styles: {
+          font: 'DejaVuSans',
+          fontStyle: 'normal',
+          fontSize: 5.2,
+          textColor: [30, 41, 59],
+          lineColor: [203, 213, 225],
+          lineWidth: 0.15,
+          cellPadding: 1,
+          overflow: 'linebreak',
+          valign: 'middle',
+        },
+        headStyles: {
+          fillColor: [241, 245, 249],
+          textColor: [15, 23, 42],
+          fontStyle: 'normal',
+          fontSize: 5,
+          overflow: 'ellipsize',
+          halign: 'center',
+        },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        columnStyles,
+        didParseCell: (hookData) => {
+          if (hookData.section === 'body' && hookData.row.index === totalRowIndex) {
+            hookData.cell.styles.fillColor = [226, 232, 240]
+            hookData.cell.styles.textColor = [15, 23, 42]
+            hookData.cell.styles.lineWidth = 0.25
+          }
+        },
+      })
+
+      let cursorY = (doc.lastAutoTable?.finalY || summaryStartY) + 7
+      const ensureRoom = (height) => {
+        if (cursorY + height > pageHeight - margin) {
+          doc.addPage()
+          cursorY = margin
+        }
+      }
+      ensureRoom(8)
+      doc.setFontSize(8)
+      doc.text('Report Rules & Legend', margin, cursorY)
+      cursorY += 4
+      doc.setFontSize(5.5)
+      for (const rule of reportRules) {
+        const lines = doc.splitTextToSize(`- ${rule}`, contentWidth)
+        const lineHeight = 2.8
+        ensureRoom(lines.length * lineHeight + 1)
+        doc.text(lines, margin, cursorY)
+        cursorY += lines.length * lineHeight + 1
+      }
+
+      ensureRoom(22)
+      cursorY += 4
+      const footerRightX = pageWidth * 0.62
+      doc.setFontSize(7)
+      doc.text('Prepared By', margin, cursorY)
+      doc.text(profile?.full_name || 'Company Admin', margin, cursorY + 5)
+      doc.text('Authorized Signatory', footerRightX, cursorY)
+      doc.setDrawColor(100, 116, 139)
+      doc.line(footerRightX, cursorY + 8, pageWidth - margin, cursorY + 8)
+      doc.setFontSize(5.5)
+      doc.text('Name, signature & company seal', footerRightX, cursorY + 12)
+
+      const periodSlug = report.periodLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      doc.save(`attendance-payroll-${periodSlug || 'report'}.pdf`)
+    } catch (pdfError) {
+      setError(pdfError instanceof Error ? `Could not create PDF: ${pdfError.message}` : 'Could not create PDF.')
+    } finally {
+      setPdfLoading(false)
+    }
+  }
+
   function renderMetricCells(row) {
     return numericColumns.map(([key]) => (
       <td key={key} className="whitespace-nowrap px-3 py-2 text-right tabular-nums-data">
@@ -559,6 +863,7 @@ export default function ReportsPage() {
 
   const reportSummaryRows = report?.isYearlyEmployee ? report.rows : report?.rows ?? []
   const printTotals = report ? getReportTotals(report) : null
+  const summaryMetrics = printTotals ? getReportSummaryMetrics(printTotals) : []
 
   return (
     <main className="print-report min-h-[100dvh] px-4 py-6 text-slate-100 sm:px-6 lg:px-8">
@@ -569,7 +874,7 @@ export default function ReportsPage() {
           <p className="mt-2 text-sm text-slate-400">Monthly ya yearly company summary banayein, ya employee ka detailed report export karein.</p>
         </div>
 
-        {error && <div role="alert" className="mb-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+        {error && <div role="alert" className="print-hidden mb-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
 
         <form onSubmit={generateReport} className="print-hidden mb-6 rounded-xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -661,7 +966,7 @@ export default function ReportsPage() {
           </div>
         </form>
 
-        {optionsLoading && <p role="status" className="text-sm text-slate-400">Loading company report filters...</p>}
+        {optionsLoading && <p role="status" className="print-hidden text-sm text-slate-400">Loading company report filters...</p>}
         {reportLoading && <p role="status" className="print-hidden text-sm text-slate-400">Attendance, payroll aur advance data load ho raha hai...</p>}
 
         {report && report.configurationKey === reportConfigurationKey && (
@@ -679,22 +984,7 @@ export default function ReportsPage() {
             </header>
 
             <div className="report-summary-grid mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-              {[
-                ['Working Days', printTotals.working_days],
-                ['Present', printTotals.present],
-                ['On-Duty / Field', printTotals.on_duty],
-                ['Late Marks', printTotals.late_marks],
-                ['Half-Days', printTotals.half_days],
-                ['Approved Leaves', printTotals.approved_leaves],
-                ['Absent', printTotals.absent],
-                ['Admin-Regularized', printTotals.admin_regularized],
-                ['Overtime', formatReportHours(printTotals.overtime_minutes)],
-                ['Gross Salary', formatReportMoney(printTotals.gross_salary_minor)],
-                ['Advance Issued in Report Range', formatReportMoney(printTotals.advance_taken_minor)],
-                ['Advance Deducted', formatReportMoney(printTotals.advance_deducted_minor)],
-                ['Net Payable', formatReportMoney(printTotals.net_payable_minor)],
-                ['Closing Advance Balance', formatReportMoney(printTotals.closing_advance_balance_minor)],
-              ].map(([label, value]) => (
+              {summaryMetrics.map(([label, value]) => (
                 <article key={label} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
                   <p className="text-xs text-slate-400">{label}</p>
                   <p className="mt-1 font-semibold tabular-nums-data">{value}</p>
@@ -808,12 +1098,7 @@ export default function ReportsPage() {
             <section className="report-legend mt-6 rounded-lg border border-slate-700 p-4" aria-labelledby="report-rules-title">
               <h3 id="report-rules-title" className="font-semibold">Report Rules &amp; Legend</h3>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-300">
-                <li>Working Days: effective assigned-shift days, excluding weekly offs and non-optional company holidays; without a shift, Monday–Friday is used.</li>
-                <li>Absent: explicit ABSENT entries, plus missing records on scheduled working days for Active employees without approved leave. Inactive employees’ missing days are not inferred.</li>
-                <li>Admin-Regularized: attendance rows marked by the admin-manual source or REGULARIZED status.</li>
-                <li>Payroll Status: per employee, matching payroll records are labeled Draft, Unlocked, Locked, Archived, or No Payroll Record. Draft/Unlocked amounts and advance deductions are calculated but provisional; Locked/Archived are finalized.</li>
-                <li>Gross Salary ₹0.00: no payroll record exists or the saved gross is zero; salary is not estimated from a salary rate.</li>
-                <li>Advance Issued in Report Range sums advances paid in the selected calendar/date range; Advance Deducted sums payroll applications in matching payroll periods. Closing Advance Balance uses the latest matching payroll period's remaining balance (same RPC as Payroll); when no payroll period exists, it uses the ledger balance through the attendance data-through date. Draft/Unlocked allocations are provisional and update after recalculation or deletion.</li>
+                {reportRules.map((rule) => <li key={rule}>{rule}</li>)}
               </ul>
             </section>
 
@@ -832,7 +1117,10 @@ export default function ReportsPage() {
 
             <div className="print-hidden mt-5 flex flex-wrap justify-end gap-2">
               <button type="button" onClick={exportCsv} className="min-h-10 rounded-lg border border-slate-700 px-4 py-2 text-sm">Export CSV / Excel</button>
-              <button type="button" onClick={() => window.print()} className="min-h-10 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">Print / Save as PDF</button>
+              <button type="button" onClick={exportPdf} disabled={pdfLoading} className="min-h-10 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">
+                {pdfLoading ? 'Creating PDF...' : 'Download PDF'}
+              </button>
+              <button type="button" onClick={() => window.print()} className="min-h-10 rounded-lg border border-slate-700 px-4 py-2 text-sm">Print / Save as PDF</button>
             </div>
           </section>
         )}

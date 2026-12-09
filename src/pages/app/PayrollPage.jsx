@@ -566,6 +566,14 @@ export default function PayrollPage() {
     return totals
   }, { present: 0, late: 0, halfDay: 0, leave: 0, regularized: 0, overtimeMinutes: 0 })
 
+  const payrollLeaveTotals = records.reduce((totals, record) => {
+    const snapshot = record.calculation_snapshot ?? {}
+    totals.paid += Number(snapshot.paid_leave_days || 0)
+    totals.unpaid += Number(snapshot.unpaid_leave_days || 0)
+    totals.unpaidAbsence += Number(snapshot.unpaid_absence_days || 0)
+    return totals
+  }, { paid: 0, unpaid: 0, unpaidAbsence: 0 })
+
   const appliedMinorByAdvance = salaryAdvances.reduce((totals, advance) => {
     totals[advance.id] = (advance.salary_advance_applications ?? [])
       .reduce((sum, application) => sum + application.amount_minor, 0)
@@ -592,6 +600,18 @@ export default function PayrollPage() {
       body: [
         ...(snapshot.present_days !== undefined && snapshot.calendar_working_days !== undefined
           ? [['Present days', `${snapshot.present_days} / ${snapshot.calendar_working_days}`]]
+          : []),
+        ...(snapshot.paid_leave_days != null
+          ? [['Paid leave days', Number(snapshot.paid_leave_days).toFixed(2)]]
+          : []),
+        ...(snapshot.unpaid_leave_days != null || snapshot.unpaid_absence_days != null
+          ? [[
+            'LWP / unpaid days',
+            Number(snapshot.unpaid_leave_days || 0).toFixed(2),
+          ], [
+            'Unapproved unpaid absence days',
+            Number(snapshot.unpaid_absence_days || 0).toFixed(2),
+          ]]
           : []),
         ['Gross pay', formatMinorForPdf(record.gross_amount_minor)],
         ['Deductions', formatMinorForPdf(record.deductions_minor)],
@@ -837,6 +857,9 @@ export default function PayrollPage() {
                     ['Half-day', attendanceTotals.halfDay],
                     ['Overtime', `${attendanceTotals.overtimeMinutes} min`],
                     ['Leave', attendanceTotals.leave],
+                    ['Paid leave days', payrollLeaveTotals.paid.toFixed(2)],
+                    ['LWP / unpaid days', payrollLeaveTotals.unpaid.toFixed(2)],
+                    ['Unapproved unpaid absence', payrollLeaveTotals.unpaidAbsence.toFixed(2)],
                     ['Admin regularized', attendanceTotals.regularized],
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-lg bg-slate-950 p-3">

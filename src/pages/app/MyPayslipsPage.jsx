@@ -3,6 +3,11 @@ import { supabase } from '../../lib/supabase'
 import { formatMinor, formatMinorForPdf } from '../../lib/formatCurrency'
 import { useAuth } from '../../context/useAuth'
 
+function hasLeaveDaySnapshot(snapshot) {
+  return ['paid_leave_days', 'unpaid_leave_days', 'unpaid_absence_days']
+    .every((key) => snapshot[key] != null)
+}
+
 export default function MyPayslipsPage() {
   const { activeMembership, user } = useAuth()
   const companyId = activeMembership?.company_id
@@ -118,6 +123,15 @@ export default function MyPayslipsPage() {
         ...(snapshot.present_days !== undefined && snapshot.calendar_working_days !== undefined
           ? [['Present days', `${snapshot.present_days} / ${snapshot.calendar_working_days}`]]
           : []),
+        ...(snapshot.paid_leave_days != null
+          ? [['Paid leave days', Number(snapshot.paid_leave_days).toFixed(2)]]
+          : []),
+        ...(snapshot.unpaid_leave_days != null
+          ? [['LWP / unpaid leave days', Number(snapshot.unpaid_leave_days).toFixed(2)]]
+          : []),
+        ...(snapshot.unpaid_absence_days != null
+          ? [['Unapproved unpaid absence days', Number(snapshot.unpaid_absence_days).toFixed(2)]]
+          : []),
         ['Gross pay', formatMinorForPdf(record.gross_amount_minor)],
         ['Deductions', formatMinorForPdf(record.deductions_minor)],
         ...(snapshot.salary_advance_deduction_minor != null
@@ -174,6 +188,10 @@ export default function MyPayslipsPage() {
     totals.net += Number(slip.net_amount_minor || 0)
     totals.advanceTaken += Number(snapshot.advances_issued_this_period_minor || 0)
     totals.advanceDeducted += Number(snapshot.salary_advance_deduction_minor || 0)
+    totals.paidLeaveDays += Number(snapshot.paid_leave_days || 0)
+    totals.unpaidLeaveDays += Number(snapshot.unpaid_leave_days || 0)
+    totals.unpaidAbsenceDays += Number(snapshot.unpaid_absence_days || 0)
+    totals.leaveDataComplete &&= hasLeaveDaySnapshot(snapshot)
     const periodEnd = slip.period.period_end
     if (!totals.latestPeriodEnd || periodEnd > totals.latestPeriodEnd) {
       totals.latestPeriodEnd = periodEnd
@@ -188,6 +206,10 @@ export default function MyPayslipsPage() {
     net: 0,
     advanceTaken: 0,
     advanceDeducted: 0,
+    paidLeaveDays: 0,
+    unpaidLeaveDays: 0,
+    unpaidAbsenceDays: 0,
+    leaveDataComplete: true,
     latestPeriodEnd: '',
     closingBalance: null,
   })
@@ -202,6 +224,10 @@ export default function MyPayslipsPage() {
         net: 0,
         advanceTaken: 0,
         advanceDeducted: 0,
+        paidLeaveDays: 0,
+        unpaidLeaveDays: 0,
+        unpaidAbsenceDays: 0,
+        leaveDataComplete: true,
         closingBalance: null,
         latestPeriodEnd: '',
       }
@@ -211,6 +237,10 @@ export default function MyPayslipsPage() {
       row.net += Number(slip.net_amount_minor || 0)
       row.advanceTaken += Number(snapshot.advances_issued_this_period_minor || 0)
       row.advanceDeducted += Number(snapshot.salary_advance_deduction_minor || 0)
+      row.paidLeaveDays += Number(snapshot.paid_leave_days || 0)
+      row.unpaidLeaveDays += Number(snapshot.unpaid_leave_days || 0)
+      row.unpaidAbsenceDays += Number(snapshot.unpaid_absence_days || 0)
+      row.leaveDataComplete &&= hasLeaveDaySnapshot(snapshot)
       if (!row.latestPeriodEnd || slip.period.period_end > row.latestPeriodEnd) {
         row.latestPeriodEnd = slip.period.period_end
         row.closingBalance = snapshot.advance_remaining_balance_minor == null
@@ -243,11 +273,18 @@ export default function MyPayslipsPage() {
       ['Deductions', selfReportTotals.deductions],
       ['Advance taken', selfReportTotals.advanceTaken],
       ['Advance deducted', selfReportTotals.advanceDeducted],
+      ['Paid leave days', selfReportTotals.leaveDataComplete ? selfReportTotals.paidLeaveDays : null, false],
+      ['LWP / unpaid leave days', selfReportTotals.leaveDataComplete ? selfReportTotals.unpaidLeaveDays : null, false],
+      ['Unapproved unpaid absence days', selfReportTotals.leaveDataComplete ? selfReportTotals.unpaidAbsenceDays : null, false],
       ['Net payable', selfReportTotals.net],
       ['Closing advance balance', selfReportTotals.closingBalance],
-    ].map(([label, amount]) => [
+    ].map(([label, amount, isCurrency = true]) => [
       label,
-      amount == null ? 'Not available in historical payslip data' : formatMinorForPdf(amount),
+      amount == null
+        ? 'Not available in historical payslip data'
+        : isCurrency
+          ? formatMinorForPdf(amount)
+          : `${Number(amount).toFixed(2)} days`,
     ])
     autoTable(doc, {
       startY: 42,
@@ -258,10 +295,13 @@ export default function MyPayslipsPage() {
     if (reportMode === 'YEARLY') {
       autoTable(doc, {
         startY: doc.lastAutoTable.finalY + 8,
-        head: [['Month', 'Gross', 'Advance Taken', 'Advance Deducted', 'Net Payable', 'Closing Balance']],
+        head: [['Month', 'Gross', 'Paid Leave', 'LWP / Unpaid', 'Unpaid Absence', 'Advance Taken', 'Advance Deducted', 'Net Payable', 'Closing Balance']],
         body: yearlySelfReportRowsSorted.map((row) => [
           row.month,
           formatMinorForPdf(row.gross),
+          row.leaveDataComplete ? row.paidLeaveDays.toFixed(2) : 'Not available',
+          row.leaveDataComplete ? row.unpaidLeaveDays.toFixed(2) : 'Not available',
+          row.leaveDataComplete ? row.unpaidAbsenceDays.toFixed(2) : 'Not available',
           formatMinorForPdf(row.advanceTaken),
           formatMinorForPdf(row.advanceDeducted),
           formatMinorForPdf(row.net),
@@ -273,12 +313,15 @@ export default function MyPayslipsPage() {
     } else {
       autoTable(doc, {
         startY: doc.lastAutoTable.finalY + 8,
-        head: [['Pay period', 'Gross', 'Deductions', 'Advance Taken', 'Advance Deducted', 'Net Payable', 'Closing Balance']],
+        head: [['Pay period', 'Gross', 'Paid Leave', 'LWP / Unpaid', 'Unpaid Absence', 'Deductions', 'Advance Taken', 'Advance Deducted', 'Net Payable', 'Closing Balance']],
         body: selfReportSlips.map((slip) => {
           const snapshot = slip.calculation_snapshot ?? {}
           return [
             `${slip.period.period_start} to ${slip.period.period_end}`,
             formatMinorForPdf(slip.gross_amount_minor),
+            snapshot.paid_leave_days == null ? 'Not available' : Number(snapshot.paid_leave_days).toFixed(2),
+            snapshot.unpaid_leave_days == null ? 'Not available' : Number(snapshot.unpaid_leave_days).toFixed(2),
+            snapshot.unpaid_absence_days == null ? 'Not available' : Number(snapshot.unpaid_absence_days).toFixed(2),
             formatMinorForPdf(slip.deductions_minor),
             snapshot.advances_issued_this_period_minor == null
               ? 'Not available'
@@ -344,13 +387,20 @@ export default function MyPayslipsPage() {
                     ['Gross salary', selfReportTotals.gross],
                     ['Advance taken', selfReportTotals.advanceTaken],
                     ['Advance deducted', selfReportTotals.advanceDeducted],
+                    ['Paid leave days', selfReportTotals.leaveDataComplete ? selfReportTotals.paidLeaveDays : null, false],
+                    ['LWP / unpaid days', selfReportTotals.leaveDataComplete ? selfReportTotals.unpaidLeaveDays : null, false],
+                    ['Unpaid absence days', selfReportTotals.leaveDataComplete ? selfReportTotals.unpaidAbsenceDays : null, false],
                     ['Net payable', selfReportTotals.net],
                     ['Closing advance balance', selfReportTotals.closingBalance],
-                  ].map(([label, value]) => (
+                  ].map(([label, value, isCurrency = true]) => (
                     <div key={label} className="rounded-lg bg-slate-950/60 p-3">
                       <p className="text-xs text-slate-400">{label}</p>
                       <p className="mt-1 text-sm font-semibold">
-                        {value == null ? 'Not available' : formatMinor(value)}
+                        {value == null
+                          ? 'Not available'
+                          : isCurrency
+                            ? formatMinor(value)
+                            : `${Number(value).toFixed(2)} days`}
                       </p>
                     </div>
                   ))}
@@ -362,6 +412,9 @@ export default function MyPayslipsPage() {
                         <tr>
                           <th className="p-2">Month</th>
                           <th className="p-2">Gross</th>
+                          <th className="p-2">Paid Leave</th>
+                          <th className="p-2">LWP / Unpaid</th>
+                          <th className="p-2">Unpaid Absence</th>
                           <th className="p-2">Advance Taken</th>
                           <th className="p-2">Advance Deducted</th>
                           <th className="p-2">Net Payable</th>
@@ -373,6 +426,9 @@ export default function MyPayslipsPage() {
                           <tr key={row.month} className="border-t border-slate-800">
                             <td className="p-2">{row.month}</td>
                             <td className="p-2">{formatMinor(row.gross)}</td>
+                            <td className="p-2">{row.leaveDataComplete ? row.paidLeaveDays.toFixed(2) : 'Not available'}</td>
+                            <td className="p-2">{row.leaveDataComplete ? row.unpaidLeaveDays.toFixed(2) : 'Not available'}</td>
+                            <td className="p-2">{row.leaveDataComplete ? row.unpaidAbsenceDays.toFixed(2) : 'Not available'}</td>
                             <td className="p-2">{formatMinor(row.advanceTaken)}</td>
                             <td className="p-2">{formatMinor(row.advanceDeducted)}</td>
                             <td className="p-2">{formatMinor(row.net)}</td>

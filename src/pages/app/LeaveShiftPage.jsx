@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
+import { getAvailableLeaveBalance } from '../../lib/leaveManagement'
 
 export default function LeaveShiftPage() {
   const { activeMembership, user } = useAuth()
@@ -8,6 +9,7 @@ export default function LeaveShiftPage() {
   const role = activeMembership?.role
   const [tab, setTab] = useState('leave')
   const [leaveTypes, setLeaveTypes] = useState([])
+  const [leaveBalances, setLeaveBalances] = useState([])
   const [requests, setRequests] = useState([])
   const [requestEmployees, setRequestEmployees] = useState({})
   const [shifts, setShifts] = useState([])
@@ -20,8 +22,24 @@ export default function LeaveShiftPage() {
   const [editingShift, setEditingShift] = useState(null)
   const [editingHoliday, setEditingHoliday] = useState(null)
   const [editingLeaveType, setEditingLeaveType] = useState(null)
+  const [halfDayRequest, setHalfDayRequest] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const canReviewLeaveRequests = role === 'COMPANY_ADMIN' || role === 'MANAGER'
+
+  function getAvailableBalanceFor(employee, type, year) {
+    const balance = leaveBalances.find((row) => (
+      row.employee_id === employee
+      && row.leave_type_id === type.id
+      && row.year === Number(year)
+    ))
+    return getAvailableLeaveBalance(type, balance, new Date(), Number(year))
+  }
+
+  function getBalanceLabel(employee, type, year) {
+    if (!type?.is_paid || type.code === 'LWP') return 'Unpaid (no paid entitlement)'
+    return `${getAvailableBalanceFor(employee, type, year)?.toFixed(2) ?? '0.00'} d`
+  }
 
   const loadData = useCallback(async () => {
     if (!companyId || !user) return
@@ -42,11 +60,11 @@ export default function LeaveShiftPage() {
 
     const canReviewLeaveRequests = role === 'COMPANY_ADMIN' || role === 'MANAGER'
     const [typeResult, requestResult, shiftResult, holidayResult, shiftEmployeeResult, assignmentResult, settingsResult] = await Promise.all([
-      supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance,is_active').eq('company_id', companyId).order('name'),
+      supabase.from('leave_types').select('id,name,code,is_paid,annual_allowance,accrual_per_month,supports_half_day,is_active').eq('company_id', companyId).order('name'),
       canReviewLeaveRequests
-        ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).order('created_at', { ascending: false })
+        ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,is_half_day,requested_days,paid_days,unpaid_days,leave_types(name,code,is_paid)').eq('company_id', companyId).order('created_at', { ascending: false })
         : employee.data
-          ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,leave_types(name)').eq('company_id', companyId).eq('employee_id', employee.data.id).order('created_at', { ascending: false })
+          ? supabase.from('leave_requests').select('id,employee_id,leave_type_id,start_date,end_date,reason,status,is_half_day,requested_days,paid_days,unpaid_days,leave_types(name,code,is_paid)').eq('company_id', companyId).eq('employee_id', employee.data.id).order('created_at', { ascending: false })
           : Promise.resolve({ data: [], error: null }),
       supabase.from('shifts').select('id,name,code,shift_type,start_time,end_time,grace_minutes,break_minutes,overtime_enabled,weekly_off_days,half_day_minutes,overtime_after_minutes,is_active').eq('company_id', companyId).order('name'),
       supabase.from('company_holidays').select('id,name,holiday_date,is_optional').eq('company_id', companyId).order('holiday_date'),
@@ -89,6 +107,23 @@ export default function LeaveShiftPage() {
       }
     }
 
+    const relevantEmployeeIds = [...new Set([
+      ...(employee.data?.id ? [employee.data.id] : []),
+      ...leaveRequests.map((request) => request.employee_id),
+    ])]
+    const balanceRows = []
+    for (let offset = 0; offset < relevantEmployeeIds.length; offset += 200) {
+      const { data, error: balanceError } = await supabase
+        .from('leave_balances')
+        .select('employee_id,leave_type_id,year,opening_balance,accrued,used')
+        .eq('company_id', companyId)
+        .in('employee_id', relevantEmployeeIds.slice(offset, offset + 200))
+        .order('year', { ascending: false })
+      if (balanceError) readErrors.push(balanceError)
+      else balanceRows.push(...(data ?? []))
+    }
+    setLeaveBalances(balanceRows)
+
     if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
   }, [companyId, role, user])
 
@@ -104,6 +139,15 @@ export default function LeaveShiftPage() {
     setError('')
     setSuccess('')
     const form = new FormData(event.currentTarget)
+    if (halfDayRequest && form.get('startDate') !== form.get('endDate')) {
+      setError('Half-day leave must use the same start and end date.')
+      return
+    }
+    const selectedType = leaveTypes.find((type) => type.id === form.get('leaveType'))
+    if (halfDayRequest && !selectedType?.supports_half_day) {
+      setError('The selected leave type does not support half-day requests.')
+      return
+    }
     const args = {
       p_leave_type_id: form.get('leaveType'),
       p_start_date: form.get('startDate'),
@@ -111,18 +155,33 @@ export default function LeaveShiftPage() {
       p_reason: form.get('reason')?.toString() || null,
     }
     const { error: rpcError } = editingRequest
-      ? await supabase.rpc('update_leave_request', {
-          p_leave_request_id: editingRequest.id,
-          ...args,
-        })
-      : await supabase.rpc('submit_leave_request', {
-          p_company_id: companyId,
-          ...args,
-        })
+      ? halfDayRequest
+        ? await supabase.rpc('update_half_day_leave_request', {
+            p_leave_request_id: editingRequest.id,
+            p_leave_type_id: args.p_leave_type_id,
+            p_leave_date: args.p_start_date,
+            p_reason: args.p_reason,
+          })
+        : await supabase.rpc('update_leave_request', {
+            p_leave_request_id: editingRequest.id,
+            ...args,
+          })
+      : halfDayRequest
+        ? await supabase.rpc('submit_half_day_leave_request', {
+            p_company_id: companyId,
+            p_leave_type_id: args.p_leave_type_id,
+            p_leave_date: args.p_start_date,
+            p_reason: args.p_reason,
+          })
+        : await supabase.rpc('submit_leave_request', {
+            p_company_id: companyId,
+            ...args,
+          })
     if (rpcError) setError(rpcError.message)
     else {
       setSuccess(editingRequest ? 'Leave request updated.' : 'Leave request submitted.')
       setEditingRequest(null)
+      setHalfDayRequest(false)
       formElement.reset()
       await loadData()
     }
@@ -152,8 +211,11 @@ export default function LeaveShiftPage() {
     const values = {
       name: form.get('name')?.toString().trim(),
       code: form.get('code')?.toString().trim().toUpperCase(),
-      is_paid: form.get('isPaid') === 'on',
+      is_paid: form.get('code')?.toString().trim().toUpperCase() !== 'LWP'
+        && form.get('isPaid') === 'on',
       annual_allowance: Number(form.get('annualAllowance') || 0),
+      accrual_per_month: Number(form.get('accrualPerMonth') || 0),
+      supports_half_day: form.get('supportsHalfDay') === 'on',
       is_active: form.get('active') === 'on',
     }
     const { error: saveError } = editingLeaveType
@@ -328,17 +390,63 @@ export default function LeaveShiftPage() {
           <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
             <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
               <h2 className="text-xl font-semibold">{editingRequest ? 'Edit leave request' : 'Apply for leave'}</h2>
-              <form key={editingRequest?.id ?? 'new-leave'} onSubmit={submitLeave} className="mt-4 space-y-3">
+              {!canReviewLeaveRequests && employeeId && (
+                <div className="mt-4 grid grid-cols-3 gap-2">
+                  {leaveTypes.filter((type) => type.is_paid && type.code !== 'LWP' && type.is_active).map((type) => (
+                    <div key={type.id} className="rounded-lg bg-slate-950/70 p-3">
+                      <p className="text-xs font-semibold text-slate-300">{type.code}</p>
+                      <p className="mt-1 text-sm font-bold">
+                        {getAvailableBalanceFor(employeeId, type, new Date().getFullYear())?.toFixed(2) ?? '0.00'} d
+                      </p>
+                      <p className="text-xs text-slate-500">available</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <form
+                key={editingRequest?.id ?? 'new-leave'}
+                onSubmit={submitLeave}
+                onChange={(event) => {
+                  if (event.target.name === 'halfDay') {
+                    setHalfDayRequest(event.target.checked)
+                    if (event.target.checked) {
+                      event.currentTarget.elements.endDate.value = event.currentTarget.elements.startDate.value
+                    }
+                  } else if (event.target.name === 'startDate' && halfDayRequest) {
+                    event.currentTarget.elements.endDate.value = event.target.value
+                  }
+                }}
+                className="mt-4 space-y-3"
+              >
                 <select name="leaveType" required defaultValue={editingRequest?.leave_type_id ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
                   <option value="">Leave type</option>
-                  {leaveTypes.filter((type) => type.is_active).map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
+                  {leaveTypes.filter((type) => type.is_active).map((type) => (
+                    <option key={type.id} value={type.id}>
+                      {type.name} ({type.code}) · {type.is_paid && type.code !== 'LWP' ? 'Paid up to balance' : 'Unpaid'}
+                    </option>
+                  ))}
                 </select>
                 <input name="startDate" type="date" required defaultValue={editingRequest?.start_date ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                 <input name="endDate" type="date" required defaultValue={editingRequest?.end_date ?? ''} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    name="halfDay"
+                    type="checkbox"
+                    checked={halfDayRequest}
+                    onChange={(event) => {
+                      setHalfDayRequest(event.target.checked)
+                      if (event.target.checked) {
+                        const form = event.currentTarget.form
+                        form.elements.endDate.value = form.elements.startDate.value
+                      }
+                    }}
+                  />
+                  Half-day request (0.5 day)
+                </label>
                 <textarea name="reason" rows="3" defaultValue={editingRequest?.reason ?? ''} placeholder="Reason" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                 <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">{editingRequest ? 'Save changes' : 'Submit request'}</button>
                 {editingRequest && (
-                  <button type="button" onClick={() => setEditingRequest(null)} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">
+                  <button type="button" onClick={() => { setEditingRequest(null); setHalfDayRequest(false) }} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">
                     Cancel edit
                   </button>
                 )}
@@ -353,8 +461,24 @@ export default function LeaveShiftPage() {
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <p className="font-semibold">{request.leave_types?.name}</p>
-                          <p className="text-sm text-slate-400">{request.start_date} to {request.end_date}</p>
-                          {(role === 'COMPANY_ADMIN' || role === 'MANAGER') && (
+                          <p className="text-sm text-slate-400">
+                            {request.start_date} to {request.end_date} · {Number(request.requested_days || 0).toFixed(2)} day(s)
+                          </p>
+                          {request.status === 'APPROVED' && (
+                            <p className="mt-1 text-xs text-slate-300">
+                              Paid {Number(request.paid_days || 0).toFixed(2)} d · LWP {Number(request.unpaid_days || 0).toFixed(2)} d
+                            </p>
+                          )}
+                          {canReviewLeaveRequests && request.status === 'PENDING' && (
+                            <p className="mt-1 text-xs text-cyan-300">
+                              Balance before approval: {getBalanceLabel(
+                                request.employee_id,
+                                leaveTypes.find((type) => type.id === request.leave_type_id),
+                                request.start_date.slice(0, 4),
+                              )}
+                            </p>
+                          )}
+                          {canReviewLeaveRequests && (
                             <p className="mt-1 text-sm text-cyan-300">
                               Requested by: {requestEmployees[request.employee_id]?.full_name || 'Employee record unavailable'}
                               {requestEmployees[request.employee_id]?.employee_code && ` · ${requestEmployees[request.employee_id].employee_code}`}
@@ -363,10 +487,10 @@ export default function LeaveShiftPage() {
                         </div>
                         <span className="rounded-full border border-slate-700 px-2 py-1 text-xs">{request.status}</span>
                       </div>
-                      {role === 'COMPANY_ADMIN' || role === 'MANAGER' ? (
+                      {canReviewLeaveRequests ? (
                         request.status === 'PENDING' && (
                           <div className="mt-3 flex gap-2">
-                            <button type="button" onClick={() => setEditingRequest(request)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>
+                            <button type="button" onClick={() => { setEditingRequest(request); setHalfDayRequest(Boolean(request.is_half_day)) }} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>
                             <button type="button" onClick={() => deleteLeaveRequest(request)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300">Delete</button>
                             <button type="button" onClick={() => decide(request.id, 'APPROVED')} className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950">Approve</button>
                             <button type="button" onClick={() => decide(request.id, 'REJECTED')} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-200">Reject</button>
@@ -374,7 +498,7 @@ export default function LeaveShiftPage() {
                         )
                       ) : request.status === 'PENDING' && request.employee_id === employeeId ? (
                         <div className="mt-3 flex gap-2">
-                          <button type="button" onClick={() => setEditingRequest(request)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>
+                          <button type="button" onClick={() => { setEditingRequest(request); setHalfDayRequest(Boolean(request.is_half_day)) }} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>
                           <button type="button" onClick={() => deleteLeaveRequest(request)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300">Delete</button>
                         </div>
                       ) : null}
@@ -389,11 +513,14 @@ export default function LeaveShiftPage() {
         {tab === 'leave' && role === 'COMPANY_ADMIN' && (
           <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
             <h2 className="text-xl font-semibold">{editingLeaveType ? 'Edit leave type' : 'Leave types'}</h2>
-            <form key={editingLeaveType?.id ?? 'new-leave-type'} onSubmit={saveLeaveType} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <p className="mt-1 text-xs text-slate-400">CL, SL, EL and LWP are seeded for each company. Quotas are company policy; configure them here. Add Comp-Off as a custom type when needed.</p>
+            <form key={editingLeaveType?.id ?? 'new-leave-type'} onSubmit={saveLeaveType} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <input name="name" required defaultValue={editingLeaveType?.name ?? ''} placeholder="Leave type name" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               <input name="code" required defaultValue={editingLeaveType?.code ?? ''} placeholder="Code" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               <input name="annualAllowance" type="number" min="0" step="0.5" required defaultValue={editingLeaveType?.annual_allowance ?? 0} placeholder="Annual allowance" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+              <input name="accrualPerMonth" type="number" min="0" step="0.5" required defaultValue={editingLeaveType?.accrual_per_month ?? 0} placeholder="Accrual per month" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               <label className="flex items-center gap-2 text-sm"><input name="isPaid" type="checkbox" defaultChecked={editingLeaveType?.is_paid ?? false} /> Paid</label>
+              <label className="flex items-center gap-2 text-sm"><input name="supportsHalfDay" type="checkbox" defaultChecked={editingLeaveType?.supports_half_day ?? true} /> Allow half-day</label>
               <label className="flex items-center gap-2 text-sm"><input name="active" type="checkbox" defaultChecked={editingLeaveType?.is_active ?? true} /> Active</label>
               <button type="submit" className="rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950">{editingLeaveType ? 'Save changes' : 'Add leave type'}</button>
               {editingLeaveType && <button type="button" onClick={() => setEditingLeaveType(null)} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Cancel</button>}
@@ -403,7 +530,13 @@ export default function LeaveShiftPage() {
                 <article key={type.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 p-3">
                   <div>
                     <p className="font-medium">{type.name} <span className="text-xs text-slate-400">({type.code})</span></p>
-                    <p className="text-xs text-slate-400">{type.is_paid ? 'Paid' : 'Unpaid'} · {type.annual_allowance} days · {type.is_active ? 'Active' : 'Inactive'}</p>
+                    <p className="text-xs text-slate-400">
+                      {type.is_paid && type.code !== 'LWP' ? 'Paid up to balance' : 'Unpaid'}
+                      {' · '}Quota {type.annual_allowance} d
+                      {' · '}Accrual {type.accrual_per_month} d/month
+                      {' · '}{type.supports_half_day ? 'Half-day supported' : 'Full-day only'}
+                      {' · '}{type.is_active ? 'Active' : 'Inactive'}
+                    </p>
                   </div>
                   <div className="flex gap-2">
                     <button type="button" onClick={() => setEditingLeaveType(type)} className="rounded-md border border-slate-700 px-2 py-1 text-xs">Edit</button>

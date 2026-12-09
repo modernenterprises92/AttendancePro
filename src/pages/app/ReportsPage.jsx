@@ -35,6 +35,9 @@ const numericColumns = [
   ['absent', 'Absent'],
   ['admin_regularized', 'Admin-Regularized'],
   ['overtime_minutes', 'Overtime Hours'],
+  ['paid_leave_days', 'Paid Leave Days'],
+  ['unpaid_leave_days', 'LWP / Unpaid Leave Days'],
+  ['unpaid_absence_days', 'Unapproved Unpaid Absence Days'],
   ['gross_salary_minor', 'Gross Salary (INR)'],
   ['advance_taken_minor', 'Advance Issued in Report Range (INR)'],
   ['advance_deducted_minor', 'Advance Deducted (INR)'],
@@ -53,6 +56,9 @@ const printNumericColumnLabels = {
   absent: 'Absent',
   admin_regularized: 'Admin Reg.',
   overtime_minutes: 'Overtime (h)',
+  paid_leave_days: 'Paid Leave',
+  unpaid_leave_days: 'LWP / Unpaid',
+  unpaid_absence_days: 'Unapproved LWP',
   gross_salary_minor: 'Gross Salary',
   advance_taken_minor: 'Advance Issued',
   advance_deducted_minor: 'Advance Deducted',
@@ -62,7 +68,7 @@ const printNumericColumnLabels = {
 
 const reportRules = [
   'Working Days: effective assigned-shift days, excluding weekly offs and non-optional company holidays; without a shift, Monday–Friday is used.',
-  'Absent: explicit ABSENT entries, plus missing records on scheduled working days for Active employees without approved leave. Inactive employees’ missing days are not inferred.',
+  'Approved Leaves, Paid Leave, and LWP are reported in day units, including half-days. Paid leave is limited to the approved balance; excess approved days are allocated as unpaid leave. Scheduled missing time without approved attendance/leave appears as unpaid absence for payroll.',
   'Admin-Regularized: attendance rows marked by the admin-manual source or REGULARIZED status.',
   'Payroll Status: per employee, matching payroll records are labeled Draft, Unlocked, Locked, Archived, or No Payroll Record. Draft/Unlocked amounts and advance deductions are calculated but provisional; Locked/Archived are finalized.',
   'Gross Salary ₹0.00: no payroll record exists or the saved gross is zero; salary is not estimated from a salary rate.',
@@ -149,6 +155,9 @@ function getReportSummaryMetrics(totals) {
     ['Late Marks', totals.late_marks],
     ['Half-Days', totals.half_days],
     ['Approved Leaves', totals.approved_leaves],
+    ['Paid Leave Days', totals.paid_leave_days],
+    ['LWP / Unpaid Leave Days', totals.unpaid_leave_days],
+    ['Unapproved Unpaid Absence Days', totals.unpaid_absence_days],
     ['Absent', totals.absent],
     ['Admin-Regularized', totals.admin_regularized],
     ['Overtime', formatReportHours(totals.overtime_minutes)],
@@ -715,7 +724,10 @@ export default function ReportsPage() {
           'Late min',
           'Worked min',
           'OT (h)',
-          'Leave',
+          'Approved leave',
+          'Paid leave days',
+          'LWP / unpaid days',
+          'Unpaid absence days',
           'Admin reg.',
           'Source',
           'Visit note',
@@ -733,6 +745,9 @@ export default function ReportsPage() {
           String(row.working_minutes || '—'),
           (row.overtime_minutes / 60).toFixed(2),
           row.approved_leave ? 'Yes' : '—',
+          Number(row.paid_leave_days || 0).toFixed(2),
+          Number(row.unpaid_leave_days || 0).toFixed(2),
+          Number(row.metrics?.unpaid_absence_days || 0).toFixed(2),
           row.admin_regularized ? 'Yes' : '—',
           row.source || '—',
           row.visit_note || '—',
@@ -747,6 +762,9 @@ export default function ReportsPage() {
           String(workedMinutes),
           formatReportHours(totals.overtime_minutes),
           String(totals.approved_leaves),
+          String(totals.paid_leave_days),
+          String(totals.unpaid_leave_days),
+          String(totals.unpaid_absence_days),
           String(totals.admin_regularized),
           '',
           '',
@@ -1062,7 +1080,7 @@ export default function ReportsPage() {
                 <table className="report-daily-table min-w-[1050px] w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-slate-950 text-slate-300">
-                      {['Date', 'Schedule', 'Attendance / Field approval', 'Late min', 'Worked min', 'Overtime h', 'Approved leave', 'Admin-Regularized', 'Source', 'Visit note', 'Sync'].map((label) => (
+                      {['Date', 'Schedule', 'Attendance / Field approval', 'Late min', 'Worked min', 'Overtime h', 'Approved leave', 'Paid leave days', 'LWP / unpaid days', 'Unpaid absence days', 'Admin-Regularized', 'Source', 'Visit note', 'Sync'].map((label) => (
                         <th key={label} className="whitespace-nowrap px-3 py-2">{label}</th>
                       ))}
                     </tr>
@@ -1084,6 +1102,9 @@ export default function ReportsPage() {
                         <td className="px-3 py-2">{row.working_minutes || '—'}</td>
                         <td className="px-3 py-2">{(row.overtime_minutes / 60).toFixed(2)}</td>
                         <td className="px-3 py-2">{row.approved_leave ? 'Yes' : '—'}</td>
+                        <td className="px-3 py-2">{Number(row.paid_leave_days || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2">{Number(row.unpaid_leave_days || 0).toFixed(2)}</td>
+                        <td className="px-3 py-2">{Number(row.metrics?.unpaid_absence_days || 0).toFixed(2)}</td>
                         <td className="px-3 py-2">{row.admin_regularized ? 'Yes' : '—'}</td>
                         <td className="px-3 py-2">{row.source || '—'}</td>
                         <td className="max-w-64 px-3 py-2" title={row.visit_note || undefined}>{row.visit_note || '—'}</td>

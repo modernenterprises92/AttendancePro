@@ -1,4 +1,5 @@
 import { formatMinor } from './formatCurrency'
+import { getApprovedLeaveForDate } from './leaveManagement'
 
 const pageSize = 1000
 const reportMetricKeys = [
@@ -12,6 +13,9 @@ const reportMetricKeys = [
   'absent',
   'admin_regularized',
   'overtime_minutes',
+  'paid_leave_days',
+  'unpaid_leave_days',
+  'unpaid_absence_days',
   'gross_salary_minor',
   'advance_taken_minor',
   'advance_deducted_minor',
@@ -19,6 +23,21 @@ const reportMetricKeys = [
   'closing_advance_balance_minor',
 ]
 const queryConcurrency = 4
+const dailyMetricKeys = [
+  'working_days',
+  'present',
+  'on_duty',
+  'late_marks',
+  'late_minutes',
+  'half_days',
+  'approved_leaves',
+  'absent',
+  'admin_regularized',
+  'overtime_minutes',
+  'paid_leave_days',
+  'unpaid_leave_days',
+  'unpaid_absence_days',
+]
 
 function assertQuery(table, error) {
   if (error) throw new Error(`${table}: ${error.message}`)
@@ -160,7 +179,7 @@ export async function loadCompanyReportData({
     loadEmployeeScopedRows(employeeIds, (ids) => (
       supabase
         .from('leave_requests')
-        .select('id,employee_id,start_date,end_date,status')
+        .select('id,employee_id,start_date,end_date,status,is_half_day,requested_days,paid_days,unpaid_days,leave_types(code)')
         .eq('company_id', companyId)
         .in('employee_id', ids)
         .eq('status', 'APPROVED')
@@ -324,12 +343,6 @@ function resolveIndexes(dataOrIndexes) {
     : createReportIndexes(dataOrIndexes)
 }
 
-function hasApprovedLeave(employeeId, date, leavesByEmployee) {
-  return (leavesByEmployee.get(employeeId) ?? []).some((leave) => (
-    leave.start_date <= date && leave.end_date >= date
-  ))
-}
-
 function getSchedule(employee, date, indexes) {
   const assignment = (indexes.assignmentsByEmployee.get(employee.id) ?? [])
     .find((item) => item.effective_from <= date && (!item.effective_to || item.effective_to >= date))
@@ -358,6 +371,9 @@ function emptyMetrics() {
     absent: 0,
     admin_regularized: 0,
     overtime_minutes: 0,
+    paid_leave_days: 0,
+    unpaid_leave_days: 0,
+    unpaid_absence_days: 0,
     gross_salary_minor: 0,
     advance_taken_minor: 0,
     advance_deducted_minor: 0,
@@ -379,19 +395,38 @@ function attendanceMetricsForDay(employee, date, indexes) {
       record,
       onDuty,
       approvedLeave: false,
+      leave: { days: 0, paidDays: 0, unpaidDays: 0, typeCode: '' },
       schedule,
       isEmployedOnDate,
       isPendingSync: record?.sync_status === 'PENDING_SYNC' || record?.status === 'PENDING_SYNC',
     }
   }
-  const approvedLeave = Boolean(
-    schedule?.working && hasApprovedLeave(employee.id, date, indexes.leavesByEmployee),
-  )
+  const leave = schedule?.working
+    ? getApprovedLeaveForDate(indexes.leavesByEmployee.get(employee.id), date)
+    : { days: 0, paidDays: 0, unpaidDays: 0, typeCode: '' }
   const status = record?.status?.toUpperCase() ?? ''
   const isPendingSync = status === 'PENDING_SYNC' || record?.sync_status === 'PENDING_SYNC'
+  const attendanceDays = !isPendingSync
+    ? status === 'HALF_DAY'
+      ? 0.5
+      : ['PRESENT', 'LATE', 'EARLY_DEPARTURE', 'REMOTE', 'REGULARIZED'].includes(status)
+        ? 1
+        : onDuty?.approval_status === 'APPROVED'
+          ? 1
+          : 0
+    : 0
 
   if (schedule?.working) metrics.working_days = 1
-  if (schedule?.working && approvedLeave) metrics.approved_leaves = 1
+  if (schedule?.working) {
+    metrics.approved_leaves = leave.days
+    metrics.paid_leave_days = leave.paidDays
+    metrics.unpaid_leave_days = leave.unpaidDays
+    metrics.unpaid_absence_days = Math.max(1 - attendanceDays - leave.days, 0)
+    if (['ON_LEAVE', 'LEAVE'].includes(status) && leave.days === 0) {
+      metrics.unpaid_leave_days = 1
+      metrics.unpaid_absence_days = 0
+    }
+  }
   if (onDuty && !isPendingSync) metrics.on_duty = 1
   if (!isPendingSync && status === 'HALF_DAY') metrics.half_days = 1
   if (!isPendingSync && (status === 'LATE' || Number(record?.late_minutes || 0) > 0)) {
@@ -413,22 +448,22 @@ function attendanceMetricsForDay(employee, date, indexes) {
   if (!isPendingSync) metrics.overtime_minutes = Number(record?.overtime_minutes || 0)
 
   if (!isPendingSync && schedule?.working && status === 'ABSENT') {
-    metrics.absent = 1
+    metrics.absent = Math.max(1 - leave.days, 0)
   } else if (
     schedule?.working
     && !record
-    && !approvedLeave
     && !onDuty
     && employee.employment_status === 'ACTIVE'
   ) {
-    metrics.absent = 1
+    metrics.absent = Math.max(1 - leave.days, 0)
   }
 
   return {
     metrics,
     record,
     onDuty,
-    approvedLeave,
+    approvedLeave: leave.days > 0,
+    leave,
     schedule,
     isEmployedOnDate,
     isPendingSync,
@@ -476,7 +511,7 @@ export function buildEmployeePeriodMetrics(employee, startDate, endDate, data, p
   const start = employeeStartDate(employee, startDate)
   for (const date of enumerateDates(start, endDate)) {
     const daily = attendanceMetricsForDay(employee, date, indexes)
-    for (const key of reportMetricKeys.slice(0, 10)) {
+    for (const key of dailyMetricKeys) {
       metrics[key] += daily.metrics[key]
     }
   }
@@ -513,6 +548,9 @@ export function buildMonthlyEmployeeDetails(employee, startDate, endDate, data) 
       working_minutes: Number(day.record?.working_minutes || 0),
       overtime_minutes: day.metrics.overtime_minutes,
       approved_leave: day.approvedLeave,
+      approved_leave_days: day.leave.days,
+      paid_leave_days: day.leave.paidDays,
+      unpaid_leave_days: day.leave.unpaidDays,
       admin_regularized: day.metrics.admin_regularized === 1,
       source: day.record?.source || '',
       visit_note: day.onDuty?.visit_note || '',

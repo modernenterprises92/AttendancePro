@@ -164,22 +164,6 @@ begin
   ) then
     raise exception 'Invalid leave type';
   end if;
-  perform 1
-  from public.employees e
-  where e.id = v_request.employee_id and e.company_id = v_request.company_id
-  for update;
-  if exists (
-    select 1
-    from public.leave_requests lr
-    where lr.company_id = v_request.company_id
-      and lr.employee_id = v_request.employee_id
-      and lr.id <> p_leave_request_id
-      and lr.status in ('PENDING', 'APPROVED')
-      and lr.start_date <= p_end_date
-      and lr.end_date >= p_start_date
-  ) then
-    raise exception 'An active leave request already covers one or more requested dates';
-  end if;
 
   v_days := p_end_date - p_start_date + 1;
   insert into public.leave_requests (
@@ -287,6 +271,22 @@ begin
       and lt.is_active
   ) then
     raise exception 'Invalid leave type';
+  end if;
+  perform 1
+  from public.employees e
+  where e.id = v_request.employee_id and e.company_id = v_request.company_id
+  for update;
+  if exists (
+    select 1
+    from public.leave_requests lr
+    where lr.company_id = v_request.company_id
+      and lr.employee_id = v_request.employee_id
+      and lr.id <> p_leave_request_id
+      and lr.status in ('PENDING', 'APPROVED')
+      and lr.start_date <= p_end_date
+      and lr.end_date >= p_start_date
+  ) then
+    raise exception 'An active leave request already covers one or more requested dates';
   end if;
 
   update public.leave_requests

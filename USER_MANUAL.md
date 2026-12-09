@@ -180,16 +180,18 @@ Exempted ya GPS-only attendance event provider-verified face match nahi hota.
 
 ### 2.8 Leave types aur leave-request workflow
 
-**Leave & shifts > Leave** kholen. Company Admins leave types add aur manage kar sakte hain; employees aur Managers apne company role ke mutabik leave request kar sakte hain.
+**Leave & shifts > Leave** kholen. Company Admins apni company ke leave types configure kar sakte hain; employees apne available balances dekhkar request bhej sakte hain; Company Admins aur Managers pending requests review kar sakte hain. Har query/RPC active company ke scope mein rehti hai.
 
 #### Aam leave types
 
-| Leave type | Code | Paid? | Aam istemal | Udaharan |
+| Leave type | Code | Default treatment | Aam istemal | Udaharan |
 |---|---|---:|---|---|
-| Casual Leave (chhoti personal chhutti) | `CL` | Yes | Chhote personal kaam ya rozmarra ke errands; mumkin ho to pehle request karein. | Office employee family appointment ke liye ek din maangta hai, ya field employee assigned site se planned chhutti leta hai. |
-| Sick Leave (bimari ki chhutti) | `SL` | Yes | Bimari, bukhar, medical appointment, ya aaram/recovery. | Employee tabiyat kharab hone par sehatyaab hone ke liye ek ya zyada din maangta hai; medical papers ke liye company policy dekhein. |
-| Earned Leave (jama hui chhutti) | `EL` | Yes | Pehle se planned lambi chhutti, travel, ya family/out-of-town trip. | Employee planned trip ke liye kai din maangta hai aur team ko coverage ka intezam karne ka waqt deta hai. |
-| Unpaid / Loss of Pay Leave (bina tankhwa ki chhutti) | `LWP` | No | Paid balance khatam hone par ya company approval ke saath bina tankhwa ki chhutti. | Paid leave entitlement use karne ke baad employee ko kuch aur din chahiye. |
+| Casual Leave (chhoti personal chhutti) | `CL` | Paid balance tak | Chhote personal kaam ya rozmarra ke errands; mumkin ho to pehle request karein. | Office employee family appointment ke liye ek din maangta hai, ya field employee assigned site se planned chhutti leta hai. |
+| Sick Leave (bimari ki chhutti) | `SL` | Paid balance tak | Bimari, bukhar, medical appointment, ya aaram/recovery. | Employee tabiyat kharab hone par sehatyaab hone ke liye ek ya zyada din maangta hai; medical papers ke liye company policy dekhein. |
+| Earned Leave (jama hui chhutti) | `EL` | Paid balance tak | Pehle se planned lambi chhutti, travel, ya family/out-of-town trip. | Employee planned trip ke liye kai din maangta hai aur team ko coverage ka intezam karne ka waqt deta hai. |
+| Unpaid / Loss of Pay Leave (bina tankhwa ki chhutti) | `LWP` | Hamesha unpaid | Paid balance khatam hone par ya company approval ke saath bina tankhwa ki chhutti. | Paid leave entitlement use karne ke baad employee ko kuch aur din chahiye. |
+
+CL, SL, EL aur LWP har company ke liye default seed hote hain. Quota aur accrual defaults `0` hain—Company Admin ko apni policy configure karni hogi. `Comp-Off` optional custom type hai; ise company policy ke mutabik add karein.
 
 #### Leave types configure karein
 
@@ -197,32 +199,42 @@ Company Admin ke roop mein Leave tab par **Leave types** form use karein:
 
 1. **Leave type name:** Staff ke liye samajhne layak naam bharein, jaise `Casual Leave` ya `Unpaid / Loss of Pay Leave`.
 2. **Code:** Chhota code bharein, jaise `CL`, `SL`, `EL`, ya `LWP`. App ise uppercase mein store karta hai; har code selected company mein unique hona chahiye.
-3. **Annual allowance:** Saal ki limit days mein bharein. Field zero ya usse zyada value ko half-day increments mein leta hai. Company policy ke hisaab se set karein; isse yeh confirm nahi hota ki employee ka balance accrue ya configure bhi hua hai.
-4. **Paid:** Paid leave type ke liye checkbox chunein; unpaid leave ke liye ise unchecked rakhein.
-5. **Active:** Active types nayi leave requests mein milte hain. Inactive types request form mein chhupe rehte hain, lekin history ke liye dikhte hain.
-6. **Add leave type** ya **Save changes** chunein. History wale type ko delete karne ke bajaye inactive karna behtar hai; leave request ya balance se linked type permanently delete nahi ho sakta.
+3. **Annual allowance:** Saal ki quota days mein set karein. Zero ya half-day increments allowed hain.
+4. **Accrual per month:** Mahine ke hisaab se earn hone wale days set karein. Annual allowance positive ho to woh accrual ki annual cap hai; zero allowance hone par monthly accrual × 12 cap banta hai.
+5. **Paid:** CL/SL/EL ya custom type ko paid mark karein. Paid entitlement se zyada approved din unpaid allocate hote hain. `LWP` hamesha unpaid hota hai.
+6. **Allow half-day:** Is option se us leave type ke liye `0.5` din ki request allow hoti hai.
+7. **Active:** Active types nayi leave requests mein milte hain. Inactive types request form mein chhupe rehte hain, lekin history ke liye dikhte hain.
+8. **Add leave type** ya **Save changes** chunein. History wale type ko delete karne ke bajaye inactive karna behtar hai; leave request ya balance se linked type permanently delete nahi ho sakta.
 
 Optional, kaam ke additions:
 
 - **Comp-Off / Weekly Off adjustment:** Company policy mein zaroorat ho to `Comp-Off` naam aur `COMP_OFF` code wala type banaya ja sakta hai. Is app mein yeh normal leave type aur date-range request hi hai; overtime, earned comp-off, weekly-off eligibility, ya badle ke din apne aap calculate nahi hote. Iske liye alag aur saaf approval/tracking process rakhein.
-- **Half-Day (`HALF_DAY`):** `HALF_DAY` attendance status hai, aadhe din ki leave request type nahi. Leave form sirf start aur end date leta hai; half-day selector ya din ke hisse ki calculation nahi hai. Company policy ke mutabik half-day attendance correction chahiye ho to authorized admin use alag se reason ke saath record kare. Yeh leave request se apne aap link nahi hota.
+- **Half-day leave:** Request form mein half-day checkbox chunein aur start/end ek hi date rakhein. Chuna hua type half-day support karta ho; request aur approved allocation `0.5` din ki hoti hai. Yeh attendance record ko apne aap create ya edit nahi karti.
 
-#### Leave submit, review, aur reconcile karein
+#### Leave submit aur review karein
 
 1. Record add, edit, approve, ya correct karne se pehle app header mein sahi **Active company** confirm karein.
-2. Employee active leave type chunta hai, start aur end dates bharta hai, zaroorat ho to reason likhta hai, aur request submit karta hai. Nayi request `PENDING` hoti hai.
+2. Employee ko Leave form mein CL/SL/EL ka available balance dikhai deta hai. Active leave type, start/end dates (ya supported half-day ke liye same date), aur optional reason bhar kar request submit karein. Nayi request `PENDING` hoti hai.
 3. Employee apni pending request edit ya delete kar sakta hai. Company Admins aur Managers pending requests review karke, chahein to review note likhkar, approve ya reject kar sakte hain.
-4. Approval decision record karta hai aur request ke start year ke liye employee ke leave balance ke `used` din badhata hai. Pending aur rejected requests approved leave balance nahi ghataati.
-5. Leave requests selected `company_id` tak scoped hain; server yeh bhi verify karta hai ki employee aur leave type usi company ke hain.
-6. Approval se attendance record apne aap `ON_LEAVE` nahi banta aur na hi badalta hai. Daily attendance record mein yeh status chahiye ho to authorized admin required reason ke saath attendance correction alag se kare. Approved leave dates aur attendance dates ko aapas mein milakar rakhein.
+4. Request review ke waqt Admin/Manager ko employee ka us leave type ka current balance dikhai deta hai. Approval ke baad request card paid days aur unpaid/LWP days alag dikhata hai.
+5. Nayi overlapping pending ya approved date-range request submit nahi hoti. Pehle se maujood overlapping requests mein doosri approval bhi rok di jati hai.
+6. Pending/rejected request paid balance consume nahi karti. Approval par paid CL/SL/EL entitlement available quota tak allocate hota hai; balance se zyada days aur `LWP` request unpaid hote hain.
+7. Leave request selected `company_id` ke andar hi employee aur leave type validate karti hai. Approval se attendance record apne aap `ON_LEAVE` nahi banta aur na hi badalta hai; attendance correction alag workflow hai.
 
-#### Paid leave aur payroll ka behavior
+#### Leave aur payroll reports
 
-Leave type ka **Paid** flag save hota hai, lekin current payroll calculation salary treatment ka faisla apne aap is flag se nahi karti. Payroll present days ko attendance statuses `PRESENT`, `LATE`, aur `EARLY_DEPARTURE` se calculate karta hai; `ON_LEAVE` ya `HALF_DAY` ko present days mein nahi ginta. Isliye:
+Payroll scheduled working-day denominator use karta hai: assigned shift ke weekly offs aur non-optional holidays exclude hote hain; shift assignment na ho to Saturday/Sunday default weekly off hai. `PRESENT`, `LATE`, `EARLY_DEPARTURE`, `REMOTE`, `REGULARIZED` aur approved on-duty attendance payable unit hain; `HALF_DAY` `0.5` unit hai. Approved paid leave balance ke andar payable days mein judti hai. Approved LWP/unpaid leave aur unapproved absence unpaid rehte hain. Ek scheduled din attendance + paid leave milakar ek se zyada payable day nahi ban sakta.
 
-- Yeh na maanein ki paid leave approve hone se calculated payroll mein salary apne aap barqarar rahegi.
-- Yeh na maanein ki `LWP` request se payroll deduction apne aap ban jayegi.
-- Payroll final karne se pehle approved leave, attendance records, aur company payroll policy ka milan karein; phir calculation output verify karein.
+Leave approval apne aap purana payroll recalculate nahi karta. Leave approve/correct karne ke baad eligible Draft/Unlocked payroll period **Edit / Recalculate** karein. Locked period ke liye pehle audited unlock zaroori hai; payment, issued payslip ya adjustment history ho to recalculate/unlock block ho sakta hai. Har period lock karne se pehle attendance, paid leave, unpaid leave aur absence figures review karein.
+
+Company Admin **Reports** mein approved, paid, unpaid/LWP aur unpaid absence days ko monthly/yearly dekh sakta hai. Employee ke **My payslips** screen/PDF aur Monthly/Yearly report mein bhi paid leave, unpaid leave aur unpaid absence days aate hain. Migration se pehle ke payslip snapshots mein ye fields na hon to historical value `Not available` dikhai ja sakti hai; use zero leave na samjhein.
+
+#### Leave/payroll update deploy karne se pehle
+
+1. Production database ka verified backup lein aur pehle disposable/staging Supabase project par nayi migration test karein.
+2. Repository root se `supabase/migrations/20261210000000_leave_entitlements_half_days_payroll.sql` review karein. Pehle se applied historical migrations ko manually dobara run na karein; production par SQL Editor mein is migration ko bina backup/review ke paste na karein.
+3. Supabase CLI ko sahi project ref par link/verify karne ke baad hi `npx supabase db push` chalayein. `npx supabase migration list` se confirm karein ki `20261210000000_leave_entitlements_half_days_payroll.sql` apply hua.
+4. Staging par CL/SL/EL quotas, LWP fallback, half-day, overlap rejection, report totals, payroll recalculation, aur second migration run validate karein; phir `npm run build` chala kar frontend deploy karein.
 
 Office teams planned personal ya travel leave pehle maangein. Site aur field teams reason mein coverage handoff ka kaam ka vivaran dein aur site supervisor se coordination karein. Bimari ya emergency mein supervisor ko jaldi batayein aur company policy ke mutabik jald se jald request submit karein.
 
@@ -246,9 +258,9 @@ Office teams planned personal ya travel leave pehle maangein. Site aur field tea
 4. Unlocked period mein **Edit / Recalculate** ya allowed payroll corrections karein, phir **Re-Lock** use karein. Old Locked period ko reason ke saath **Archive** karein; Archived filter se **Unarchive** kar sakte hain. Archived payroll history/payslip delete nahi hoti.
 5. Sirf Draft period **Delete Draft** se permanently delete hota hai. Isse linked advance recovery allocations release hoti hain; original issued-advance entries ledger mein rehti hain. Locked/Unlocked/Archived period hard-delete na karein.
 
-#### Salary advance installment recovery deploy
+#### Payroll/leave database migration deploy
 
-Repository root ke PowerShell terminal mein:
+Production se pehle disposable/staging Supabase project par migration test karein aur production backup verify karein. CLI ko sahi project ref se link karne ke baad repository root ke PowerShell terminal mein:
 
 ```powershell
 npx supabase db push
@@ -256,7 +268,7 @@ npx supabase migration list
 npm run build
 ```
 
-Migration list mein `20261209000200_salary_advance_installments.sql` applied confirm karein; frontend build successful hone ke baad Vercel par deploy karein. Is installment/balance feature ke liye nayi Edge Function nahi hai, isliye `supabase functions deploy` ki zaroorat nahi. Production mein admin se ek Draft test period par advance summary, cap save, recalculation, ledger history aur locked employee payslip verify karwayein.
+`npx supabase migration list` mein required migration IDs applied confirm karein, including `20261209000200_salary_advance_installments.sql` and `20261210000000_leave_entitlements_half_days_payroll.sql`. Frontend build successful hone ke baad Vercel par deploy karein. In database features ke liye nayi Edge Function nahi hai, isliye `supabase functions deploy` ki zaroorat nahi. Admin se Draft/Unlocked payroll par recalculation aur Locked employee payslip verify karwayein. Purani migrations ko SQL Editor mein manually dobara execute na karein.
 
 ### 2.10 Biometric privacy, storage, aur retention
 

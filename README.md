@@ -4,6 +4,8 @@ Yeh attendance aur HR app hai. Website Vercel par chalegi; login aur database Su
 
 [User manual](./USER_MANUAL.md)
 [Supabase account/project switch guide](./SUPABASE_ACCOUNT_SWITCH_GUIDE.md)
+
+[Google Drive connection setup](./GOOGLE_DRIVE_SETUP.md)
 [Biometric provider setup](./BIOMETRIC_PROVIDER_SETUP.md)
 [UI and feature audit (Hindi)](./AUDIT_REPORT_HI.md)
 

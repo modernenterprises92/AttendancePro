@@ -37,6 +37,7 @@ export default function AppLayout() {
       { to: '/app/platform/companies', label: 'Companies', icon: 'company' },
       { to: '/app/platform/applications', label: 'Applications', icon: 'application' },
       { to: '/app/platform/plans', label: 'Subscription plans', icon: 'plan' },
+      { to: '/app/platform/backup', label: 'Backup settings', icon: 'shield' },
     ] : []),
   ]
 

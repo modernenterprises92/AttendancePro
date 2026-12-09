@@ -14,6 +14,7 @@ const CompanyApplicationPage = lazy(() => import('./pages/app/CompanyApplication
 const SuperAdminApplicationsPage = lazy(() => import('./pages/app/SuperAdminApplicationsPage'))
 const PlatformPlansPage = lazy(() => import('./pages/app/PlatformPlansPage'))
 const PlatformCompaniesPage = lazy(() => import('./pages/app/PlatformCompaniesPage'))
+const PlatformBackupSettingsPage = lazy(() => import('./pages/app/PlatformBackupSettingsPage'))
 const OrganizationPage = lazy(() => import('./pages/app/OrganizationPage'))
 const AttendancePage = lazy(() => import('./pages/app/AttendancePage'))
 const LeaveShiftPage = lazy(() => import('./pages/app/LeaveShiftPage'))
@@ -60,6 +61,7 @@ export default function App() {
                     <Route path="platform/companies" element={<PlatformCompaniesPage />} />
                     <Route path="platform/applications" element={<SuperAdminApplicationsPage />} />
                     <Route path="platform/plans" element={<PlatformPlansPage />} />
+                    <Route path="platform/backup" element={<PlatformBackupSettingsPage />} />
                   </Route>
                 </Route>
               </Route>

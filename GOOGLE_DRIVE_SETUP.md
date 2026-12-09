@@ -1,55 +1,55 @@
 # Google Drive connection setup
 
-This phase adds a platform-wide Google Drive connection for Super Admins. It does not schedule, create, restore, or manage database backups. The refresh token stays encrypted in Supabase and is never returned to the browser.
+Is phase mein Super Admins ke liye platform-wide Google Drive connection diya gaya hai. Isse database backups schedule, create, restore ya manage nahi hote. Refresh token Supabase mein encrypted rehta hai aur browser ko kabhi nahi bheja jata.
 
-## 1. Confirm deployment URLs
+## 1. Deployment URLs ki pushti karein
 
-The production Vercel domain is not stored in this repository. Before configuring OAuth, copy the exact production origin from **Vercel > Project > Settings > Domains**, for example `https://attendance.example.com`. Do not include a path or trailing slash in an origin.
+Production Vercel domain is repository mein nahi hai. OAuth configure karne se pehle **Vercel > Project > Settings > Domains** se exact production origin lein, jaise `https://attendance.example.com`. Origin mein path ya aakhir mein `/` na jodein.
 
-Confirm the Supabase project reference in **Supabase > Project Settings > General**. If the previously supplied reference `digjmgbhlqfnenkplgoo` is correct, the callback URI is:
+**Supabase > Project Settings > General** mein project reference ki pushti karein. Agar pehle diya gaya reference `digjmgbhlqfnenkplgoo` sahi hai, to callback URI yeh hoga:
 
 ```text
 https://digjmgbhlqfnenkplgoo.supabase.co/functions/v1/google-drive-oauth
 ```
 
-Otherwise replace the reference in that URL. The callback URL must be identical in the Google OAuth client and the `GOOGLE_REDIRECT_URI` Edge Function secret.
+Warna URL mein sahi project reference daalein. Google OAuth client aur Edge Function secret `GOOGLE_REDIRECT_URI` mein callback URL bilkul ek jaisa hona chahiye.
 
-## 2. Configure Google Cloud
+## 2. Google Cloud configure karein
 
-In the Google Cloud project `AttendancePro-Backup`:
+Google Cloud project `AttendancePro-Backup` mein:
 
-1. Enable **Google Drive API**.
-2. Configure the OAuth consent screen with the application name **Attendance Pro Enterprise** and the appropriate support/developer contact information.
-3. While the consent screen is in testing, add each authorized test Google account under **Test users**. Follow Google's publishing and verification requirements before broader production use.
-4. Create an OAuth client with application type **Web application**.
-5. Add Authorized JavaScript origins:
-   - `https://<VERCEL_PRODUCTION_DOMAIN>` using the actual Vercel production domain.
-   - `http://localhost:5173` only if local development is needed.
-6. Add the exact Supabase Edge Function callback URL above as an Authorized redirect URI.
-7. Request only `https://www.googleapis.com/auth/drive.file`. The integration requests offline access so server-side refresh tokens can be stored.
-8. Copy the OAuth Client ID and Client Secret directly into Supabase Function secrets. Do not put either value in source code or a `VITE_` variable.
+1. **Google Drive API** enable karein.
+2. OAuth consent screen par application name **Attendance Pro Enterprise** aur sahi support/developer contact details set karein.
+3. Consent screen testing mode mein ho to har adhikrit test Google account ko **Test users** mein add karein. Production mein zyada users ke liye Google ki publishing aur verification requirements poori karein.
+4. **Web application** type ka OAuth client banayein.
+5. Authorized JavaScript origins mein yeh add karein:
+   - Asli production Vercel domain: `https://<VERCEL_PRODUCTION_DOMAIN>`
+   - Sirf local development ki zaroorat ho to: `http://localhost:5173`
+6. Upar diya gaya exact Supabase Edge Function callback URL, Authorized redirect URI mein add karein.
+7. Sirf yeh scope maangein: `https://www.googleapis.com/auth/drive.file`. Server-side refresh tokens rakhne ke liye integration offline access maangta hai.
+8. OAuth Client ID aur Client Secret seedhe Supabase Function secrets mein daalein. Inhe source code ya `VITE_` variable mein na rakhein.
 
-The connection uses `drive.file`: it can reuse an app-created/authorized folder, but cannot search the entire Drive for a folder that the app has never accessed. In that case the app creates a private `AttendancePro_Backups` folder and stores its ID.
+`drive.file` scope ke saath app un folders ko dobara istemal kar sakta hai jinhe app ne banaya ya authorize kiya ho; yeh poori Drive ko scan karke koi anjaan folder nahi dhoondh sakta. Aisi surat mein app private `AttendancePro_Backups` folder banata hai aur uski ID surakshit record mein rakhta hai.
 
-## 3. Apply the database migration
+## 3. Database migration apply karein
 
-The additive migration is `supabase/migrations/20261210000100_google_drive_connection.sql`. It creates only the OAuth state and platform connection storage, enables and forces RLS, and grants table access only to `service_role`.
+Additive migration: `supabase/migrations/20261210000100_google_drive_connection.sql`. Isse sirf OAuth state aur platform connection ke liye storage banta hai. Tables par RLS enable aur force hota hai, aur table access sirf `service_role` ko milta hai.
 
-Back up the target database and verify the migration history before applying it through the normal reviewed migration workflow. **This repository change did not execute SQL against production.** Do not rerun original migrations or apply this file to production without reviewing the target project and taking a backup.
+Migration apply karne se pehle target database ka backup lein aur migration history verify karein. Ise normal, review kiye hue migration workflow se apply karein. **Is repository change ke dauran production par SQL nahi chalaya gaya.** Target project review aur backup ke bina purani migrations dobara na chalayein aur na hi yeh file production par apply karein.
 
-## 4. Set Supabase Edge Function secrets
+## 4. Supabase Edge Function secrets set karein
 
-In **Supabase Dashboard > Edge Functions > Secrets**, configure:
+**Supabase Dashboard > Edge Functions > Secrets** mein yeh values configure karein:
 
 | Secret | Value |
 |---|---|
 | `GOOGLE_CLIENT_ID` | OAuth Web client ID |
 | `GOOGLE_CLIENT_SECRET` | OAuth Web client secret |
-| `GOOGLE_REDIRECT_URI` | Exact deployed callback URL, e.g. `https://<PROJECT_REF>.supabase.co/functions/v1/google-drive-oauth` |
-| `GOOGLE_TOKEN_ENCRYPTION_KEY` | Base64 encoding of exactly 32 random bytes |
-| `ALLOWED_APP_ORIGINS` | Comma-separated exact trusted origins, e.g. `https://<VERCEL_PRODUCTION_DOMAIN>`; add `http://localhost:5173` only when needed |
+| `GOOGLE_REDIRECT_URI` | Deployed callback URL bilkul sahi, jaise `https://<PROJECT_REF>.supabase.co/functions/v1/google-drive-oauth` |
+| `GOOGLE_TOKEN_ENCRYPTION_KEY` | Bilkul 32 random bytes ka Base64 encoding |
+| `ALLOWED_APP_ORIGINS` | Comma se alag kiye exact trusted origins, jaise `https://<VERCEL_PRODUCTION_DOMAIN>`; zaroorat ho tabhi `http://localhost:5173` jodein |
 
-Generate a key in PowerShell and copy it directly to the Supabase secret form. Do not save or commit the output:
+PowerShell mein key generate karke seedhe Supabase secrets form mein daalein. Output ko file mein save ya commit na karein:
 
 ```powershell
 $bytes = New-Object byte[] 32
@@ -59,36 +59,36 @@ $rng.GetBytes($bytes)
 $rng.Dispose()
 ```
 
-The Supabase Edge runtime must also provide `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` (or `SERVICE_ROLE_KEY`). Verify these runtime values in the target project. The service-role key must remain server-side.
+Supabase Edge runtime mein `SUPABASE_URL`, `SUPABASE_ANON_KEY`, aur `SUPABASE_SERVICE_ROLE_KEY` (ya `SERVICE_ROLE_KEY`) bhi uplabdh hone chahiye. Target project mein inki uplabdhata verify karein. Service-role key ko sirf server par rakhein.
 
-`GOOGLE_DRIVE_BACKUP_FOLDER_ID` is intentionally not an environment variable: the folder is created/located after OAuth and its ID is stored in the restricted connection record. No additional Vercel environment variables are required; the browser uses the existing public Supabase URL and anon key only.
+`GOOGLE_DRIVE_BACKUP_FOLDER_ID` jaanbujhkar environment variable nahi hai: OAuth ke baad folder banaya ya dhoondha jata hai aur uski ID restricted connection record mein rakhi jati hai. Vercel mein koi naya environment variable zaroori nahi hai; browser pehle se maujood public Supabase URL aur anon key hi istemal karta hai.
 
-Keep a secure copy of the encryption key. Replacing it without decrypting and re-encrypting the stored token makes that connection unreadable; reconnect Google Drive after a lost key.
+Encryption key ki surakshit copy sambhal kar rakhein. Stored token ko decrypt karke dobara encrypt kiye bina key badalne par connection ka token padhne layak nahi rahega. Key kho jaye to Google Drive ko dobara connect karein.
 
-## 5. Deploy the Edge Function
+## 5. Edge Function deploy karein
 
-Deploy the single self-contained function (no `_shared` imports):
+Ek hi self-contained function deploy karein; ismein `_shared` imports nahi hain:
 
 ```powershell
 npx supabase functions deploy google-drive-oauth --project-ref <PROJECT_REF> --no-verify-jwt
 ```
 
-The gateway JWT check must be disabled for this function because Google's redirect callback is a public `GET`. This does **not** make admin actions public: all `POST` actions validate the Supabase access token with `auth.getUser()` and check `platform_roles` for `SUPER_ADMIN`; callback requests require a one-time, expiring, user-bound state and recheck that user's role. Do not remove these in-function checks.
+Is function ke liye gateway JWT check band hona zaroori hai, kyunki Google redirect callback ek public `GET` request hai. Isse admin actions public nahi hote: har `POST` action `auth.getUser()` se Supabase access token verify karta hai aur `platform_roles` mein `SUPER_ADMIN` role check karta hai. Callback ko ek baar istemal hone wali, samay-seemit, user se bandhi state chahiye; callback us user ka role dobara bhi verify karta hai. Function ke andar ke yeh checks na hatayein.
 
-If deploying from the Supabase Dashboard instead, disable **Verify JWT** for this function and verify the deployed function contains the same in-function authorization checks.
+Supabase Dashboard se deploy kar rahe hon to is function ke liye **Verify JWT** band karein. Yeh bhi jaanch lein ki deployed function mein wahi in-function authorization checks maujood hain.
 
-## 6. Verify in the app
+## 6. App mein jaanch karein
 
-1. Sign in as a Super Admin and open **Platform administration > Backup settings**.
-2. Connect Google Drive and complete consent as the intended platform account.
-3. Confirm the page reports **Connected**, displays the account and private folder, and shows a connection date.
-4. Use **Test Connection**. It refreshes access, checks the folder, uploads a temporary text file, deletes it, and records the verification time.
-5. Use **Disconnect Google Drive** to revoke access and remove the locally stored token. If Google cannot confirm revocation, the app still removes the local token and reports a warning.
-6. Confirm a non-Super Admin cannot use status, connect, test, or disconnect actions.
+1. Super Admin ke roop mein sign in karke **Platform administration > Backup settings** kholein.
+2. Google Drive connect karein aur sahi platform account se consent poora karein.
+3. Page par **Connected**, account, private folder aur connection date dikhne ki pushti karein.
+4. **Test Connection** dabayein. Yeh access token refresh karta hai, folder check karta hai, ek temporary text file upload karke delete karta hai, aur verification ka samay record karta hai.
+5. **Disconnect Google Drive** se access revoke karke locally stored token hata dein. Google revocation confirm na kar paye tab bhi app local token hata dega aur warning dikhayega.
+6. Jaanch karein ki non-Super Admin status dekh, connect, test ya disconnect na kar sake.
 
-## Verification status and limitations
+## Verification status aur limitations
 
-- Frontend build/lint checks should be run after implementation.
-- No production deployment, Google API call, real OAuth flow, or database migration was run as part of this code change.
-- Google account consent, token refresh/revocation, folder access, and upload/delete remain **NOT TESTED** until configured in a disposable or staging project.
-- This feature only manages one platform-wide Drive account. It does not implement backup scheduling or database backup/restore.
+- Implementation ke baad frontend build aur lint checks chalane chahiye.
+- Is code change ke dauran production deployment, Google API call, live OAuth flow ya database migration nahi chalayi gayi.
+- Google account consent, token refresh/revocation, folder access aur upload/delete **NOT TESTED** hain. Inhe configured disposable ya staging project mein test karna hoga.
+- Yeh feature sirf ek platform-wide Drive account manage karta hai. Ismein backup scheduling ya database backup/restore shamil nahi hai.

@@ -37,7 +37,7 @@ export default function OfflineStatus() {
   return (
     <div
       role="status"
-      className={`fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-full border px-4 py-2 text-xs font-semibold shadow-xl ${
+      className={`fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 rounded-full border px-4 py-2 text-xs font-semibold shadow-xl ${
         online
           ? 'border-emerald-800 bg-slate-950 text-emerald-300'
           : 'border-amber-800 bg-amber-950 text-amber-200'

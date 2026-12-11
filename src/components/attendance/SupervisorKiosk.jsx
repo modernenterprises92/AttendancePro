@@ -35,8 +35,8 @@ function playConfirmation() {
 }
 
 export default function SupervisorKiosk({ companyId }) {
-  const { activeMembership, isSuperAdmin } = useAuth()
-  const authorizedRole = isSuperAdmin || ['COMPANY_ADMIN', 'MANAGER', 'OWNER', 'ADMIN'].includes(activeMembership?.role)
+  const { activeMembership } = useAuth()
+  const authorizedRole = ['COMPANY_ADMIN', 'MANAGER', 'OWNER', 'ADMIN'].includes(activeMembership?.role)
   const [enabled, setEnabled] = useState(false)
   const [settingsCompanyId, setSettingsCompanyId] = useState('')
   const [branches, setBranches] = useState([])

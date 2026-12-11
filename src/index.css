@@ -14,12 +14,19 @@
 
   * {
     box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body {
+    overscroll-behavior-y: contain;
   }
 
   body {
     margin: 0;
     min-width: 320px;
     min-height: 100vh;
+    min-height: 100dvh;
     @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
   }
 
@@ -66,6 +73,11 @@
 
 .tabular-nums-data {
   font-variant-numeric: tabular-nums;
+}
+
+.install-app-prompt {
+  bottom: 0;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
 }
 
 @layer utilities {

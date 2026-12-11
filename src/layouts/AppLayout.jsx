@@ -58,7 +58,7 @@ export default function AppLayout() {
     }`
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex">
+    <div className="min-h-screen bg-slate-50 pb-[env(safe-area-inset-bottom)] text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex">
       <aside className="print-hidden hidden w-64 shrink-0 border-r border-slate-200 bg-white px-5 py-6 dark:border-slate-800 dark:bg-slate-900 md:flex md:flex-col">
         <Link to="/app">
           <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-10 w-10" />
@@ -108,8 +108,8 @@ export default function AppLayout() {
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="print-hidden min-h-14 border-b border-slate-200 bg-white px-3 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 dark:border-slate-800 dark:bg-slate-900 sm:px-4 md:hidden">
-          <div className="flex items-center justify-between gap-3">
+        <header className="print-hidden sticky top-0 z-30 min-h-14 border-b border-slate-200 bg-white px-3 pt-[env(safe-area-inset-top)] pb-3 dark:border-slate-800 dark:bg-slate-900 sm:px-4 md:hidden">
+          <div className="flex items-center justify-between gap-3 pt-3">
             <Link to="/app" className="min-w-0">
               <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-9 w-9" />
             </Link>

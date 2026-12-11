@@ -13,10 +13,12 @@ export default defineConfig({
         name: 'Attendance Pro Enterprise',
         short_name: 'Attendance Pro',
         description: 'Secure multi-company attendance and HR management',
-        theme_color: '#0891b2',
-        background_color: '#020617',
+        theme_color: '#0b1120',
+        background_color: '#0b1120',
         display: 'standalone',
         start_url: '/',
+        scope: '/',
+        orientation: 'portrait',
         icons: [
           {
             src: '/icon-192.png',

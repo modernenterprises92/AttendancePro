@@ -4,6 +4,7 @@ import { AuthProvider } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { PublicOnlyRoute } from './components/auth/PublicOnlyRoute'
+import InstallAppPrompt from './components/pwa/InstallAppPrompt'
 
 const AppLayout = lazy(() => import('./layouts/AppLayout'))
 const LoginPage = lazy(() => import('./pages/auth/LoginPage'))
@@ -29,6 +30,7 @@ export default function App() {
     <ThemeProvider>
       <BrowserRouter>
         <AuthProvider>
+          <InstallAppPrompt />
           <Suspense
             fallback={(
               <div className="flex min-h-screen items-center justify-center bg-slate-950">

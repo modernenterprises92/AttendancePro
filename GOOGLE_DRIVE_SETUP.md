@@ -21,13 +21,13 @@ Google Cloud project `AttendancePro-Backup` mein:
 1. **Google Drive API** enable karein.
 2. OAuth consent screen par application name **Attendance Pro Enterprise** aur sahi support/developer contact details set karein.
 3. Consent screen testing mode mein ho to har adhikrit test Google account ko **Test users** mein add karein. Production mein zyada users ke liye Google ki publishing aur verification requirements poori karein.
-4. **Web application** type ka OAuth client banayein.
+4. Pehle se bana hua **Web application** OAuth client ho to use hi reuse karein; naya client sirf tab banayein jab koi existing client na ho.
 5. Authorized JavaScript origins mein yeh add karein:
    - Asli production Vercel domain: `https://<VERCEL_PRODUCTION_DOMAIN>`
    - Sirf local development ki zaroorat ho to: `http://localhost:5173`
 6. Upar diya gaya exact Supabase Edge Function callback URL, Authorized redirect URI mein add karein.
 7. Sirf yeh scope maangein: `https://www.googleapis.com/auth/drive.file`. Server-side refresh tokens rakhne ke liye integration offline access maangta hai.
-8. OAuth Client ID aur Client Secret seedhe Supabase Function secrets mein daalein. Inhe source code ya `VITE_` variable mein na rakhein.
+8. Usi existing OAuth client ka Client ID aur Client Secret seedhe Supabase Function secrets mein daalein. Naya client banane ki zaroorat nahi; credentials ko source code ya `VITE_` variable mein na rakhein.
 
 `drive.file` scope ke saath app un folders ko dobara istemal kar sakta hai jinhe app ne banaya ya authorize kiya ho; yeh poori Drive ko scan karke koi anjaan folder nahi dhoondh sakta. Aisi surat mein app private `AttendancePro_Backups` folder banata hai aur uski ID surakshit record mein rakhta hai.
 
@@ -41,10 +41,12 @@ Migration apply karne se pehle target database ka backup lein aur migration hist
 
 **Supabase Dashboard > Edge Functions > Secrets** mein yeh values configure karein:
 
+Safe placeholder example: [`supabase/Secrets/google-drive.env.example`](./supabase/Secrets/google-drive.env.example). Actual credential values sirf Dashboard ya ignored local `google-drive.env` file mein rakhein; example file ko secrets ke roop mein set na karein.
+
 | Secret | Value |
 |---|---|
-| `GOOGLE_CLIENT_ID` | OAuth Web client ID |
-| `GOOGLE_CLIENT_SECRET` | OAuth Web client secret |
+| `GOOGLE_CLIENT_ID` | Pehle se istemal ho rahe usi OAuth Web client ka ID |
+| `GOOGLE_CLIENT_SECRET` | Usi existing OAuth Web client ka secret |
 | `GOOGLE_REDIRECT_URI` | Deployed callback URL bilkul sahi, jaise `https://<PROJECT_REF>.supabase.co/functions/v1/google-drive-oauth` |
 | `GOOGLE_TOKEN_ENCRYPTION_KEY` | Bilkul 32 random bytes ka Base64 encoding |
 | `ALLOWED_APP_ORIGINS` | Comma se alag kiye exact trusted origins, jaise `https://<VERCEL_PRODUCTION_DOMAIN>`; zaroorat ho tabhi `http://localhost:5173` jodein |
@@ -90,9 +92,11 @@ Supabase Dashboard se deploy kar rahe hon to is function ke liye **Verify JWT** 
 
 1. Supabase Dashboard > **Edge Functions > `google-drive-oauth` > Logs** mein latest request ka error dekhein. App ab response ka safe error code/message dikhata hai; access tokens aur secret values kabhi share na karein.
 2. `FUNCTION_NOT_FOUND` ya deployment error ho to wahi Supabase project verify karke function deploy karein. Database schema missing ho to pehle migration history verify karein aur reviewed migration apply karein.
-3. `NOT_CONFIGURED` aaye to function secrets mein `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GOOGLE_TOKEN_ENCRYPTION_KEY`, aur `ALLOWED_APP_ORIGINS` check karein. Redirect URI dono jagah bilkul same ho; allowed origin Vercel URL ho, bina path ya trailing slash ke; encryption key Base64 mein exactly 32 bytes decode honi chahiye.
-4. `SUPER_ADMIN_REQUIRED` aaye to Super Admin account se sign in karein. Google consent/callback error ho to OAuth consent screen ka test-user access, Google Drive API enablement, aur authorized redirect URI check karein.
-5. Secrets ya migration badalne ke baad page reload karke dobara try karein. **Test Connection** tabhi chalega jab pehle account Connected ho.
+3. `NOT_CONFIGURED` aaye to usi existing Google OAuth client ka `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` Supabase Edge Function secrets mein set karein. `GOOGLE_CLIENT_ID is not configured` ke bawajood secret name list mein dikh raha ho to value khaali na ho aur dashboard ka project reference deployed function ke project reference se match karta ho, yeh verify karein. Redirect URI dono jagah bilkul same ho; allowed origin Vercel URL ho, bina path ya trailing slash ke; encryption key Base64 mein exactly 32 bytes decode honi chahiye.
+4. `AUTHORIZATION_UNAVAILABLE` aaye to latest function logs mein `Google Drive platform role lookup failed` ke saath logged database error dekhein. `platform_roles` migration/table aur authenticated user's own role-row access verify karein; service-role key browser mein na daalein.
+5. `UNAUTHORIZED_NO_AUTH_HEADER` aaye to `google-drive-oauth` ke liye Supabase **Verify JWT** toggle off karein ya function ko `--no-verify-jwt` se deploy karein. Google callback ek public GET hota hai; function ke andar ke POST bearer-token aur Super Admin checks phir bhi zaroori hain—unhe na hatayein.
+6. `SUPER_ADMIN_REQUIRED` aaye to Super Admin account se sign in karein. Google consent/callback error ho to OAuth consent screen ka test-user access, Google Drive API enablement, aur authorized redirect URI check karein.
+7. Secrets ya migration badalne ke baad page reload karke dobara try karein. **Test Connection** tabhi chalega jab pehle account Connected ho.
 
 ## Verification status aur limitations
 

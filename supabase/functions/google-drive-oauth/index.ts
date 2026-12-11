@@ -108,19 +108,24 @@ async function requireSuperAdmin(request: Request): Promise<{ admin: SupabaseCli
     throw new HttpError(401, 'INVALID_SESSION', 'Your session is invalid or expired')
   }
 
-  const admin = adminClient()
-  const { data: role, error: roleError } = await admin
+  const { data: role, error: roleError } = await userClient
     .from('platform_roles')
     .select('role')
     .eq('user_id', data.user.id)
     .maybeSingle()
   if (roleError) {
-    console.error('Google Drive role lookup failed')
+    console.error('Google Drive platform role lookup failed', {
+      code: roleError.code,
+      message: roleError.message,
+      details: roleError.details,
+      hint: roleError.hint,
+    })
     throw new HttpError(503, 'AUTHORIZATION_UNAVAILABLE', 'Unable to verify Super Admin access')
   }
   if (role?.role !== 'SUPER_ADMIN') {
     throw new HttpError(403, 'SUPER_ADMIN_REQUIRED', 'Super Admin access is required')
   }
+  const admin = adminClient()
   return { admin, user: data.user }
 }
 

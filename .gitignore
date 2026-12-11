@@ -16,6 +16,7 @@ dist-ssr
 !.env.example
 supabase/.temp/
 supabase/.branches/
+supabase/Secrets/*.env
 dev-dist/
 
 # Editor directories and files

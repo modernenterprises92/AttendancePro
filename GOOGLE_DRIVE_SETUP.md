@@ -37,6 +37,8 @@ Additive migration: `supabase/migrations/20261210000100_google_drive_connection.
 
 Migration apply karne se pehle target database ka backup lein aur migration history verify karein. Ise normal, review kiye hue migration workflow se apply karein. **Is repository change ke dauran production par SQL nahi chalaya gaya.** Target project review aur backup ke bina purani migrations dobara na chalayein aur na hi yeh file production par apply karein.
 
+SQL Editor mein `42P07 relation already exists` aaye to existing table drop na karein. Pehle uske columns verify karein; migration table/index creation ko idempotently skip karta hai jab woh pehle se maujood hon.
+
 ## 4. Supabase Edge Function secrets set karein
 
 **Supabase Dashboard > Edge Functions > Secrets** mein yeh values configure karein:

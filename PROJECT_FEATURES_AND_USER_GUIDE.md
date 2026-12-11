@@ -2,6 +2,137 @@
 
 > **Scope:** Yeh guide repository ke React/Vite pages, attendance components, PWA helpers, Supabase Edge Functions aur SQL migrations ke code par based hai. “Available” ka matlab feature ka current source mein UI/backend support hona hai; billing keys, biometric provider, deployed migrations aur company configuration phir bhi correctly set hone chahiye.
 
+## Practical User Manual
+
+Yeh quick manual company aur site users ke daily tasks ke liye hai. Neeche ke button/route names current app UI ke mutabik hain. Jahan requested workflow app mein maujood nahi hai, wahan us limitation ko clearly mark kiya gaya hai.
+
+### 1. Roles & Access Overview
+
+Login ke baad account ke active company membership aur role ke hisaab se pages dikhte hain. Agar aapki multiple company memberships hain, sahi company select karein. Company-scoped records ek doosri company ko visible nahi hone chahiye.
+
+| Role | Kya kar sakta hai | Kya role nahi hai / limitation |
+|---|---|---|
+| **Super Admin** | Platform-wide company applications, companies, subscription plans aur **Backup settings** manage kar sakta hai. Google Drive connection `AttendancePro_Backups` folder ke liye hai. | Current UI se manual JSON/database backup, `Backup Now to Drive`, scheduled backup, ya restore nahi chalta. |
+| **Company Admin** | Apni company ke **Organization**, feature switches, branches/sites, employee profiles, PIN/badges, attendance QR, leave policies, payroll/advances, reports aur subscription manage karta hai. | Sirf apni company ka data manage karta hai. |
+| **Manager** | Apni company mein attendance/leave review aur approval, aur company setting ON hone par kiosk operate kar sakta hai. | App mein alag `SUPERVISOR` role nahi hai. Manager ke paas Company Admin ke Organization, Payroll, Reports aur Subscription pages ka access nahi hota. |
+| **Employee / Field Staff** | Login ke saath apni attendance, leave aur locked payslips dekh sakta hai. Company/site QR se bina employee app login ke bhi punch kar sakta hai. | Bina login wala web QR flow **Employee Code + 4-digit PIN** maangta hai; PIN ya QR ko public group mein share na karein. |
+
+**Kiosk operator** ek alag account role nahi: authorized `COMPANY_ADMIN` ya `MANAGER` login aur company ka `Supervisor Kiosk mode` ON hona zaroori hai. Public Web QR employee ke liye `/q/:qrToken` route use karta hai; is flow ke liye employee ka app login/PWA install zaroori nahi.
+
+| App route | Navigation label | Access |
+|---|---|---|
+| `/app/attendance` | Attendance | Active company membership |
+| `/app/leave` | Leave & shifts | Active company membership |
+| `/app/my-payslips` | My payslips | Company Admin, Manager, Employee |
+| `/app/company/organization`, `/app/payroll`, `/app/reports`, `/app/subscription` | Organization, Payroll, Reports, Subscription | Company Admin |
+| `/app/platform/companies`, `/app/platform/applications`, `/app/platform/plans`, `/app/platform/backup` | Companies, Applications, Subscription plans, Backup settings | Super Admin |
+| `/q/:qrToken` | Public QR punch | Public link; employee authenticates with Code + PIN |
+
+### 2. Company Admin Controls & Multi-Site QR Setup
+
+#### Company aur employee settings
+
+1. **Organization** page mein **Branches** tab se har site/branch banayein. Zaroorat ke mutabik **Geofences** tab mein site ka location aur radius configure karein.
+2. **Feature Controls** mein required switches ON karein:
+   - **QR attendance** — QR punch ke liye.
+   - **Public Web QR + PIN punch** — bina employee login ke phone-camera web punch ke liye.
+   - **Supervisor Kiosk mode** — signed-in admin/manager kiosk ke liye.
+   Switch badalne ke baad **Save feature controls** dabayein. Company-level switch OFF ho to employee permission ON karne se bhi us mode ka access nahi milta.
+3. **Employees** tab mein employee ka **Employee code**, **Full name**, email (agar login linking chahiye), status aur **Branch** set karein. Employee record mein ek hi `Branch` field hai—ek worker ko ek waqt mein multiple branches assign karne ka UI nahi hai.
+4. Employee row par **Allow Web QR + PIN (also gates kiosk Code + PIN)** ON karein jab employee ko PIN-based web punch ya kiosk fallback dena ho.
+5. **Set PIN** se apna 4-digit PIN enter karein, ya **Generate / reset PIN** se naya PIN banayein. PIN screen par sirf issue/reset ke waqt dikhaya jata hai; employee ko securely de dein. PIN bhoolne par admin reset kare.
+6. Badge ke liye **Generate / rotate badge** chunein, phir one-time token wali screen se **Download PNG** ya **Print badge** karein. QR badge lost/expose ho to **Revoke badge** ya naya badge generate/rotate karein; purane badge par bharosa na karein.
+7. Employee ko doosri site par transfer karne ke liye uska record edit karke **Branch** badlein. Site-specific QR ke liye employee ki assigned branch aur QR ki branch same honi chahiye. Transfer ke baad site QR/kiosk par nayi assignment verify karein.
+
+#### Company QR ya Site QR banana
+
+1. **Attendance** page ke QR section mein QR scope chunein:
+   - **Company QR — all authorized sites**: company ke authorized site context ke liye.
+   - **Site QR — one assigned branch**: sirf select ki hui branch/site ke liye.
+2. **Valid from** aur **Validity period** set karein (`1 day` se `2 years`, ya **Custom** days/months/years). **Set maximum scan/usage limit** optional hai. **Attendance mode** mein **Check-in only**, **Check-out only**, ya **Check-in and check-out** chunein. Expired, not-yet-valid, use-limit-reached ya revoked QR accept nahi hota.
+3. **Generate secure QR** dabayein. Zaroorat par **Download PNG**, **Print**, ya **Share** use karein. QR link `/q/<qrToken>` par khulta hai.
+4. Access band karna ho to **Revoke** karein. Naya code chahiye to **Regenerate** karein; purane QR/link ko replace karke naye ko hi distribute karein. **Scan history** se recent usage review karein.
+5. WhatsApp ya kisi aur app ke in-app browser mein camera/GPS kaam na kare to link menu se **Open in Chrome** (Android) ya **Open in Safari** (iPhone) karein. Browser permission aur device Location ON rakhein.
+
+QR ke liye company ka QR attendance aur Public Web QR switch, active employee, PIN, aur employee ka Web QR permission sab required hain. Site QR ke liye employee ki branch bhi us site se match honi chahiye. Employee badge ko kiosk mein scan karne ke liye per-employee PIN setting zaroori nahi; fallback **Code + PIN** ke liye zaroori hai.
+
+### 3. Field Attendance — Bina Employee App Login
+
+#### Mode A — Phone Camera + Web QR + 4-digit PIN
+
+1. Phone ka normal Camera app khol kar company/site QR scan karein aur link open karein. App install ya employee sign-in ki zaroorat nahi.
+2. Screen par **Employee Code** aur apna 4-digit PIN enter karein. Shared phone ho to employee code remember na karein.
+3. Submit ke waqt page fresh GPS fix leta hai; GPS, geofence, site/branch aur company/employee policy checks pass hone chahiye.
+4. Agar account par face verification required hai, camera/selfie, consent aur on-screen face verification steps complete karein. Required face check ko skip nahi kiya ja sakta.
+5. Confirmation screen ka wait karein. System aaj ka next valid punch (In ya Out) select karta hai; QR ka configured attendance mode us punch ko allow karna chahiye. Screen error dikhaye to same request ko baar-baar submit karne ke bajaye neeche troubleshooting dekhein.
+
+#### Mode B — Supervisor Kiosk QR Scanner
+
+1. Company Admin ya Manager account se **Attendance** page khol kar **Open Kiosk Mode** chunein.
+2. **Active site** select karein. Employee ki assigned branch set ho to selected site usi se match honi chahiye.
+3. Worker ka **Employee QR badge** scan karein. Badge/camera available na ho to **Code + PIN** mode mein Employee Code aur PIN enter karke **Punch** karein; is fallback ke liye employee Web QR/PIN permission ON honi chahiye.
+4. Required GPS/geofence aur face-verification checks complete hone dein. Successful punch par visual/audio confirmation aayegi; badge scanner next worker ke liye ready ho jata hai.
+
+Kiosk phone ke bina workers ke liye useful hai, lekin operator ko apna authorized company login chahiye. Kiosk browser tab ko public-facing display par khula chhodne ke bajaye operator ke control mein rakhein.
+
+### 4. Leaves, Advances, Payroll & A4 Landscape Reports
+
+#### Leave workflow
+
+1. Employee **Leave & shifts** page mein leave type, dates, reason aur zaroorat par half-day request submit kare. Admin/Manager pending request approve ya reject karte hain.
+2. Company Admin **Leave types** section mein CL, SL, EL aur LWP ke paid flag, annual quota, monthly accrual aur half-day support ko company policy ke mutabik configure kare. Seeded CL/SL/EL paid ho sakte hain, lekin annual quota/accrual configure na ho to entitlement zero ho sakta hai. LWP unpaid hota hai.
+3. Half-day ko **0.5 day** count kiya jata hai, jab leave type half-day support karta ho. Available paid entitlement se zyada leave ya unpaid leave ka hissa payroll mein unpaid/LWP count hota hai. Approved leave apne aap punch/attendance event nahi banata.
+
+#### Payroll aur salary advances
+
+1. Company Admin **Payroll** page par salary structure, effective dates, salary components, payroll period aur advance ledger sahi rakhe. Calculation se pehle period mein diye gaye advances record karna behtar hai.
+2. Period banayein, **Calculate** karein, Draft rows verify karein, phir final payslips ke liye period **Lock** karein. Employee payslips Locked period mein available hote hain.
+3. Calculation ka simple breakdown:
+
+| Report/payroll value | Matlab |
+|---|---|
+| **Gross Salary** | Working days ke proportion mein base salary + configured allowances. Present/eligible paid days, paid leave aur half-days payable-day count ko affect karte hain. |
+| **Advance Issued** | Chune hue report/period range mein employee ko issue kiye gaye advances. |
+| **Advance Deducted** | Payroll mein outstanding advance ke against recover hui amount; pre-advance net pay se zyada recover nahi ho sakti. |
+| **Net Payable** | Gross ke baad configured deductions aur advance recovery ghata kar bachi payable amount. |
+| **Closing Advance Balance** | Opening balance + period ke naye advances − advance deducted; bacha hua balance aage carry hota hai. |
+
+**Important current limitation:** Payroll UI mein **Monthly Installment Cap** setting hai, lekin latest `calculate_payroll` migration configured cap ko normal recalculation formula mein apply nahi karti. Isliye is cap par rely karne se pehle actual payroll output verify karein; safe payroll policy/behavior ke liye fix aur deployed migration zaroori hai. Overtime minutes se overtime pay automatically calculate nahi hota; amount ko company policy ke mutabik review karein.
+
+#### Attendance & Payroll Reports — PDF/print
+
+1. Company Admin **Reports** page khole. Monthly/yearly period, Calendar/Financial year, All Employees/Employee-Wise aur available filters select kare.
+2. Report preview mein company name/header, date range, attendance/leave aur payroll metrics verify karein.
+3. Best PDF output ke liye **Download PDF** chunein; app A4 Landscape table layout aur repeatable column headings/borders generate karta hai.
+4. Browser se **Print / Save as PDF** karte waqt paper size **A4**, orientation **Landscape**, scale **Fit to page** rakhein. Zaroorat na ho to browser headers/footers off karein. Bahut saare columns hon to Employee-Wise ya narrower report/filter use karein.
+
+### 5. Super Admin Google Drive Connection & Backup Boundary
+
+1. Super Admin **Platform → Backup settings** (`/app/platform/backup`) khole.
+2. **Connect Google Drive** dabayein aur authorized Google account se consent flow complete karein. Connection `AttendancePro_Backups` private app folder ke liye hai.
+3. Status **Connected** aur connected account/folder verify karein. **Test Connection** temporary test file create/check karke delete karta hai; yeh database backup nahi hai.
+4. Token expire ya connection fail ho to **Reconnect Google Drive** try karein. Access hatane ke liye **Disconnect Google Drive** chunein; phir connect flow se dobara authorize karein.
+5. Client secret, refresh token, Supabase keys ya service-role key browser/chat mein share na karein. OAuth/server credentials sirf approved server-side secret configuration mein rakhein.
+
+**Current UI mein available nahi:** `Backup Now to Drive`, manual JSON/database export, backup schedule/history aur restore button. Sirf Drive connect ya **Test Connection** karne se application data Drive par backup nahi hota. Actual database backup ke liye authorized platform/database backup process use karein.
+
+### 6. Common Errors & Quick Troubleshooting
+
+| Error/symptom | Kya check karein |
+|---|---|
+| **Employee profile not linked** / `NO_MATCH` | Login email verified hona chahiye aur employee record ke email se exact match karna chahiye; record ACTIVE aur company ACTIVE hon. Employee login auto-link ke liye email ko active companies mein exactly ek active employee record se match hona chahiye. Admin se Organization → Employees mein email/status verify karayein, phir sign out/in karein. |
+| Multiple employee rows / “Multiple active employee records use this email” | Same email multiple active employee records (possibly different companies mein) par laga ho sakta hai. Naya duplicate employee banane ke bajaye Company Admin se records/linkage resolve karayein. |
+| Employee ko attendance page par profile nahi milta | Sahi company select karein; employee ka linked account, active company membership aur employee status verify karayein. Kiosk/Web QR ke liye branch assignment aur employee permissions bhi check karein. |
+| Camera ya GPS permission blocked | HTTPS par Chrome/Safari mein link kholein, site settings mein Camera aur Location allow karein, device Location ON karein. WhatsApp/other in-app browser se **Open in Chrome / Safari** karein. |
+| Wrong PIN | Employee Code aur current PIN check karein. Company Admin **Set PIN** ya **Generate / reset PIN** use kare. 5 failed attempts ke baad 15-minute lock lagta hai; wait karein, repeated guessing na karein. |
+| QR expired, revoked, not-yet-valid ya use limit reached | Admin Attendance QR section mein status/validity check karke valid QR regenerate kare aur workers ko naya QR/link de. Revoked QR ko reuse nahi kiya ja sakta. |
+| Site QR/kiosk branch mismatch | Employee record ka **Branch** aur selected Site QR/kiosk site match karayein. Transfer ke baad employee ko sirf updated branch ke authorized QR par punch karna chahiye. |
+| Required face check fail | Camera permission, lighting, consent/enrollment status aur company face-verification configuration check karein. Required verification ko bypass karne ke bajaye Admin se profile/policy verify karayein. |
+| PDF mein columns/header chhote ya cut | **Download PDF** use karein. Browser print mein A4 + Landscape + Fit to page set karein; narrow filter ya Employee-Wise view se columns kam karein. |
+| Drive connect/test fail | Super Admin OAuth client configuration, Google account consent/test-user access, deployed OAuth function and server secrets verify karein. `Test Connection` sirf Drive connection test karta hai—backup ya restore nahi. |
+
+**Related implementation references:** [`src/pages/app/OrganizationPage.jsx`](./src/pages/app/OrganizationPage.jsx), [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), [`src/components/attendance/SupervisorKiosk.jsx`](./src/components/attendance/SupervisorKiosk.jsx), [`src/pages/public/PublicQrPunchPage.jsx`](./src/pages/public/PublicQrPunchPage.jsx), [`src/pages/app/LeaveShiftPage.jsx`](./src/pages/app/LeaveShiftPage.jsx), [`src/pages/app/PayrollPage.jsx`](./src/pages/app/PayrollPage.jsx), [`src/pages/app/ReportsPage.jsx`](./src/pages/app/ReportsPage.jsx), [`src/pages/app/PlatformBackupSettingsPage.jsx`](./src/pages/app/PlatformBackupSettingsPage.jsx).
+
 ## 1. System Overview & Architecture
 
 **Attendance Pro Enterprise** ek multi-tenant attendance, leave aur payroll SaaS app hai. Frontend React/Vite PWA hai; static app Vercel par serve ho sakti hai. Supabase Auth sign-in, Postgres data/RPCs, Row Level Security (RLS), private Storage aur Edge Functions handle karta hai. React routes lazy-load hote hain aur `ProtectedRoute` user, company membership, role ya Super Admin access check karta hai.
@@ -236,7 +367,7 @@ Late/half-day/overtime ka status client clock par depend nahi, database record w
 **Kya Hai (Feature)**  
 Company Admin salary structures, salary advances aur payroll periods ka lifecycle manage karta hai: **Draft → Locked ↔ Unlocked**, aur finalized Locked periods ko **Archived / Unarchive** kar sakta hai. Recalculation/correction, lock, audited unlock, archive/restore aur Draft deletion server RPCs se company scope mein validate hote hain. Unlock reason (`unlocked_by`, `unlocked_at`, `unlock_reason`) aur archive metadata (`archived_by`, `archived_at`, `archive_reason`) period par persist hote hain; audit log har transition ka before/after record rakhta hai.
 
-Salary advance ledger pay date/reference/reason rakhta hai. Advance monthly salary se bada ho to admin ko warning aur confirmation milti hai. Payroll recovery outstanding balance, employee ka net payable, aur optional monthly installment cap mein se sabse chhoti value tak hoti hai; net pay negative nahi hota aur baaki balance future payroll ke liye carry hota hai. Blank cap ka matlab net-pay limit, `0` ka matlab us period mein recovery pause, aur positive cap ka matlab adhiktam monthly installment hai.
+Salary advance ledger pay date/reference/reason rakhta hai. Advance monthly salary se bada ho to admin ko warning aur confirmation milti hai. Payroll recovery net pay negative nahi hone deti aur baaki balance future payroll ke liye carry karti hai. **Current migration caveat:** `20261210000000_leave_entitlements_half_days_payroll.sql` ke latest `calculate_payroll` replacement mein configured monthly recovery cap apply nahi hota, chahe earlier `20261209000200_salary_advance_installments.sql` formula cap-aware ho. Blank cap/zero/positive cap ke intended semantics UI aur earlier RPC mein diye gaye hain, lekin latest calculation ke saath in par rely karne se pehle deployed calculation/fix verify karein.
 
 Company Admin selected Draft/Unlocked period ke advance summary mein total taken, opening balance, period mein issue hua advance, current deduction, remaining due aur complete transaction history dekh sakta hai. Cap badalne par 5–500 character reason aur audit event zaroori hai. Agar payroll row pehle se hai aur payment, payslip ya adjustment history nahi hai, to RPC us employee ki deduction/allocation turant dobara set karta hai; aisi financial history ho to change block hota hai. Existing payroll calculation ke baad naya advance record kiya jaye to calculation automatic nahi badalti—Draft/Unlocked period ko dobara calculate karein. Calculation aur cap update baad ke payroll period mein advance recovery pehle se ho chuki ho to chronological consistency ke liye block hote hain.
 
@@ -252,14 +383,14 @@ Installment cap se salary advance poora ek hi mahine mein recover karne ka press
 2. Leave types/quota configure karne ke liye Company Admin **Leave types** section mein paid flag, annual quota, monthly accrual aur half-day support set kare; values company policy ke mutabik honi chahiye.
 3. **Record salary advance** mein actually paid amount/date/reference aur reason record karein. Amount effective monthly salary se zyada ho to warning ko review karke hi confirm karein. Best practice: payroll calculate karne se pehle advance ledger mein entry karein.
 4. Period start/end banakar period select karein, phir **Calculate** dabayein. Calculation ke baad naya advance record kiya ho to pehle se calculated payroll automatic update nahi hota. Draft/Unlocked period par **Edit / Recalculate** chalayein (payment, issued payslip ya adjustment history ho to server block karega); warna agle eligible payroll calculation mein outstanding balance recover hoga.
-5. Selected Draft/Unlocked period ke **Employee advance balances — Month Year** section mein employee ka total taken, opening balance, period issuance, this month's deduction aur remaining due review karein. Header mein selected payroll month/year aur exact date range dikhte hain. **Monthly Installment Cap** blank chhodne par net-pay tak recovery, `0` par recovery pause, positive amount par us limit tak deduction hoti hai. Har cap save ke saath 5–500 character audit reason dein. Existing payroll row ho to eligible row/allocation turant update hoti hai; financial history ya baad ke payroll mein advance recovery ho to update blocked hota hai. **View history** se employee-wise advance aur recovery events check karein.
+5. Selected Draft/Unlocked period ke **Employee advance balances — Month Year** section mein employee ka total taken, opening balance, period issuance, this month's deduction aur remaining due review karein. Header mein selected payroll month/year aur exact date range dikhte hain. **Monthly Installment Cap** blank/zero/positive amount aur audit reason ke saath set ho sakta hai; lekin latest `calculate_payroll` replacement normal recalculation mein configured cap apply nahi karta. Cap save karne par existing eligible payroll row/allocation update ho sakti hai, par baad ki recalculation cap ko honor na kare—payroll result verify karein aur cap behavior fix/deployment tak is control par rely na karein. **View history** se employee-wise advance aur recovery events check karein.
 6. Draft payroll rows verify/correct karein. Confirmed Draft ko **Lock** karein; employee payslips sirf Locked state mein available hain.
 7. Locked period edit karne ke liye **Unlock (Audited)** chunein aur 5–500 character reason dein. Payment/issued-payslip restrictions apply hote hain. Unlocked period recalculate/correct karke **Re-Lock** karein.
 8. Old Locked period par **Archive** chunein aur reason dein; **Archived** filter mein jaakar slips view/export ya reason ke saath **Unarchive** karein.
 9. Sirf Draft period **Delete Draft** se permanently delete hota hai; confirmation mein linked advance deductions release hone ki baat verify karein. Locked/Unlocked/Archived period hard-delete nahi hota.
 10. Attendance summary/counts review karke **Export CSV** ya **Print report** use karein. Payroll PDF mein advance summary snapshot available ho to opening amount, period issuance, deduction aur remaining balance bhi dikhte hain.
 
-**Advance eligibility rule:** advance ka `paid_on` payroll period ke end date tak hona chahiye. Har calculation outstanding ledger balance ko net pay aur configured monthly cap (agar set ho) tak recover karti hai; bacha hua balance aage carry hota hai. Recalculate karne par pehle wali advance allocations safely replace hoti hain, lekin period locked/archived ho, payment/issued payslip/adjustment history ho, ya later payroll mein recovery pehle se ho to recalculate blocked hai. Payroll periods ko chronological order mein process karein. Locked period ke case mein admin ko audited unlock try karna hoga; financial history maujood ho to unlock bhi allowed nahi ho sakta.
+**Advance eligibility rule:** advance ka `paid_on` payroll period ke end date tak hona chahiye. Calculation outstanding ledger balance ko pre-advance net pay tak recover karti hai; bacha hua balance aage carry hota hai. Latest calculation migration configured monthly cap apply nahi karti (upar caveat dekhein). Recalculate karne par pehle wali advance allocations safely replace hoti hain, lekin period locked/archived ho, payment/issued payslip/adjustment history ho, ya later payroll mein recovery pehle se ho to recalculate blocked hai. Payroll periods ko chronological order mein process karein. Locked period ke case mein admin ko audited unlock try karna hoga; financial history maujood ho to unlock bhi allowed nahi ho sakta.
 
 **Calculation boundary:** payroll calculation paid leave, half-day, shift weekly offs, non-optional holidays, LWP/unpaid leave aur absence ko payable-day calculation mein include karta hai. Approved leave reports aur payroll snapshot mein paid/unpaid days alag dikhte hain. Attendance overtime minutes se overtime pay automatically derive nahi hota; overtime amount payroll record mein alag field hai, jise admin company policy ke mutabik verify/correct kare.
 

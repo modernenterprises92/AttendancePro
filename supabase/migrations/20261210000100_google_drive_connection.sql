@@ -1,4 +1,4 @@
-create table public.google_drive_oauth_states (
+create table if not exists public.google_drive_oauth_states (
   state_hash text primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
   return_origin text not null,
@@ -10,7 +10,7 @@ create table public.google_drive_oauth_states (
     check (return_origin ~ '^https?://[^/]+$')
 );
 
-create index google_drive_oauth_states_expires_at_idx
+create index if not exists google_drive_oauth_states_expires_at_idx
   on public.google_drive_oauth_states (expires_at);
 
 alter table public.google_drive_oauth_states enable row level security;
@@ -18,7 +18,7 @@ alter table public.google_drive_oauth_states force row level security;
 revoke all on public.google_drive_oauth_states from public, anon, authenticated;
 grant all on public.google_drive_oauth_states to service_role;
 
-create table public.google_drive_connections (
+create table if not exists public.google_drive_connections (
   id smallint primary key default 1,
   status text not null default 'NOT_CONNECTED',
   connected_email text,

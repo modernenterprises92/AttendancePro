@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { formatMinor, formatMinorForPdf } from '../../lib/formatCurrency'
 import { useAuth } from '../../context/useAuth'
+import { getAttendanceSourceLabel } from '../../lib/attendanceSource'
 
 function getLocalDateInputValue() {
   const date = new Date()
@@ -162,7 +163,7 @@ export default function PayrollPage() {
 
     supabase
       .from('attendance_records')
-      .select('employee_id,attendance_date,status,late_minutes,working_minutes,overtime_minutes,source,reason')
+      .select('employee_id,attendance_date,status,late_minutes,working_minutes,overtime_minutes,source,site_name,reason')
       .eq('company_id', companyId)
       .gte('attendance_date', period.period_start)
       .lte('attendance_date', period.period_end)
@@ -531,7 +532,7 @@ export default function PayrollPage() {
   }
 
   function downloadAttendanceCsv() {
-    const fields = ['Employee', 'Employee ID', 'Date', 'Status', 'Late minutes', 'Worked minutes', 'Overtime minutes', 'Source', 'Reason']
+    const fields = ['Employee', 'Employee ID', 'Date', 'Status', 'Late minutes', 'Worked minutes', 'Overtime minutes', 'Source', 'Site', 'Reason']
     const quoteCsv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
     const lines = [
       fields.map(quoteCsv).join(','),
@@ -543,7 +544,8 @@ export default function PayrollPage() {
         row.late_minutes,
         row.working_minutes,
         row.overtime_minutes,
-        row.source,
+        getAttendanceSourceLabel(row.source),
+        row.site_name,
         row.reason,
       ].map(quoteCsv).join(',')),
     ]
@@ -886,7 +888,10 @@ export default function PayrollPage() {
                           <tr key={`${row.employee_id}-${row.attendance_date}`} className="border-t border-slate-800">
                             <td className="p-2">{row.attendance_date}</td>
                             <td className="p-2">{employeeName(row.employee_id)}</td>
-                            <td className="p-2">{row.status}{row.source === 'admin_manual' ? ' · Admin regularized' : ''}</td>
+                            <td className="p-2">
+                              {row.status}{row.source === 'admin_manual' ? ' · Admin regularized' : ''}
+                              <span className="block text-slate-400">{getAttendanceSourceLabel(row.source)}{row.site_name ? ` · ${row.site_name}` : ''}</span>
+                            </td>
                             <td className="p-2">{row.late_minutes}m</td>
                             <td className="p-2">{row.working_minutes ?? '—'}m</td>
                             <td className="p-2">{row.overtime_minutes}m</td>

@@ -168,7 +168,7 @@ export async function loadCompanyReportData({
     loadEmployeeScopedRows(employeeIds, (ids) => (
       supabase
         .from('attendance_records')
-        .select('id,employee_id,attendance_date,status,late_minutes,working_minutes,overtime_minutes,source,sync_status')
+        .select('id,employee_id,attendance_date,status,late_minutes,working_minutes,overtime_minutes,source,site_name,sync_status')
         .eq('company_id', companyId)
         .in('employee_id', ids)
         .gte('attendance_date', startDate)
@@ -553,6 +553,7 @@ export function buildMonthlyEmployeeDetails(employee, startDate, endDate, data) 
       unpaid_leave_days: day.leave.unpaidDays,
       admin_regularized: day.metrics.admin_regularized === 1,
       source: day.record?.source || '',
+      site_name: day.record?.site_name || '',
       visit_note: day.onDuty?.visit_note || '',
       pending_sync: day.isPendingSync,
       metrics: day.metrics,

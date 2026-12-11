@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { getAttendanceSourceLabel } from '../../lib/attendanceSource'
 
 const statuses = ['PRESENT', 'ABSENT', 'HALF_DAY', 'LATE', 'EARLY_DEPARTURE', 'ON_LEAVE']
 const manualStatuses = ['PRESENT', 'HALF_DAY', 'REMOTE', 'LEAVE', 'REGULARIZED']
@@ -76,7 +77,7 @@ export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFac
 
     const recordResult = await supabase
       .from('attendance_records')
-      .select('id,employee_id,attendance_date,status,check_in_at,check_out_at,late_minutes,working_minutes,overtime_minutes,verified,verification_status,source,reason,marked_by')
+      .select('id,employee_id,attendance_date,status,check_in_at,check_out_at,late_minutes,working_minutes,overtime_minutes,verified,verification_status,source,site_name,reason,marked_by')
       .eq('company_id', companyId)
       .eq('attendance_date', date)
       .in('employee_id', nextEmployees.map((employee) => employee.id))
@@ -451,9 +452,12 @@ export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFac
                     <td className="p-2">{formatTime(record?.check_in_at)}</td>
                     <td className="p-2">{formatTime(record?.check_out_at)}</td>
                     <td className="p-2">
-                      {record?.source === 'admin_manual'
-                        ? <span title={record.reason || 'Admin manual entry'}>Admin manual</span>
-                        : record ? 'Self / verified' : '—'}
+                      {record ? (
+                        <>
+                          <span title={record.reason || undefined}>{getAttendanceSourceLabel(record.source)}</span>
+                          {record.site_name && <span className="mt-1 block text-xs text-slate-400">{record.site_name}</span>}
+                        </>
+                      ) : '—'}
                     </td>
                     <td className="p-2">
                       {onDutyRequest ? (

@@ -22,6 +22,7 @@ const PayrollPage = lazy(() => import('./pages/app/PayrollPage'))
 const ReportsPage = lazy(() => import('./pages/app/ReportsPage'))
 const MyPayslipsPage = lazy(() => import('./pages/app/MyPayslipsPage'))
 const SubscriptionPage = lazy(() => import('./pages/app/SubscriptionPage'))
+const PublicQrPunchPage = lazy(() => import('./pages/public/PublicQrPunchPage'))
 
 export default function App() {
   return (
@@ -37,6 +38,7 @@ export default function App() {
             )}
           >
             <Routes>
+              <Route path="/q/:qrToken" element={<PublicQrPunchPage />} />
               <Route path="/reset-password" element={<PasswordResetPage />} />
               <Route element={<PublicOnlyRoute />}>
                 <Route path="/login" element={<LoginPage />} />

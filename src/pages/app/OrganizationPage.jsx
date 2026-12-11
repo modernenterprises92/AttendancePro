@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { getSupabaseFunctionErrorDetails, getSupabaseFunctionErrorMessage } from '../../lib/functionError'
 import { useAuth } from '../../context/useAuth'
 import CenteredMessageDialog from '../../components/CenteredMessageDialog'
+import { QRCodeCanvas } from 'qrcode.react'
 
 const tabs = [
   { id: 'branches', label: 'Branches' },
@@ -36,7 +37,12 @@ export default function OrganizationPage() {
     geofencing_enabled: true,
     qr_attendance_enabled: true,
     remote_attendance_enabled: false,
+    allow_web_qr_pin_punch: false,
+    allow_supervisor_kiosk_mode: false,
   })
+  const [credentialResult, setCredentialResult] = useState(null)
+  const [credentialBusy, setCredentialBusy] = useState('')
+  const badgeQrCanvasRef = useRef(null)
   const [enrollmentTarget, setEnrollmentTarget] = useState(null)
   const [enrollmentBlob, setEnrollmentBlob] = useState(null)
   const [enrollmentPreview, setEnrollmentPreview] = useState('')
@@ -299,7 +305,7 @@ export default function OrganizationPage() {
     if (!companyId) return
     const { data, error: settingsError } = await supabase
       .from('company_settings')
-      .select('face_enrollment_enabled,face_verification_enabled,gps_attendance_enabled,geofencing_enabled,qr_attendance_enabled,remote_attendance_enabled')
+      .select('face_enrollment_enabled,face_verification_enabled,gps_attendance_enabled,geofencing_enabled,qr_attendance_enabled,remote_attendance_enabled,allow_web_qr_pin_punch,allow_supervisor_kiosk_mode')
       .eq('company_id', companyId)
       .maybeSingle()
     if (settingsError) setError(settingsError.message)
@@ -319,7 +325,16 @@ export default function OrganizationPage() {
       p_qr_attendance_enabled: features.qr_attendance_enabled,
       p_remote_attendance_enabled: features.remote_attendance_enabled,
     })
-    if (saveError) setError(saveError.message)
+    if (saveError) {
+      setError(saveError.message)
+      return
+    }
+    const { error: qrSaveError } = await supabase.rpc('update_company_zero_login_features', {
+      p_company_id: companyId,
+      p_allow_web_qr_pin_punch: features.allow_web_qr_pin_punch,
+      p_allow_supervisor_kiosk_mode: features.allow_supervisor_kiosk_mode,
+    })
+    if (qrSaveError) setError(qrSaveError.message)
     else setSuccess('Company attendance features saved.')
   }
 
@@ -347,7 +362,7 @@ export default function OrganizationPage() {
       ? 'company_branches'
       : nextTab
     const select = nextTab === 'employees'
-      ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id,biometric_enrollment_status,biometric_deletion_pending,attendance_mode,geofence_required,assigned_geofence_id'
+      ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id,biometric_enrollment_status,biometric_deletion_pending,attendance_mode,attendance_face_verification_required,gps_attendance_required,geofence_required,assigned_geofence_id,allow_web_qr_pin'
       : nextTab === 'branches'
         ? 'id,name,code,address,is_active'
         : nextTab === 'geofences'
@@ -373,7 +388,7 @@ export default function OrganizationPage() {
       supabase.from('departments').select('id,name,code,is_active').eq('company_id', companyId).order('name'),
       supabase.from('designations').select('id,name,code,is_active').eq('company_id', companyId).order('name'),
       supabase.from('company_settings')
-        .select('face_enrollment_enabled,face_verification_enabled,gps_attendance_enabled,geofencing_enabled,qr_attendance_enabled,remote_attendance_enabled')
+        .select('face_enrollment_enabled,face_verification_enabled,gps_attendance_enabled,geofencing_enabled,qr_attendance_enabled,remote_attendance_enabled,allow_web_qr_pin_punch,allow_supervisor_kiosk_mode')
         .eq('company_id', companyId)
         .maybeSingle(),
     ]).then(([branchResult, departmentResult, designationResult, featureResult]) => {
@@ -389,7 +404,7 @@ export default function OrganizationPage() {
     }
     const table = tab === 'branches' ? 'company_branches' : tab
     const select = tab === 'employees'
-      ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id,biometric_enrollment_status,biometric_deletion_pending,attendance_mode,geofence_required,assigned_geofence_id'
+      ? 'id,employee_code,full_name,email,phone,employment_status,joining_date,branch_id,department_id,designation_id,biometric_enrollment_status,biometric_deletion_pending,attendance_mode,attendance_face_verification_required,gps_attendance_required,geofence_required,assigned_geofence_id,allow_web_qr_pin'
       : tab === 'branches'
         ? 'id,name,code,address,is_active'
         : tab === 'geofences'
@@ -487,6 +502,7 @@ export default function OrganizationPage() {
         designation_id: form.get('designationId')?.toString() || null,
         joining_date: form.get('joiningDate')?.toString() || null,
         attendance_mode: form.get('attendanceMode')?.toString() || 'SELFIE_GPS',
+        gps_attendance_required: form.get('gpsAttendanceRequired') === 'on',
         geofence_required: form.get('geofenceRequired') === 'on',
         assigned_geofence_id: form.get('assignedGeofenceId')?.toString() || null,
         ...(!editingRow ? { employment_status: 'ACTIVE', salary_type: 'MONTHLY' } : {}),
@@ -619,6 +635,150 @@ export default function OrganizationPage() {
     await loadRows('employees')
   }
 
+  async function updateEmployeeWebQrAccess(row, enabled) {
+    setError('')
+    setSuccess('')
+    const { error: updateError } = await supabase.rpc('update_employee_web_qr_pin_access', {
+      p_company_id: companyId,
+      p_employee_id: row.id,
+      p_enabled: enabled,
+    })
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    setSuccess(`Web QR + PIN access ${enabled ? 'enabled' : 'disabled'} for ${row.full_name}.`)
+    await loadRows('employees')
+  }
+
+  async function manageQrCredential(row, action, pin = null) {
+    setCredentialBusy(`${row.id}-${action}`)
+    setError('')
+    const result = await supabase.functions.invoke('manage-qr-credentials', {
+      body: {
+        company_id: companyId,
+        employee_id: row.id,
+        action,
+        ...(pin ? { pin } : {}),
+      },
+    })
+    if (result.error) {
+      setError(await getSupabaseFunctionErrorMessage(result.error))
+      setCredentialBusy('')
+      return
+    }
+    if (action === 'generate_pin' || action === 'set_pin') {
+      setCredentialResult({ type: 'pin', employee: row, pin: result.data?.pin })
+      if (!result.data?.pin) setError('PIN was updated but could not be displayed. Generate a new PIN and share it with the employee.')
+    } else if (action === 'generate_badge') {
+      setCredentialResult({
+        type: 'badge',
+        employee: row,
+        token: result.data?.badge_token,
+        companyName: activeMembership?.companies?.name || 'Attendance Pro',
+      })
+      if (!result.data?.badge_token) setError('Badge was generated but the one-time print token was not returned.')
+    } else if (action === 'revoke_badge') {
+      setCredentialResult(null)
+      setSuccess(`Employee QR badge revoked for ${row.full_name}.`)
+    }
+    setCredentialBusy('')
+  }
+
+  function setEmployeePin(row) {
+    const pin = window.prompt(`Set a new four-digit attendance PIN for ${row.full_name}.`)
+    if (pin === null) return
+    if (!/^[0-9]{4}$/.test(pin)) {
+      setError('PIN must contain exactly four digits.')
+      return
+    }
+    manageQrCredential(row, 'set_pin', pin)
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    })[character])
+  }
+
+  function openBadgePrintWindow() {
+    const qrCanvas = badgeQrCanvasRef.current
+    if (!credentialResult?.token || !qrCanvas) {
+      setError('The employee badge QR is not ready to print.')
+      return
+    }
+    const image = qrCanvas.toDataURL('image/png')
+    const employee = credentialResult.employee
+    const department = departments.find((item) => item.id === employee.department_id)?.name || '—'
+    const printWindow = window.open('', '_blank')
+    if (!printWindow) {
+      setError('Allow pop-ups to print the employee badge.')
+      return
+    }
+    printWindow.document.write(`<!doctype html><html><head><title>Employee QR Badge</title>
+      <style>body{font-family:Arial,sans-serif;margin:0;padding:24px}.card{width:360px;border:2px solid #111;border-radius:16px;padding:20px;text-align:center}.card img{width:220px;height:220px}.name{font-size:22px;font-weight:bold}.meta{margin:8px 0;color:#333}@media print{body{padding:0}}</style>
+      </head><body><main class="card"><h2>${escapeHtml(credentialResult.companyName)}</h2>
+      <img src="${image}" alt="Employee QR badge"><p class="name">${escapeHtml(employee.full_name)}</p>
+      <p class="meta">Employee Code: ${escapeHtml(employee.employee_code)}</p>
+      <p class="meta">Department: ${escapeHtml(department)}</p></main>
+      <script>window.onload=()=>window.print()</script></body></html>`)
+    printWindow.document.close()
+  }
+
+  function downloadBadgePng() {
+    const qrCanvas = badgeQrCanvasRef.current
+    if (!credentialResult?.token || !qrCanvas) {
+      setError('The employee badge QR is not ready to download.')
+      return
+    }
+    const image = new Image()
+    image.onload = () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 900
+      canvas.height = 1100
+      const context = canvas.getContext('2d')
+      if (!context) {
+        setError('Unable to prepare the employee badge image.')
+        return
+      }
+      const employee = credentialResult.employee
+      const department = departments.find((item) => item.id === employee.department_id)?.name || '—'
+      context.fillStyle = '#ffffff'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.strokeStyle = '#111827'
+      context.lineWidth = 8
+      context.strokeRect(20, 20, canvas.width - 40, canvas.height - 40)
+      context.textAlign = 'center'
+      context.fillStyle = '#111827'
+      context.font = 'bold 42px Arial'
+      context.fillText(credentialResult.companyName, canvas.width / 2, 100, 800)
+      context.drawImage(image, 230, 160, 440, 440)
+      context.font = 'bold 44px Arial'
+      context.fillText(employee.full_name, canvas.width / 2, 680, 800)
+      context.font = '30px Arial'
+      context.fillText(`Employee Code: ${employee.employee_code}`, canvas.width / 2, 750, 800)
+      context.fillText(`Department: ${department}`, canvas.width / 2, 815, 800)
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          setError('Unable to create the employee badge download.')
+          return
+        }
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `${employee.employee_code}-qr-badge.png`
+        link.click()
+        URL.revokeObjectURL(url)
+      }, 'image/png')
+    }
+    image.onerror = () => setError('Unable to create the employee badge download.')
+    image.src = qrCanvas.toDataURL('image/png')
+  }
+
   const filteredRows = rows.filter((row) => {
     const haystack = tab === 'employees'
       ? `${row.employee_code ?? ''} ${row.full_name ?? ''} ${row.email ?? ''}`
@@ -673,6 +833,8 @@ export default function OrganizationPage() {
                   ['geofencing_enabled', 'Geofencing'],
                   ['qr_attendance_enabled', 'QR attendance'],
                   ['remote_attendance_enabled', 'Remote attendance'],
+                  ['allow_web_qr_pin_punch', 'Public Web QR + PIN punch'],
+                  ['allow_supervisor_kiosk_mode', 'Supervisor Kiosk mode'],
                 ].map(([key, label]) => (
                   <label key={key} className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm">
                     <input
@@ -685,6 +847,16 @@ export default function OrganizationPage() {
                       {key === 'remote_attendance_enabled' && (
                         <span className="mt-1 block text-xs text-slate-500">
                           Allows remote attendance only when general geofencing is not required. Assigned or employee-required geofences still apply; QR, GPS, active membership, and face policy are never bypassed.
+                        </span>
+                      )}
+                      {key === 'allow_web_qr_pin_punch' && (
+                        <span className="mt-1 block text-xs text-slate-500">
+                          Enables the public /q/ site QR flow. Existing employee GPS/geofence and required face identity/liveness policies still apply.
+                        </span>
+                      )}
+                      {key === 'allow_supervisor_kiosk_mode' && (
+                        <span className="mt-1 block text-xs text-slate-500">
+                          Allows active Company Admins and Managers to run a site-scoped kiosk for this company.
                         </span>
                       )}
                     </span>
@@ -750,6 +922,10 @@ export default function OrganizationPage() {
                   <label className="flex items-start gap-3 text-sm text-slate-300">
                     <input name="geofenceRequired" type="checkbox" defaultChecked={editingRow?.geofence_required ?? true} className="mt-1" />
                     <span>Enforce geofence boundary check</span>
+                  </label>
+                  <label className="flex items-start gap-3 text-sm text-slate-300">
+                    <input name="gpsAttendanceRequired" type="checkbox" defaultChecked={editingRow?.gps_attendance_required ?? true} className="mt-1" />
+                    <span>Require live GPS for attendance</span>
                   </label>
                   <label className="block text-sm">Assigned geofence
                     <select name="assignedGeofenceId" defaultValue={editingRow?.assigned_geofence_id ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5">
@@ -867,11 +1043,19 @@ export default function OrganizationPage() {
                               <input type="checkbox" checked={row.geofence_required !== false} onChange={(event) => updateEmployeeAttendancePolicy(row, { geofence_required: event.target.checked })} />
                               Enforce geofence
                             </label>
+                            <label className="flex items-center gap-2">
+                              <input type="checkbox" checked={row.gps_attendance_required !== false} onChange={(event) => updateEmployeeAttendancePolicy(row, { gps_attendance_required: event.target.checked })} />
+                              Require GPS
+                            </label>
                             <label className="block">Assigned geofence
                               <select value={row.assigned_geofence_id ?? ''} onChange={(event) => updateEmployeeAttendancePolicy(row, { assigned_geofence_id: event.target.value || null })} className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5">
                                 <option value="">Company/employee policy</option>
                                 {assignedGeofences.map((fence) => <option key={fence.id} value={fence.id}>{fence.name}</option>)}
                               </select>
+                            </label>
+                            <label className="flex items-center gap-2">
+                              <input type="checkbox" checked={row.allow_web_qr_pin === true} onChange={(event) => updateEmployeeWebQrAccess(row, event.target.checked)} />
+                              Allow Web QR + PIN (also gates kiosk Code + PIN)
                             </label>
                           </td>
                           <td className="p-2">{row.employment_status}</td>
@@ -886,6 +1070,20 @@ export default function OrganizationPage() {
                             <div className="flex gap-2">
                               <button type="button" onClick={() => toggleEmployeeAccess(row)} className={`rounded-md border px-2 py-1 text-xs ${row.employment_status === 'ACTIVE' ? 'border-amber-800 text-amber-300' : 'border-emerald-800 text-emerald-300'}`}>
                                 {row.employment_status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
+                              </button>
+                              <button type="button" disabled={row.employment_status !== 'ACTIVE' || Boolean(credentialBusy)} onClick={() => manageQrCredential(row, 'generate_pin')} className="rounded-md border border-violet-800 px-2 py-1 text-xs text-violet-200 disabled:opacity-50">
+                                {credentialBusy === `${row.id}-generate_pin` ? 'Generating...' : 'Generate / reset PIN'}
+                              </button>
+                              <button type="button" disabled={row.employment_status !== 'ACTIVE' || Boolean(credentialBusy)} onClick={() => setEmployeePin(row)} className="rounded-md border border-violet-800 px-2 py-1 text-xs text-violet-200 disabled:opacity-50">
+                                Set PIN
+                              </button>
+                              <button type="button" disabled={row.employment_status !== 'ACTIVE' || Boolean(credentialBusy)} onClick={() => manageQrCredential(row, 'generate_badge')} className="rounded-md border border-cyan-800 px-2 py-1 text-xs text-cyan-200 disabled:opacity-50">
+                                {credentialBusy === `${row.id}-generate_badge` ? 'Generating...' : 'Generate / rotate badge'}
+                              </button>
+                              <button type="button" onClick={() => {
+                                if (window.confirm(`Revoke ${row.full_name}'s current attendance badge?`)) manageQrCredential(row, 'revoke_badge')
+                              }} className="rounded-md border border-red-900 px-2 py-1 text-xs text-red-300">
+                                Revoke badge
                               </button>
                               <button type="button" disabled={row.employment_status !== 'ACTIVE' || !features.face_enrollment_enabled} onClick={() => {
                                 setEnrollmentTarget(row)
@@ -941,6 +1139,51 @@ export default function OrganizationPage() {
         </div>
         )}
       </div>
+      {credentialResult && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="employee-credential-title" className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="employee-credential-title" className="text-xl font-semibold">
+                  {credentialResult.type === 'pin' ? 'Attendance PIN' : 'Employee QR badge'}
+                </h2>
+                <p className="mt-1 text-sm text-slate-400">{credentialResult.employee.full_name} · {credentialResult.employee.employee_code}</p>
+              </div>
+              <button type="button" onClick={() => setCredentialResult(null)} className="rounded-md border border-slate-700 px-3 py-1 text-sm">Close</button>
+            </div>
+            {credentialResult.type === 'pin' ? (
+              <>
+                <p className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-100">
+                  Share this PIN with the employee securely. It is shown only now; the database stores a bcrypt hash.
+                </p>
+                <p className="mt-5 text-center font-mono text-4xl font-bold tracking-[0.4em] text-cyan-300">{credentialResult.pin}</p>
+                <button type="button" onClick={() => {
+                  navigator.clipboard?.writeText(credentialResult.pin)
+                    .then(() => setSuccess('PIN copied to clipboard.'))
+                    .catch(() => setError('Clipboard access was denied.'))
+                }} className="mt-5 w-full rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Copy PIN</button>
+              </>
+            ) : (
+              <>
+                <div className="mx-auto mt-4 w-fit rounded-lg bg-white p-3">
+                  <QRCodeCanvas ref={badgeQrCanvasRef} value={credentialResult.token} size={220} level="Q" includeMargin />
+                </div>
+                <div className="mt-4 rounded-lg bg-white p-4 text-center text-slate-900">
+                  <p className="font-bold">{credentialResult.companyName}</p>
+                  <p className="mt-2 text-lg font-semibold">{credentialResult.employee.full_name}</p>
+                  <p className="mt-1 text-sm">Employee Code: {credentialResult.employee.employee_code}</p>
+                  <p className="mt-1 text-sm">Department: {departments.find((item) => item.id === credentialResult.employee.department_id)?.name || '—'}</p>
+                </div>
+                <p className="mt-3 text-xs text-amber-200">This is a one-time badge token. Rotate and print a new badge if this QR is lost or exposed.</p>
+                <div className="mt-4 flex gap-2">
+                  <button type="button" onClick={downloadBadgePng} className="flex-1 rounded-lg border border-slate-700 px-3 py-2.5 text-sm">Download PNG</button>
+                  <button type="button" onClick={openBadgePrintWindow} className="flex-1 rounded-lg bg-cyan-500 px-3 py-2.5 text-sm font-semibold text-slate-950">Print badge</button>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      )}
       {enrollmentTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation">
           <section role="dialog" aria-modal="true" aria-labelledby="admin-face-enrollment-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-xl [max-height:90dvh]">

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import dejavuSansUrl from 'dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url'
 import { useAuth } from '../../context/useAuth'
 import { supabase } from '../../lib/supabase'
+import { getAttendanceSourceLabel } from '../../lib/attendanceSource'
 import {
   buildEmployeePeriodMetrics,
   buildMonthlyEmployeeDetails,
@@ -221,6 +222,7 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     'Attendance / Field Approval',
     'Worked Minutes',
     'Source',
+    'Attendance Site',
     'Visit Note',
     'Sync',
     'Gross Salary Note',
@@ -249,6 +251,7 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
         attendance_status: row.status,
         working_minutes: row.working_minutes,
         source: row.source,
+        site_name: row.site_name,
         visit_note: row.visit_note,
         sync_status: row.pending_sync ? 'Pending' : 'Synced',
         ...row.metrics,
@@ -267,7 +270,8 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
       row.schedule || '',
       row.attendance_status || '',
       row.working_minutes ?? '',
-      row.source || '',
+      row.source ? getAttendanceSourceLabel(row.source) : '',
+      row.site_name || '',
       row.visit_note || '',
       row.sync_status || '',
       report.detailRows.length ? '' : getGrossSalaryNote(row),
@@ -730,6 +734,7 @@ export default function ReportsPage() {
           'Unpaid absence days',
           'Admin reg.',
           'Source',
+          'Site',
           'Visit note',
           'Sync',
         ]
@@ -749,7 +754,8 @@ export default function ReportsPage() {
           Number(row.unpaid_leave_days || 0).toFixed(2),
           Number(row.metrics?.unpaid_absence_days || 0).toFixed(2),
           row.admin_regularized ? 'Yes' : '—',
-          row.source || '—',
+          row.source ? getAttendanceSourceLabel(row.source) : '—',
+          row.site_name || '—',
           row.visit_note || '—',
           row.pending_sync ? 'Pending' : 'Synced',
         ])
@@ -1080,7 +1086,7 @@ export default function ReportsPage() {
                 <table className="report-daily-table min-w-[1050px] w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-slate-950 text-slate-300">
-                      {['Date', 'Schedule', 'Attendance / Field approval', 'Late min', 'Worked min', 'Overtime h', 'Approved leave', 'Paid leave days', 'LWP / unpaid days', 'Unpaid absence days', 'Admin-Regularized', 'Source', 'Visit note', 'Sync'].map((label) => (
+                      {['Date', 'Schedule', 'Attendance / Field approval', 'Late min', 'Worked min', 'Overtime h', 'Approved leave', 'Paid leave days', 'LWP / unpaid days', 'Unpaid absence days', 'Admin-Regularized', 'Source', 'Site', 'Visit note', 'Sync'].map((label) => (
                         <th key={label} className="whitespace-nowrap px-3 py-2">{label}</th>
                       ))}
                     </tr>
@@ -1106,7 +1112,8 @@ export default function ReportsPage() {
                         <td className="px-3 py-2">{Number(row.unpaid_leave_days || 0).toFixed(2)}</td>
                         <td className="px-3 py-2">{Number(row.metrics?.unpaid_absence_days || 0).toFixed(2)}</td>
                         <td className="px-3 py-2">{row.admin_regularized ? 'Yes' : '—'}</td>
-                        <td className="px-3 py-2">{row.source || '—'}</td>
+                        <td className="px-3 py-2">{row.source ? getAttendanceSourceLabel(row.source) : '—'}</td>
+                        <td className="px-3 py-2">{row.site_name || '—'}</td>
                         <td className="max-w-64 px-3 py-2" title={row.visit_note || undefined}>{row.visit_note || '—'}</td>
                         <td className="px-3 py-2">{row.pending_sync ? 'Pending' : 'Synced'}</td>
                       </tr>

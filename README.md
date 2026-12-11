@@ -3,6 +3,7 @@
 Yeh attendance aur HR app hai. Website Vercel par chalegi; login aur database Supabase se aayenge.
 
 [User manual](./USER_MANUAL.md)
+[Full setup guide](./FULL_SETUP_GUIDE.md)
 [Supabase account/project switch guide](./SUPABASE_ACCOUNT_SWITCH_GUIDE.md)
 
 [Google Drive connection setup](./GOOGLE_DRIVE_SETUP.md)
@@ -11,9 +12,9 @@ Yeh attendance aur HR app hai. Website Vercel par chalegi; login aur database Su
 
 ## Production setup
 
-Supabase migrations, Auth redirects, Edge Function secrets, Vercel variables, initial Super Admin, aur safe cutover ke steps [Supabase account/project switch guide](./SUPABASE_ACCOUNT_SWITCH_GUIDE.md) mein rakhe gaye hain.
+Naye setup ke liye Supabase migrations, Auth redirects, Edge Function secrets, Vercel variables aur initial Super Admin ke steps [full setup guide](./FULL_SETUP_GUIDE.md) mein hain. Existing Supabase account/project switch karne ke liye [account switch guide](./SUPABASE_ACCOUNT_SWITCH_GUIDE.md) dekhein.
 
-Is repository mein 43 ordered migrations hain; filhaal latest `20261207000400_salary_advance_ledger.sql` hai. Purane `supabase/master*.sql` bundles ko current migrations ka substitute na samjhein. Migrations ko target project ki history verify karke Supabase CLI se apply karein. Naye project par bhi purana data apne aap copy nahi hota.
+Repository ki migration list waqt ke saath badalti hai. Target project ki history verify karke Supabase CLI se pending migrations apply karein; purane `supabase/master*.sql` bundles current migrations ka substitute nahi hain. Naye project par migrations apply karne se purana data apne aap copy nahi hota.
 
 ## Local development
 
@@ -34,10 +35,10 @@ Local Supabase ke liye Docker Desktop ke saath:
 
 ```powershell
 npx supabase start
-npx supabase db reset
+npx supabase db reset --no-seed
 ```
 
-`db reset` sirf local database mita kar dobara banane ke liye hai. Cloud ya production project par ise kabhi na chalayein. Local Supabase band karne ke liye `npx supabase stop` chalayein.
+`--no-seed` local reset ke waqt repository mein configured seed file na hone par seed error se bachata hai. `db reset` sirf local database mita kar dobara banane ke liye hai. Cloud ya production project par ise kabhi na chalayein. Local Supabase band karne ke liye `npx supabase stop` chalayein.
 
 ## Secret safety
 

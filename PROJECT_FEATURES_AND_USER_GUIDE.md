@@ -146,9 +146,43 @@ Branch-scoped, time-limited/use-limited QR ko operational site par print/share k
 6. QR management mein validity/use count check karein; zaroorat par **Scan history**, **Regenerate** ya **Revoke** karein.
 7. Employee app mein sign in karke built-in QR camera/image scanner/token entry use kare. Server valid QR, branch/site, GPS aur required geofence verify karta hai.
 
-**Important:** native camera se QR kholna automatic app deep-link nahi hai. QR image device par decode ho sakti hai, lekin attendance submit karna online hota hai.
+**Important:** QR image direct `https://<APP_ORIGIN>/q/<qr_token>` link encode karti hai. Employee apne phone camera se link khol sakta hai; signed-in app ke scanner mein QR scan karne ka purana flow bhi supported hai. Har punch online validate hota hai.
 
 **Source:** [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), [`QR_ADMIN_USER_GUIDE.md`](./QR_ADMIN_USER_GUIDE.md), migration `20261130000200_enterprise_qr_attendance.sql`.
+
+#### B3A. Zero-Employee-Login Web QR + Supervisor Kiosk
+
+**Kya Hai (Feature)**
+Company Admin **Organization → Feature Controls** mein `Public Web QR + PIN punch` aur `Supervisor Kiosk mode` ko alag-alag on/off karta hai; dono default off hain. Employee row par **Allow Web QR + PIN** alag per-employee permission hai. Admin har active employee ka 4-digit PIN set ya generate/reset kar sakta hai, aur employee badge QR generate/rotate, download ya print kar sakta hai. PIN bcrypt hash aur badge SHA-256 hash server-only credential table mein rehte hain; raw credential Admin action ke baad sirf ek baar UI memory mein dikhte hain.
+
+**Direct phone-camera Web QR punch**
+1. Company/site QR employee phone camera se scan karke `/q/<qr_token>` kholein; app install ya employee Google/app sign-in ki zaroorat nahi.
+2. Employee Code + 4-digit PIN enter karein. **Remember employee code** optional hai; PIN kabhi device par save nahi hota.
+3. Current GPS allow karein. Employee par existing face verification required ho to camera selfie ke saath enrolled identity + liveness verification aur explicit punch consent bhi required hai; photo-only se attendance record nahi banta.
+4. Server QR validity, company aur employee switches, active employee, PIN lockout, site, GPS/geofence, duplicate punch aur existing face policy verify karta hai. Agla valid event automatic CHECK_IN ya CHECK_OUT hota hai.
+
+**Supervisor Kiosk**
+1. Signed-in Company Admin ya Manager **Attendance → Supervisor Kiosk → Open Kiosk Mode** khole aur active site choose kare.
+2. Employee badge continuously scan kare, ya **Code + PIN** fallback tab use kare. Fallback PIN ke liye employee ka **Allow Web QR + PIN** switch on hona chahiye.
+3. Badge same company ke active employee ka revocable token hona chahiye; branch-assigned employee sirf apni site par punch kar sakta hai. Company-wide role permission site-scoped assignment table nahi hai, isliye Company Admin/Manager apni company ke active sites par kiosk chala sakta hai.
+4. Employee ki existing GPS/geofence aur required enrolled face identity/liveness policies enforce hoti hain. Success par site, source, supervisor, event aur timestamp audit hote hain; visual/audio confirmation ke baad scanner next worker ke liye ready hota hai.
+
+**Security / setup notes:** 5 incorrect PIN attempts ke baad 15-minute employee lockout hota hai; PIN aur badge secrets frontend query mein available nahi hain. Camera/GPS ke liye HTTPS aur browser permissions chahiye. WhatsApp/in-app browser mein problem ho to menu se Chrome/Safari mein page kholein. Badge kho jaye to **Generate / rotate badge** purana token invalidate karta hai. PIN ya badge raw value dobara retrieve nahi ki ja sakti—rotate/regenerate karke nayi copy share/print karein.
+
+**Staging deployment (PowerShell):** pehle Supabase staging project link karke migration aur functions test karein. `ALLOWED_APP_ORIGINS` mein Vercel app ka exact origin/origins configure karein; production tabhi deploy karein jab staging checks pass hon.
+```powershell
+$StagingProjectRef = "your-staging-project-ref"
+$StagingAppOrigin = "https://your-staging-app.vercel.app"
+npx supabase link --project-ref $StagingProjectRef
+npx supabase secrets set "ALLOWED_APP_ORIGINS=$StagingAppOrigin"
+npx supabase db push
+npx supabase functions deploy web-qr-punch --no-verify-jwt
+npx supabase functions deploy manage-qr-credentials
+npm run build
+```
+`web-qr-punch` par JWT gateway verification disabled hai, isliye uske public Web QR requests PIN/QR validation se secure hote hain; kiosk path apna Supabase session server-side verify karta hai. Service-role key aur face-provider secrets sirf Supabase Edge Function secrets mein rahen—kabhi `VITE_` variable, Vercel frontend variable ya browser code mein nahi. Production deploy mein staging variables ko production project/domain se badlein aur pehle staging test/verification complete karein.
+
+**Source:** [`src/pages/public/PublicQrPunchPage.jsx`](./src/pages/public/PublicQrPunchPage.jsx), [`src/components/attendance/SupervisorKiosk.jsx`](./src/components/attendance/SupervisorKiosk.jsx), Edge Functions [`web-qr-punch`](./supabase/functions/web-qr-punch/index.ts) and [`manage-qr-credentials`](./supabase/functions/manage-qr-credentials/index.ts), migration [`20261211000100_zero_login_qr_attendance.sql`](./supabase/migrations/20261211000100_zero_login_qr_attendance.sql).
 
 #### B4. Admin manual attendance & regularization
 

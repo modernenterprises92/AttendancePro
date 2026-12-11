@@ -1,0 +1,139 @@
+import { createClient } from 'npm:@supabase/supabase-js@2'
+
+function allowedOrigins() {
+  return (Deno.env.get('ALLOWED_APP_ORIGINS') ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+}
+
+function headers(request: Request) {
+  const origin = request.headers.get('Origin') ?? ''
+  const allowed = allowedOrigins()
+  return {
+    'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : '',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  }
+}
+
+function response(body: Record<string, unknown>, status: number, cors: HeadersInit) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...Object.fromEntries(new Headers(cors)), 'Content-Type': 'application/json' },
+  })
+}
+
+function randomHex(bytesLength: number) {
+  const bytes = crypto.getRandomValues(new Uint8Array(bytesLength))
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function generatePin() {
+  const values = new Uint32Array(1)
+  crypto.getRandomValues(values)
+  return (values[0] % 10_000).toString().padStart(4, '0')
+}
+
+Deno.serve(async (request) => {
+  const cors = headers(request)
+  const origin = request.headers.get('Origin')
+  if (request.method === 'OPTIONS') {
+    if (!origin || !allowedOrigins().includes(origin)) return response({ error: 'Origin not allowed' }, 403, cors)
+    return new Response('ok', { headers: cors })
+  }
+  if (origin && !allowedOrigins().includes(origin)) return response({ error: 'Origin not allowed' }, 403, cors)
+  if (request.method !== 'POST') return response({ error: 'Method not allowed' }, 405, cors)
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SERVICE_ROLE_KEY')
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
+  const authorization = request.headers.get('Authorization')
+  if (!supabaseUrl || !serviceRoleKey || !anonKey) {
+    return response({ error: 'Server configuration is missing' }, 503, cors)
+  }
+  if (!authorization) return response({ error: 'Authentication required' }, 401, cors)
+
+  try {
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authorization } },
+    })
+    const { data: userResult, error: userError } = await userClient.auth.getUser()
+    if (userError || !userResult.user) return response({ error: 'Invalid session' }, 401, cors)
+
+    const rawBody = await request.text()
+    if (new TextEncoder().encode(rawBody).byteLength > 8192) {
+      return response({ error: 'Request body exceeds the allowed size' }, 413, cors)
+    }
+    let body: Record<string, unknown>
+    try {
+      body = JSON.parse(rawBody) as Record<string, unknown>
+    } catch {
+      return response({ error: 'A valid JSON request is required' }, 400, cors)
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return response({ error: 'A JSON object is required' }, 400, cors)
+    }
+    const companyId = body.company_id
+    const employeeId = body.employee_id
+    const action = body.action
+    if (
+      typeof companyId !== 'string' || !/^[0-9a-f-]{36}$/i.test(companyId) ||
+      typeof employeeId !== 'string' || !/^[0-9a-f-]{36}$/i.test(employeeId) ||
+      typeof action !== 'string'
+    ) {
+      return response({ error: 'Invalid credential request' }, 400, cors)
+    }
+
+    let rpcAction: string
+    let secret: string | null = null
+    let oneTimeValue: string | null = null
+    if (action === 'status') {
+      rpcAction = 'status'
+    } else if (action === 'generate_pin') {
+      rpcAction = 'set_pin'
+      oneTimeValue = generatePin()
+      secret = oneTimeValue
+    } else if (action === 'set_pin') {
+      if (typeof body.pin !== 'string' || !/^[0-9]{4}$/.test(body.pin)) {
+        return response({ error: 'PIN must contain exactly four digits' }, 400, cors)
+      }
+      rpcAction = 'set_pin'
+      oneTimeValue = body.pin
+      secret = body.pin
+    } else if (action === 'generate_badge') {
+      rpcAction = 'set_badge'
+      oneTimeValue = randomHex(32)
+      secret = oneTimeValue
+    } else if (action === 'revoke_badge') {
+      rpcAction = 'revoke_badge'
+    } else {
+      return response({ error: 'Unsupported credential action' }, 400, cors)
+    }
+
+    const admin = createClient(supabaseUrl, serviceRoleKey)
+    const { data, error } = await admin.rpc('manage_zero_login_qr_credentials', {
+      p_company_id: companyId,
+      p_employee_id: employeeId,
+      p_action: rpcAction,
+      p_secret: secret,
+      p_actor_user_id: userResult.user.id,
+    })
+    if (error) {
+      return response({
+        error: error.message.includes('Company admin permission')
+          ? 'Company Admin permission is required.'
+          : error.message,
+      }, error.message.includes('permission') ? 403 : 400, cors)
+    }
+
+    return response({
+      ...((data && typeof data === 'object') ? data : {}),
+      ...(action === 'generate_pin' || action === 'set_pin' ? { pin: oneTimeValue } : {}),
+      ...(action === 'generate_badge' ? { badge_token: oneTimeValue } : {}),
+    }, 200, cors)
+  } catch {
+    return response({ error: 'Unable to update attendance credentials' }, 500, cors)
+  }
+})

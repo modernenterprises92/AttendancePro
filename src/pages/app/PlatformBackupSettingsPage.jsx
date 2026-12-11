@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { getSupabaseFunctionErrorDetails } from '../../lib/functionError'
 
 const statusLabels = {
   NOT_CONNECTED: 'Not Connected',
@@ -22,6 +23,18 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? 'Not available' : date.toLocaleString()
 }
 
+async function getDriveFunctionErrorMessage(error, fallback) {
+  const details = await getSupabaseFunctionErrorDetails(error)
+  if (typeof details?.error === 'string' && details.error.trim()) {
+    const code = typeof details.code === 'string' ? ` (${details.code})` : ''
+    return `${details.error}${code}`
+  }
+  if (/non-2xx status code/i.test(error?.message ?? '')) {
+    return `${fallback} Check Supabase Edge Function logs for google-drive-oauth.`
+  }
+  return error?.message || fallback
+}
+
 export default function PlatformBackupSettingsPage() {
   const [searchParams] = useSearchParams()
   const [connection, setConnection] = useState(null)
@@ -35,7 +48,10 @@ export default function PlatformBackupSettingsPage() {
       body: { action: 'status' },
     })
     if (invokeError) {
-      setError(invokeError.message || 'Unable to load Google Drive connection status.')
+      setError(await getDriveFunctionErrorMessage(
+        invokeError,
+        'Unable to load Google Drive connection status.',
+      ))
       return
     }
     if (data?.error) {
@@ -65,13 +81,14 @@ export default function PlatformBackupSettingsPage() {
     setBusyAction('')
 
     if (invokeError) {
-      setError(invokeError.message || `Unable to ${action} Google Drive.`)
-      if (action !== 'start') await loadConnection()
+      setError(await getDriveFunctionErrorMessage(
+        invokeError,
+        `Unable to ${action} Google Drive.`,
+      ))
       return
     }
     if (data?.error) {
       setError(data.error)
-      if (action !== 'start') await loadConnection()
       return
     }
 

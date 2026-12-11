@@ -86,6 +86,14 @@ Supabase Dashboard se deploy kar rahe hon to is function ke liye **Verify JWT** 
 5. **Disconnect Google Drive** se access revoke karke locally stored token hata dein. Google revocation confirm na kar paye tab bhi app local token hata dega aur warning dikhayega.
 6. Jaanch karein ki non-Super Admin status dekh, connect, test ya disconnect na kar sake.
 
+## Agar “Edge Function returned a non-2xx status code” aaye
+
+1. Supabase Dashboard > **Edge Functions > `google-drive-oauth` > Logs** mein latest request ka error dekhein. App ab response ka safe error code/message dikhata hai; access tokens aur secret values kabhi share na karein.
+2. `FUNCTION_NOT_FOUND` ya deployment error ho to wahi Supabase project verify karke function deploy karein. Database schema missing ho to pehle migration history verify karein aur reviewed migration apply karein.
+3. `NOT_CONFIGURED` aaye to function secrets mein `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GOOGLE_TOKEN_ENCRYPTION_KEY`, aur `ALLOWED_APP_ORIGINS` check karein. Redirect URI dono jagah bilkul same ho; allowed origin Vercel URL ho, bina path ya trailing slash ke; encryption key Base64 mein exactly 32 bytes decode honi chahiye.
+4. `SUPER_ADMIN_REQUIRED` aaye to Super Admin account se sign in karein. Google consent/callback error ho to OAuth consent screen ka test-user access, Google Drive API enablement, aur authorized redirect URI check karein.
+5. Secrets ya migration badalne ke baad page reload karke dobara try karein. **Test Connection** tabhi chalega jab pehle account Connected ho.
+
 ## Verification status aur limitations
 
 - Implementation ke baad frontend build aur lint checks chalane chahiye.

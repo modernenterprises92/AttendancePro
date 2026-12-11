@@ -6,6 +6,7 @@ import { useAuth } from '../../context/useAuth'
 import CenteredMessageDialog from '../../components/CenteredMessageDialog'
 import OfflineStatus from '../../components/pwa/OfflineStatus'
 import TeamAttendanceManager from '../../components/attendance/TeamAttendanceManager'
+import SupervisorKiosk from '../../components/attendance/SupervisorKiosk'
 import EmployeeAttendanceSlip from '../../components/attendance/EmployeeAttendanceSlip'
 import {
   getBlockedAttendanceEvents,
@@ -15,6 +16,18 @@ import {
   markAttendanceEventSyncFailed,
   queueOfflineAttendance,
 } from '../../lib/offlineAttendanceQueue'
+
+function getAttendanceQrToken(value) {
+  const text = value.trim()
+  if (/^[a-f0-9]{64}$/i.test(text)) return text
+  try {
+    const url = new URL(text)
+    const match = url.pathname.match(/^\/q\/([a-f0-9]{64})\/?$/i)
+    return match?.[1] ?? null
+  } catch {
+    return null
+  }
+}
 
 function dateTimePartsInZone(date, timeZone) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -514,8 +527,8 @@ export default function AttendancePage() {
           audio: false,
         }, qrVideoRef.current, (result) => {
           if (!active || !result) return
-          const scannedToken = result.getText().trim()
-          if (!/^[a-f0-9]{64}$/i.test(scannedToken)) {
+          const scannedToken = getAttendanceQrToken(result.getText())
+          if (!scannedToken) {
             setQrScannerError('This QR code is not an Attendance Pro token.')
             return
           }
@@ -552,8 +565,8 @@ export default function AttendancePage() {
       const { BrowserQRCodeReader } = await import('@zxing/browser')
       const reader = new BrowserQRCodeReader()
       const result = await reader.decodeFromImageUrl(imageUrl)
-      const scannedToken = result.getText().trim()
-      if (!/^[a-f0-9]{64}$/i.test(scannedToken)) {
+      const scannedToken = getAttendanceQrToken(result.getText())
+      if (!scannedToken) {
         setQrScannerError('The selected image does not contain a valid Attendance Pro QR token.')
         return
       }
@@ -1184,12 +1197,19 @@ export default function AttendancePage() {
 
   function printGeneratedQr() {
     if (!qrCanvasRef.current) return
-    const popup = window.open('', '_blank', 'noopener,noreferrer')
+    const popup = window.open('', '_blank')
     if (!popup) return
+    const qrName = String(generatedQr?.name || 'Attendance QR').replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    })[character])
     popup.document.write(`
-      <html><head><title>${generatedQr?.name || 'Attendance QR'}</title></head>
+      <html><head><title>${qrName}</title></head>
       <body style="font-family:Arial;text-align:center;padding:32px">
-        <h1>${generatedQr?.name || 'Attendance QR'}</h1>
+        <h1>${qrName}</h1>
         <img src="${qrCanvasRef.current.toDataURL('image/png')}" style="width:320px;height:320px" />
         <p>Valid: ${generatedQr?.validFrom ? new Date(generatedQr.validFrom).toLocaleString() : ''}</p>
         <p>Expires: ${generatedQr?.expiresAt ? new Date(generatedQr.expiresAt).toLocaleString() : ''}</p>
@@ -1686,6 +1706,8 @@ export default function AttendancePage() {
           />
         )}
 
+        {canManageAttendance && companyId && <SupervisorKiosk companyId={companyId} />}
+
         {(error || locationError || qrScannerError || selfieCameraError || syncMessage) && (
           <CenteredMessageDialog
             message={error || locationError || qrScannerError || selfieCameraError || syncMessage}
@@ -1836,7 +1858,7 @@ export default function AttendancePage() {
             {generatedQr && (
               <div className="mt-5 flex flex-wrap items-start gap-5">
                 <div className="rounded-xl bg-white p-3">
-                  <QRCodeCanvas ref={qrCanvasRef} value={generatedQr.token} size={220} level="M" includeMargin />
+                  <QRCodeCanvas ref={qrCanvasRef} value={`${window.location.origin}/q/${generatedQr.token}`} size={220} level="M" includeMargin />
                 </div>
                 <div className="max-w-md">
                   <p className="font-semibold">{generatedQr.name}</p>
@@ -1849,7 +1871,7 @@ export default function AttendancePage() {
                     <button type="button" onClick={printGeneratedQr} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Print</button>
                     {navigator.share && <button type="button" onClick={shareGeneratedQr} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Share</button>}
                   </div>
-                  <code className="mt-3 block break-all rounded bg-slate-950 p-2 text-xs text-slate-300">{generatedQr.token}</code>
+                  <a href={`${window.location.origin}/q/${generatedQr.token}`} className="mt-3 block break-all rounded bg-slate-950 p-2 text-xs text-cyan-300 underline">{`${window.location.origin}/q/${generatedQr.token}`}</a>
                 </div>
               </div>
             )}

@@ -11,7 +11,11 @@ node_modules
 dist
 dist-ssr
 *.local
+.env
+.env.*
+!.env.example
 supabase/.temp/
+supabase/.branches/
 dev-dist/
 
 # Editor directories and files

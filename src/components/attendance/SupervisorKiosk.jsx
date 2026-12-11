@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
+import { isZeroLoginQrSchemaError, ZERO_LOGIN_QR_MIGRATION_NOTICE } from '../../lib/zeroLoginQrSchema'
 
 function getLocation() {
   return new Promise((resolve) => {
@@ -34,8 +35,8 @@ function playConfirmation() {
 }
 
 export default function SupervisorKiosk({ companyId }) {
-  const { activeMembership } = useAuth()
-  const authorizedRole = ['COMPANY_ADMIN', 'MANAGER'].includes(activeMembership?.role)
+  const { activeMembership, isSuperAdmin } = useAuth()
+  const authorizedRole = isSuperAdmin || ['COMPANY_ADMIN', 'MANAGER', 'OWNER', 'ADMIN'].includes(activeMembership?.role)
   const [enabled, setEnabled] = useState(false)
   const [branches, setBranches] = useState([])
   const [siteId, setSiteId] = useState('')
@@ -60,6 +61,8 @@ export default function SupervisorKiosk({ companyId }) {
   useEffect(() => {
     let active = true
     if (!companyId || !authorizedRole || !supabase) return undefined
+    setEnabled(false)
+    setError('')
     Promise.all([
       supabase.from('company_settings')
         .select('allow_supervisor_kiosk_mode')
@@ -72,16 +75,25 @@ export default function SupervisorKiosk({ companyId }) {
         .order('name'),
     ]).then(([featureResult, branchResult]) => {
       if (!active) return
-      if (featureResult.error) setError(featureResult.error.message)
-      else setEnabled(featureResult.data?.allow_supervisor_kiosk_mode === true)
+      if (featureResult.error) {
+        setError(isZeroLoginQrSchemaError(featureResult.error)
+          ? ZERO_LOGIN_QR_MIGRATION_NOTICE
+          : featureResult.error.message)
+      } else if (!featureResult.data) {
+        setError(ZERO_LOGIN_QR_MIGRATION_NOTICE)
+      } else if (typeof featureResult.data.allow_supervisor_kiosk_mode !== 'boolean') {
+        setError(ZERO_LOGIN_QR_MIGRATION_NOTICE)
+      } else {
+        setEnabled(featureResult.data.allow_supervisor_kiosk_mode === true)
+      }
       if (branchResult.error) setError(branchResult.error.message)
       else {
         setBranches(branchResult.data ?? [])
-        if (!siteId && branchResult.data?.length) setSiteId(branchResult.data[0].id)
+        if (branchResult.data?.length) setSiteId((current) => current || branchResult.data[0].id)
       }
     })
     return () => { active = false }
-  }, [authorizedRole, companyId, siteId])
+  }, [authorizedRole, companyId])
 
   const clearResult = useCallback(() => {
     setMessage('')
@@ -286,13 +298,21 @@ export default function SupervisorKiosk({ companyId }) {
     }
   }
 
-  if (!authorizedRole || !enabled) return null
+  if (!authorizedRole || !companyId) return null
+  if (!enabled) {
+    return error ? (
+      <div role="alert" className="mt-6 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">
+        <p className="font-semibold">Supervisor Kiosk Scanner unavailable</p>
+        <p className="mt-1">{error}</p>
+      </div>
+    ) : null
+  }
 
   return (
     <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold">Supervisor Kiosk</h2>
+          <h2 className="text-xl font-semibold">Supervisor Kiosk Scanner</h2>
           <p className="mt-1 text-sm text-slate-400">Scan employee badges or use Code + PIN. Site and employee company scope are checked on the server.</p>
         </div>
         {!open && (

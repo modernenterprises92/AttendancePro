@@ -12,7 +12,7 @@ Login ke baad account ke active company membership aur role ke hisaab se pages d
 
 | Role | Kya kar sakta hai | Kya role nahi hai / limitation |
 |---|---|---|
-| **Super Admin** | Platform-wide company applications, companies, subscription plans aur **Backup settings** manage kar sakta hai. Google Drive connection `AttendancePro_Backups` folder ke liye hai. | Current UI se manual JSON/database backup, `Backup Now to Drive`, scheduled backup, ya restore nahi chalta. |
+| **Super Admin** | Platform-wide company applications, companies, subscription plans aur **Backup settings** manage kar sakta hai. Active company selector se company choose karke **Organization** aur **Attendance** ke QR/Kiosk controls bhi manage kar sakta hai. Google Drive connection `AttendancePro_Backups` folder ke liye hai. | Current UI se manual JSON/database backup, `Backup Now to Drive`, scheduled backup, ya restore nahi chalta. |
 | **Company Admin** | Apni company ke **Organization**, feature switches, branches/sites, employee profiles, PIN/badges, attendance QR, leave policies, payroll/advances, reports aur subscription manage karta hai. | Sirf apni company ka data manage karta hai. |
 | **Manager** | Apni company mein attendance/leave review aur approval, aur company setting ON hone par kiosk operate kar sakta hai. | App mein alag `SUPERVISOR` role nahi hai. Manager ke paas Company Admin ke Organization, Payroll, Reports aur Subscription pages ka access nahi hota. |
 | **Employee / Field Staff** | Login ke saath apni attendance, leave aur locked payslips dekh sakta hai. Company/site QR se bina employee app login ke bhi punch kar sakta hai. | Bina login wala web QR flow **Employee Code + 4-digit PIN** maangta hai; PIN ya QR ko public group mein share na karein. |
@@ -33,11 +33,11 @@ Login ke baad account ke active company membership aur role ke hisaab se pages d
 #### Company aur employee settings
 
 1. **Organization** page mein **Branches** tab se har site/branch banayein. Zaroorat ke mutabik **Geofences** tab mein site ka location aur radius configure karein.
-2. **Feature Controls** mein required switches ON karein:
+2. Organization page ke **Zero-Login QR & Kiosk Attendance Settings** card mein required switches ON karein:
    - **QR attendance** — QR punch ke liye.
    - **Public Web QR + PIN punch** — bina employee login ke phone-camera web punch ke liye.
    - **Supervisor Kiosk mode** — signed-in admin/manager kiosk ke liye.
-   Switch badalne ke baad **Save feature controls** dabayein. Company-level switch OFF ho to employee permission ON karne se bhi us mode ka access nahi milta.
+   Card **Organization** page ke top par dikhta hai; switch badalne ke baad **Save feature controls** dabayein. Company-level switch OFF ho to employee permission ON karne se bhi us mode ka access nahi milta.
 3. **Employees** tab mein employee ka **Employee code**, **Full name**, email (agar login linking chahiye), status aur **Branch** set karein. Employee record mein ek hi `Branch` field hai—ek worker ko ek waqt mein multiple branches assign karne ka UI nahi hai.
 4. Employee row par **Allow Web QR + PIN (also gates kiosk Code + PIN)** ON karein jab employee ko PIN-based web punch ya kiosk fallback dena ho.
 5. **Set PIN** se apna 4-digit PIN enter karein, ya **Generate / reset PIN** se naya PIN banayein. PIN screen par sirf issue/reset ke waqt dikhaya jata hai; employee ko securely de dein. PIN bhoolne par admin reset kare.

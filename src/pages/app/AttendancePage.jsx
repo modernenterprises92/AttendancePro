@@ -8,6 +8,7 @@ import OfflineStatus from '../../components/pwa/OfflineStatus'
 import TeamAttendanceManager from '../../components/attendance/TeamAttendanceManager'
 import SupervisorKiosk from '../../components/attendance/SupervisorKiosk'
 import EmployeeAttendanceSlip from '../../components/attendance/EmployeeAttendanceSlip'
+import { isZeroLoginQrSchemaError, ZERO_LOGIN_QR_MIGRATION_NOTICE } from '../../lib/zeroLoginQrSchema'
 import {
   getBlockedAttendanceEvents,
   getPendingAttendanceEvents,
@@ -120,11 +121,13 @@ function createIdempotencyKey() {
 }
 
 export default function AttendancePage() {
-  const { activeMembership, employeeLinkStatus, user, memberships, selectCompany } = useAuth()
-  const companyId = activeMembership?.company_id
+  const { activeMembership, activeCompany, activeCompanyId, isSuperAdmin, employeeLinkStatus, user, memberships, selectCompany } = useAuth()
+  const companyId = activeCompanyId
   const userId = user?.id
-  const isCompanyAdmin = activeMembership?.role === 'COMPANY_ADMIN'
-  const canManageAttendance = ['COMPANY_ADMIN', 'MANAGER'].includes(activeMembership?.role)
+  const role = activeMembership?.role
+  const isCompanyAdmin = isSuperAdmin || ['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(role)
+  const canManageAttendance = isSuperAdmin || ['COMPANY_ADMIN', 'MANAGER', 'OWNER', 'ADMIN'].includes(role)
+  const [schemaNotice, setSchemaNotice] = useState('')
   const [attendanceLoading, setAttendanceLoading] = useState(true)
   const [employeeId, setEmployeeId] = useState(null)
   const [todayRecord, setTodayRecord] = useState(null)
@@ -385,7 +388,7 @@ export default function AttendancePage() {
         .limit(200),
       supabase
         .from('company_settings')
-        .select('timezone')
+        .select('timezone,allow_web_qr_pin_punch,allow_supervisor_kiosk_mode')
         .eq('company_id', companyId)
         .maybeSingle(),
     ])
@@ -393,15 +396,24 @@ export default function AttendancePage() {
     else setQrBranches(branchesResult.data ?? [])
     if (qrResult.error) setError(qrResult.error.message)
     else setQrRecords(qrResult.data ?? [])
-    if (settingsResult.error) setError(settingsResult.error.message)
-    else {
+    if (settingsResult.error) {
+      if (isZeroLoginQrSchemaError(settingsResult.error)) setSchemaNotice(ZERO_LOGIN_QR_MIGRATION_NOTICE)
+      setError(settingsResult.error.message)
+    } else if (
+      !settingsResult.data
+      || typeof settingsResult.data.allow_web_qr_pin_punch !== 'boolean'
+      || typeof settingsResult.data.allow_supervisor_kiosk_mode !== 'boolean'
+    ) {
+      setSchemaNotice(ZERO_LOGIN_QR_MIGRATION_NOTICE)
+    } else {
+      setSchemaNotice('')
       const nextTimezone = settingsResult.data?.timezone || 'UTC'
       setCompanyTimezone(nextTimezone)
       if (!qrValidFromTouched.current) {
         setQrValidFrom(dateTimeInputInZone(new Date(), nextTimezone))
       }
     }
-  }, [companyId, isCompanyAdmin])
+  }, [companyId, isCompanyAdmin, isSuperAdmin])
 
   useEffect(() => {
     attendanceLoadSequenceRef.current += 1
@@ -1695,6 +1707,15 @@ export default function AttendancePage() {
       <div className="mx-auto max-w-4xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">My attendance</p>
         <h1 className="mt-2 text-3xl font-bold">Attendance</h1>
+        {isSuperAdmin && activeCompany && (
+          <p className="mt-2 text-sm text-slate-400">Managing attendance for {activeCompany.name}.</p>
+        )}
+        {schemaNotice && (
+          <div role="alert" className="mt-5 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">
+            <p className="font-semibold">Database migration required</p>
+            <p className="mt-1">{schemaNotice}</p>
+          </div>
+        )}
 
         {canManageAttendance && (
           <TeamAttendanceManager
@@ -1732,7 +1753,7 @@ export default function AttendancePage() {
                 <h2 className="text-xl font-semibold">Company attendance QR</h2>
                 <p className="mt-1 text-sm text-slate-400">Create, download, print, revoke and regenerate authorized attendance QR codes.</p>
               </div>
-              {memberships.length > 1 && (
+              {!isSuperAdmin && memberships.filter((membership) => membership.role === 'COMPANY_ADMIN').length > 1 && (
                 <label className="text-sm">Company
                   <select
                     value={companyId}

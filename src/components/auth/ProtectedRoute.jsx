@@ -28,7 +28,10 @@ export function ProtectedRoute({ roles = null, superAdmin = false }) {
   }
 
   if (roles?.length && !isSuperAdmin) {
-    if (!roles.includes(activeMembership?.role)) {
+    const membershipRole = ['OWNER', 'ADMIN'].includes(activeMembership?.role)
+      ? 'COMPANY_ADMIN'
+      : activeMembership?.role
+    if (!roles.includes(membershipRole)) {
       return <Navigate to="/app" replace />
     }
   }

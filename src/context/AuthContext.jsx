@@ -31,6 +31,7 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [memberships, setMemberships] = useState([])
+  const [companies, setCompanies] = useState([])
   const [isSuperAdmin, setIsSuperAdmin] = useState(false)
   const [employeeLinkStatus, setEmployeeLinkStatus] = useState('')
   const [authorizationError, setAuthorizationError] = useState('')
@@ -47,6 +48,7 @@ export function AuthProvider({ children }) {
       return {
         profile: null,
         memberships: [],
+        companies: [],
         isSuperAdmin: false,
         employeeLinkStatus: '',
         authorizationError: '',
@@ -59,7 +61,7 @@ export function AuthProvider({ children }) {
       const linkPromise = linkEmployee
         ? supabase.rpc('link_employee_account').abortSignal(controller.signal)
         : Promise.resolve({ data: null, error: null })
-      const [linkResult, profileResult, membershipResult, platformResult] = await Promise.all([
+      const [linkResult, profileResult, membershipResult, platformResult, companyResult] = await Promise.all([
         linkPromise,
         supabase.from('profiles').select('*').eq('id', userId).maybeSingle().abortSignal(controller.signal),
         supabase
@@ -74,6 +76,12 @@ export function AuthProvider({ children }) {
           .eq('user_id', userId)
           .maybeSingle()
           .abortSignal(controller.signal),
+        supabase
+          .from('companies')
+          .select('id,name,slug,status,timezone')
+          .eq('status', 'ACTIVE')
+          .order('name')
+          .abortSignal(controller.signal),
       ])
       const { data: linkStatus, error: linkError } = linkResult
 
@@ -81,13 +89,20 @@ export function AuthProvider({ children }) {
         profileResult.error && `Profile: ${profileResult.error.message}`,
         membershipResult.error && `Company memberships: ${membershipResult.error.message}`,
         platformResult.error && `Platform role: ${platformResult.error.message}`,
+        companyResult.error && `Company list: ${companyResult.error.message}`,
       ].filter(Boolean)
+
+      const memberships = membershipResult.error
+        ? []
+        : [...(membershipResult.data ?? [])].sort((a, b) => a.joined_at.localeCompare(b.joined_at))
+      const companies = companyResult.error
+        ? memberships.map((membership) => membership.companies).filter(Boolean)
+        : companyResult.data ?? []
 
       return {
         profile: profileResult.error ? null : profileResult.data,
-        memberships: membershipResult.error
-          ? []
-          : [...(membershipResult.data ?? [])].sort((a, b) => a.joined_at.localeCompare(b.joined_at)),
+        memberships,
+        companies,
         isSuperAdmin: !platformResult.error && platformResult.data?.role === 'SUPER_ADMIN',
         employeeLinkStatus: linkEmployee
           ? linkError ? `ERROR: ${linkError.message}` : linkStatus ?? ''
@@ -102,6 +117,7 @@ export function AuthProvider({ children }) {
   const applyAuthorization = useCallback((authorization) => {
     setProfile(authorization.profile)
     setMemberships(authorization.memberships)
+    setCompanies(authorization.companies ?? [])
     setIsSuperAdmin(authorization.isSuperAdmin)
     if (authorization.employeeLinkStatus !== undefined) {
       setEmployeeLinkStatus(authorization.employeeLinkStatus)
@@ -136,6 +152,7 @@ export function AuthProvider({ children }) {
         authorizationUserRef.current = null
         setProfile(null)
         setMemberships([])
+        setCompanies([])
         setIsSuperAdmin(false)
         setEmployeeLinkStatus('')
         setAuthorizationError('')
@@ -144,6 +161,7 @@ export function AuthProvider({ children }) {
         authorizationUserRef.current = null
         setProfile(null)
         setMemberships([])
+        setCompanies([])
         setIsSuperAdmin(false)
         setEmployeeLinkStatus('')
         setAuthorizationError('')
@@ -348,13 +366,20 @@ export function AuthProvider({ children }) {
     await clearAttendanceEvents(userId)
   }, [session])
 
+  const selectedCompanyId = selectedCompanyByUser[userId]
+  const activeCompanyId = companies.some((company) => company.id === selectedCompanyId)
+    ? selectedCompanyId
+    : memberships[0]?.company_id ?? null
+  const activeCompany = companies.find((company) => company.id === activeCompanyId)
+    ?? memberships.find((membership) => membership.company_id === activeCompanyId)?.companies
+    ?? null
   const activeMembership = memberships.find(
-    (membership) => membership.company_id === selectedCompanyByUser[userId],
-  ) ?? memberships[0] ?? null
+    (membership) => membership.company_id === activeCompanyId,
+  ) ?? null
   const selectCompany = useCallback((companyId) => {
-    if (!userId || !memberships.some((membership) => membership.company_id === companyId)) return
+    if (!userId || !companies.some((company) => company.id === companyId)) return
     setSelectedCompanyByUser((current) => ({ ...current, [userId]: companyId }))
-  }, [memberships, userId])
+  }, [companies, userId])
 
   const value = useMemo(
     () => ({
@@ -362,7 +387,10 @@ export function AuthProvider({ children }) {
       user: session?.user ?? null,
       profile,
       memberships,
+      companies,
       activeMembership,
+      activeCompany,
+      activeCompanyId,
       isSuperAdmin,
       employeeLinkStatus,
       authorizationError,
@@ -382,7 +410,10 @@ export function AuthProvider({ children }) {
       session,
       profile,
       memberships,
+      companies,
       activeMembership,
+      activeCompany,
+      activeCompanyId,
       isSuperAdmin,
       employeeLinkStatus,
       authorizationError,

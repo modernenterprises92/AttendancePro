@@ -4,6 +4,7 @@ import { getSupabaseFunctionErrorDetails, getSupabaseFunctionErrorMessage } from
 import { useAuth } from '../../context/useAuth'
 import CenteredMessageDialog from '../../components/CenteredMessageDialog'
 import { QRCodeCanvas } from 'qrcode.react'
+import { isZeroLoginQrSchemaError, ZERO_LOGIN_QR_MIGRATION_NOTICE } from '../../lib/zeroLoginQrSchema'
 
 const tabs = [
   { id: 'branches', label: 'Branches' },
@@ -15,9 +16,10 @@ const tabs = [
 ]
 
 export default function OrganizationPage() {
-  const { activeMembership } = useAuth()
-  const companyId = activeMembership?.company_id
-  const isCompanyAdmin = activeMembership?.role === 'COMPANY_ADMIN'
+  const { activeMembership, activeCompany, activeCompanyId, isSuperAdmin } = useAuth()
+  const companyId = activeCompanyId
+  const isCompanyAdmin = ['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(activeMembership?.role)
+  const canManageCompany = isCompanyAdmin || isSuperAdmin
   const [tab, setTab] = useState('employees')
   const [rows, setRows] = useState([])
   const [branches, setBranches] = useState([])
@@ -25,6 +27,8 @@ export default function OrganizationPage() {
   const [designations, setDesignations] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [schemaNotice, setSchemaNotice] = useState('')
+  const [featuresReady, setFeaturesReady] = useState(false)
   const [success, setSuccess] = useState('')
   const [query, setQuery] = useState('')
   const [editingRow, setEditingRow] = useState(null)
@@ -57,6 +61,13 @@ export default function OrganizationPage() {
   const enrollmentSubmitLockRef = useRef(false)
   const geofenceLatitudeRef = useRef(null)
   const geofenceLongitudeRef = useRef(null)
+  const orgLoadSequenceRef = useRef(0)
+
+  const reportSchemaError = useCallback((errorValue) => {
+    if (!isZeroLoginQrSchemaError(errorValue)) return false
+    setSchemaNotice(ZERO_LOGIN_QR_MIGRATION_NOTICE)
+    return true
+  }, [])
 
   function useCurrentGeofenceLocation() {
     if (!navigator.geolocation) {
@@ -303,14 +314,26 @@ export default function OrganizationPage() {
 
   const loadFeatures = useCallback(async () => {
     if (!companyId) return
+    setFeaturesReady(false)
     const { data, error: settingsError } = await supabase
       .from('company_settings')
       .select('face_enrollment_enabled,face_verification_enabled,gps_attendance_enabled,geofencing_enabled,qr_attendance_enabled,remote_attendance_enabled,allow_web_qr_pin_punch,allow_supervisor_kiosk_mode')
       .eq('company_id', companyId)
       .maybeSingle()
-    if (settingsError) setError(settingsError.message)
-    else if (data) setFeatures(data)
-  }, [companyId])
+    if (settingsError) {
+      if (!reportSchemaError(settingsError)) setError(settingsError.message)
+      return
+    }
+    if (data) {
+      setFeatures(data)
+      const hasZeroLoginColumns = typeof data.allow_web_qr_pin_punch === 'boolean'
+        && typeof data.allow_supervisor_kiosk_mode === 'boolean'
+      setFeaturesReady(hasZeroLoginColumns)
+      setSchemaNotice(hasZeroLoginColumns ? '' : ZERO_LOGIN_QR_MIGRATION_NOTICE)
+    } else {
+      setError('Company settings were not found for the active company.')
+    }
+  }, [companyId, reportSchemaError])
 
   async function saveFeatures(event) {
     event.preventDefault()
@@ -326,6 +349,7 @@ export default function OrganizationPage() {
       p_remote_attendance_enabled: features.remote_attendance_enabled,
     })
     if (saveError) {
+      reportSchemaError(saveError)
       setError(saveError.message)
       return
     }
@@ -334,7 +358,10 @@ export default function OrganizationPage() {
       p_allow_web_qr_pin_punch: features.allow_web_qr_pin_punch,
       p_allow_supervisor_kiosk_mode: features.allow_supervisor_kiosk_mode,
     })
-    if (qrSaveError) setError(qrSaveError.message)
+    if (qrSaveError) {
+      reportSchemaError(qrSaveError)
+      setError(qrSaveError.message)
+    }
     else setSuccess('Company attendance features saved.')
   }
 
@@ -352,6 +379,7 @@ export default function OrganizationPage() {
 
   async function loadRows(nextTab = tab) {
     if (!companyId) return
+    const requestSequence = orgLoadSequenceRef.current
     if (nextTab === 'features') {
       await loadFeatures()
       return
@@ -375,13 +403,33 @@ export default function OrganizationPage() {
       .eq('company_id', companyId)
       .order(nextTab === 'employees' ? 'full_name' : 'name')
 
-    if (loadError) setError(loadError.message)
-    else setRows(data ?? [])
+    if (requestSequence !== orgLoadSequenceRef.current) return
+    if (loadError) {
+      reportSchemaError(loadError)
+      setError(loadError.message)
+    } else {
+      if (nextTab === 'employees' && data?.some((row) => typeof row.allow_web_qr_pin !== 'boolean')) {
+        setSchemaNotice(ZERO_LOGIN_QR_MIGRATION_NOTICE)
+      }
+      setRows(data ?? [])
+    }
     setLoading(false)
   }
 
   useEffect(() => {
-    if (!companyId) return
+    const requestSequence = ++orgLoadSequenceRef.current
+    let active = true
+    setRows([])
+    setBranches([])
+    setDepartments([])
+    setDesignations([])
+    setLoading(Boolean(companyId && tab !== 'features'))
+    setFeaturesReady(false)
+    setSchemaNotice('')
+    if (!companyId) {
+      setLoading(false)
+      return () => { active = false }
+    }
 
     Promise.all([
       supabase.from('company_branches').select('id,name,code,address,is_active').eq('company_id', companyId).order('name'),
@@ -392,15 +440,25 @@ export default function OrganizationPage() {
         .eq('company_id', companyId)
         .maybeSingle(),
     ]).then(([branchResult, departmentResult, designationResult, featureResult]) => {
+      if (!active || requestSequence !== orgLoadSequenceRef.current) return
       setBranches(branchResult.data ?? [])
       setDepartments(departmentResult.data ?? [])
       setDesignations(designationResult.data ?? [])
-      if (featureResult.error) setError(featureResult.error.message)
-      else if (featureResult.data) setFeatures(featureResult.data)
+      if (featureResult.error) {
+        if (!reportSchemaError(featureResult.error)) setError(featureResult.error.message)
+      } else if (featureResult.data) {
+        setFeatures(featureResult.data)
+        const hasZeroLoginColumns = typeof featureResult.data.allow_web_qr_pin_punch === 'boolean'
+          && typeof featureResult.data.allow_supervisor_kiosk_mode === 'boolean'
+        setFeaturesReady(hasZeroLoginColumns)
+        if (!hasZeroLoginColumns) setSchemaNotice(ZERO_LOGIN_QR_MIGRATION_NOTICE)
+      } else {
+        setSchemaNotice('Company settings are unavailable for this company. Verify company setup and Supabase migrations.')
+      }
     })
 
     if (tab === 'features') {
-      return
+      return () => { active = false }
     }
     const table = tab === 'branches' ? 'company_branches' : tab
     const select = tab === 'employees'
@@ -417,8 +475,16 @@ export default function OrganizationPage() {
       .eq('company_id', companyId)
       .order(tab === 'employees' ? 'full_name' : 'name')
       .then(({ data, error: loadError }) => {
-        if (loadError) setError(loadError.message)
-        else setRows(data ?? [])
+        if (!active || requestSequence !== orgLoadSequenceRef.current) return
+        if (loadError) {
+          reportSchemaError(loadError)
+          setError(loadError.message)
+        } else {
+          if (tab === 'employees' && data?.some((row) => typeof row.allow_web_qr_pin !== 'boolean')) {
+            setSchemaNotice(ZERO_LOGIN_QR_MIGRATION_NOTICE)
+          }
+          setRows(data ?? [])
+        }
         setLoading(false)
       })
     if (tab === 'geofences') {
@@ -428,6 +494,7 @@ export default function OrganizationPage() {
         .eq('is_active', true)
         .order('name')
         .then(({ data, error: branchError }) => {
+          if (!active || requestSequence !== orgLoadSequenceRef.current) return
           if (branchError) setError(branchError.message)
           else setGeofenceBranches(data ?? [])
         })
@@ -439,11 +506,13 @@ export default function OrganizationPage() {
         .eq('is_active', true)
         .order('name')
         .then(({ data, error: geofenceError }) => {
+          if (!active || requestSequence !== orgLoadSequenceRef.current) return
           if (geofenceError) setError(geofenceError.message)
           else setAssignedGeofences(data ?? [])
         })
     }
-  }, [companyId, tab, isCompanyAdmin, loadFeatures])
+    return () => { active = false }
+  }, [companyId, tab, loadFeatures, reportSchemaError])
 
   async function addRow(event) {
     event.preventDefault()
@@ -644,9 +713,11 @@ export default function OrganizationPage() {
       p_enabled: enabled,
     })
     if (updateError) {
+      reportSchemaError(updateError)
       setError(updateError.message)
       return
     }
+    setSchemaNotice('')
     setSuccess(`Web QR + PIN access ${enabled ? 'enabled' : 'disabled'} for ${row.full_name}.`)
     await loadRows('employees')
   }
@@ -663,7 +734,9 @@ export default function OrganizationPage() {
       },
     })
     if (result.error) {
-      setError(await getSupabaseFunctionErrorMessage(result.error))
+      const message = await getSupabaseFunctionErrorMessage(result.error)
+      reportSchemaError(message)
+      setError(message)
       setCredentialBusy('')
       return
     }
@@ -675,7 +748,7 @@ export default function OrganizationPage() {
         type: 'badge',
         employee: row,
         token: result.data?.badge_token,
-        companyName: activeMembership?.companies?.name || 'Attendance Pro',
+        companyName: activeCompany?.name || 'Attendance Pro',
       })
       if (!result.data?.badge_token) setError('Badge was generated but the one-time print token was not returned.')
     } else if (action === 'revoke_badge') {
@@ -794,6 +867,60 @@ export default function OrganizationPage() {
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Company administration</p>
         <h1 className="mt-2 text-3xl font-bold">Organization</h1>
 
+        {schemaNotice && (
+          <div role="alert" className="mt-5 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">
+            <p className="font-semibold">Database migration required</p>
+            <p className="mt-1">{schemaNotice}</p>
+          </div>
+        )}
+
+        {canManageCompany && companyId && (
+          <section className="mt-6 rounded-xl border border-cyan-800 bg-slate-900 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-semibold">Zero-Login QR &amp; Kiosk Attendance Settings</h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  {activeCompany?.name || 'Active company'} — company-wide attendance methods. Employee-level access is managed in Employees.
+                </p>
+              </div>
+              <span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">
+                {featuresReady ? 'Settings loaded' : 'Loading settings…'}
+              </span>
+            </div>
+            <form onSubmit={saveFeatures} className="mt-5 grid gap-3 sm:grid-cols-2">
+              <label className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-950 p-4">
+                <input
+                  type="checkbox"
+                  checked={features.allow_web_qr_pin_punch}
+                  disabled={!featuresReady}
+                  onChange={(event) => setFeatures((current) => ({ ...current, allow_web_qr_pin_punch: event.target.checked }))}
+                />
+                <span>
+                  <span className="block font-medium">Allow No-Login Web QR Punch (Employee Code + 4-Digit PIN)</span>
+                  <span className="mt-1 block text-xs text-slate-400">Workers scan the company/site QR with a phone camera. GPS, geofence, and required face checks still apply.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-950 p-4">
+                <input
+                  type="checkbox"
+                  checked={features.allow_supervisor_kiosk_mode}
+                  disabled={!featuresReady}
+                  onChange={(event) => setFeatures((current) => ({ ...current, allow_supervisor_kiosk_mode: event.target.checked }))}
+                />
+                <span>
+                  <span className="block font-medium">Allow Supervisor Kiosk QR Badge Scanner</span>
+                  <span className="mt-1 block text-xs text-slate-400">Allows Company Admins and Managers to operate the site-scoped kiosk.</span>
+                </span>
+              </label>
+              <div className="sm:col-span-2">
+                <button type="submit" disabled={!featuresReady} className="rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+                  Save feature controls
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
         <div className="mt-6 flex flex-wrap gap-2">
           {tabs.map((item) => (
             <button
@@ -821,7 +948,7 @@ export default function OrganizationPage() {
         )}
 
         {tab === 'features' ? (
-          isCompanyAdmin ? (
+          canManageCompany ? (
             <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
               <h2 className="text-xl font-semibold">Feature Controls</h2>
               <p className="mt-2 text-sm text-slate-400">Choose which attendance methods and verification controls are available across this company.</p>
@@ -833,8 +960,6 @@ export default function OrganizationPage() {
                   ['geofencing_enabled', 'Geofencing'],
                   ['qr_attendance_enabled', 'QR attendance'],
                   ['remote_attendance_enabled', 'Remote attendance'],
-                  ['allow_web_qr_pin_punch', 'Public Web QR + PIN punch'],
-                  ['allow_supervisor_kiosk_mode', 'Supervisor Kiosk mode'],
                 ].map(([key, label]) => (
                   <label key={key} className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm">
                     <input
@@ -863,7 +988,9 @@ export default function OrganizationPage() {
                   </label>
                 ))}
                 <div className="sm:col-span-2">
-                  <button type="submit" className="rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">Save feature controls</button>
+                  <button type="submit" disabled={!featuresReady} className="rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+                    Save feature controls
+                  </button>
                 </div>
               </form>
             </section>
@@ -1000,12 +1127,45 @@ export default function OrganizationPage() {
               <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" className="w-44 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
             </div>
 
+            {tab === 'employees' && !loading && filteredRows.length > 0 && (
+              <div className="mt-4 grid gap-3 md:hidden">
+                {filteredRows.map((row) => (
+                  <article key={row.id} className="rounded-lg border border-slate-700 bg-slate-950 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold">{row.full_name}</h3>
+                        <p className="mt-1 text-xs text-slate-400">{row.employee_code} · {row.email || 'No email'} · {branches.find((branch) => branch.id === row.branch_id)?.name || 'No branch'}</p>
+                      </div>
+                      <span className="text-xs text-slate-400">{row.employment_status}</span>
+                    </div>
+                    <label className="mt-4 flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={row.allow_web_qr_pin === true} disabled={typeof row.allow_web_qr_pin !== 'boolean'} onChange={(event) => updateEmployeeWebQrAccess(row, event.target.checked)} />
+                      Web QR + PIN access (also enables kiosk Code + PIN)
+                    </label>
+                    <div className="mt-4 grid grid-cols-1 gap-2">
+                      <button type="button" disabled={row.employment_status !== 'ACTIVE' || Boolean(credentialBusy)} onClick={() => setEmployeePin(row)} className="rounded-md border border-violet-800 px-3 py-2 text-sm text-violet-200 disabled:opacity-50">
+                        Set / Reset 4-Digit PIN
+                      </button>
+                      <button type="button" disabled={row.employment_status !== 'ACTIVE' || Boolean(credentialBusy)} onClick={() => manageQrCredential(row, 'generate_badge')} className="rounded-md border border-cyan-800 px-3 py-2 text-sm text-cyan-200 disabled:opacity-50">
+                        Employee QR Badge: Generate / Rotate
+                      </button>
+                      <button type="button" onClick={() => {
+                        if (window.confirm(`Revoke ${row.full_name}'s current attendance badge?`)) manageQrCredential(row, 'revoke_badge')
+                      }} className="rounded-md border border-red-900 px-3 py-2 text-sm text-red-300">
+                        Revoke Employee QR Badge
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
             {loading ? (
               <p className="mt-5 text-sm text-slate-400">Loading...</p>
             ) : filteredRows.length === 0 ? (
               <p className="mt-5 text-sm text-slate-400">No records found.</p>
             ) : (
-              <div className="mt-4 overflow-x-auto">
+              <div className={`${tab === 'employees' ? 'hidden md:block' : 'block'} mt-4 overflow-x-auto`}>
                 <table className="w-full text-left text-sm">
                   <thead className="text-slate-400">
                     <tr>
@@ -1054,7 +1214,7 @@ export default function OrganizationPage() {
                               </select>
                             </label>
                             <label className="flex items-center gap-2">
-                              <input type="checkbox" checked={row.allow_web_qr_pin === true} onChange={(event) => updateEmployeeWebQrAccess(row, event.target.checked)} />
+                              <input type="checkbox" checked={row.allow_web_qr_pin === true} disabled={typeof row.allow_web_qr_pin !== 'boolean'} onChange={(event) => updateEmployeeWebQrAccess(row, event.target.checked)} />
                               Allow Web QR + PIN (also gates kiosk Code + PIN)
                             </label>
                           </td>
@@ -1066,8 +1226,8 @@ export default function OrganizationPage() {
                               </button>
                             ) : row.biometric_enrollment_status ?? 'NOT_ENROLLED'}
                           </td>
-                          <td className="p-2">
-                            <div className="flex gap-2">
+                          <td className="min-w-[30rem] p-2">
+                            <div className="flex flex-wrap gap-2">
                               <button type="button" onClick={() => toggleEmployeeAccess(row)} className={`rounded-md border px-2 py-1 text-xs ${row.employment_status === 'ACTIVE' ? 'border-amber-800 text-amber-300' : 'border-emerald-800 text-emerald-300'}`}>
                                 {row.employment_status === 'ACTIVE' ? 'Deactivate' : 'Reactivate'}
                               </button>
@@ -1075,10 +1235,10 @@ export default function OrganizationPage() {
                                 {credentialBusy === `${row.id}-generate_pin` ? 'Generating...' : 'Generate / reset PIN'}
                               </button>
                               <button type="button" disabled={row.employment_status !== 'ACTIVE' || Boolean(credentialBusy)} onClick={() => setEmployeePin(row)} className="rounded-md border border-violet-800 px-2 py-1 text-xs text-violet-200 disabled:opacity-50">
-                                Set PIN
+                                Set / Reset 4-Digit PIN
                               </button>
                               <button type="button" disabled={row.employment_status !== 'ACTIVE' || Boolean(credentialBusy)} onClick={() => manageQrCredential(row, 'generate_badge')} className="rounded-md border border-cyan-800 px-2 py-1 text-xs text-cyan-200 disabled:opacity-50">
-                                {credentialBusy === `${row.id}-generate_badge` ? 'Generating...' : 'Generate / rotate badge'}
+                                {credentialBusy === `${row.id}-generate_badge` ? 'Generating...' : 'Employee QR Badge: Generate / Rotate'}
                               </button>
                               <button type="button" onClick={() => {
                                 if (window.confirm(`Revoke ${row.full_name}'s current attendance badge?`)) manageQrCredential(row, 'revoke_badge')

@@ -8,7 +8,8 @@ export default function AppLayout() {
   const {
     profile,
     activeMembership,
-    memberships,
+    activeCompanyId,
+    companies,
     selectCompany,
     isSuperAdmin,
     authorizationError,
@@ -17,21 +18,29 @@ export default function AppLayout() {
     signOut,
   } = useAuth()
   const { theme, toggleTheme } = useTheme()
+  const canManageActiveCompany = Boolean(
+    activeCompanyId && (isSuperAdmin || ['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(activeMembership?.role)),
+  )
+  const showCompanySelector = companies.length > 1 || (isSuperAdmin && !activeCompanyId && companies.length > 0)
   const navigation = [
     { to: '/app', label: 'Overview', end: true, icon: 'overview' },
-    ...(activeMembership ? [
+    ...(activeMembership || (isSuperAdmin && activeCompanyId) ? [
       { to: '/app/attendance', label: 'Attendance', icon: 'attendance' },
+    ] : []),
+    ...(activeMembership ? [
       { to: '/app/leave', label: 'Leave & shifts', icon: 'leave' },
       { to: '/app/my-payslips', label: 'My payslips', icon: 'payroll' },
     ] : []),
     ...(!activeMembership && !isSuperAdmin
       ? [{ to: '/app/company/application', label: 'Company application', icon: 'application' }]
       : []),
-    ...(activeMembership?.role === 'COMPANY_ADMIN' ? [
+    ...(canManageActiveCompany ? [
       { to: '/app/company/organization', label: 'Organization', icon: 'organization' },
-      { to: '/app/payroll', label: 'Payroll', icon: 'payroll' },
-      { to: '/app/reports', label: 'Reports', icon: 'payroll' },
-      { to: '/app/subscription', label: 'Subscription', icon: 'subscription' },
+      ...(['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(activeMembership?.role) ? [
+        { to: '/app/payroll', label: 'Payroll', icon: 'payroll' },
+        { to: '/app/reports', label: 'Reports', icon: 'payroll' },
+        { to: '/app/subscription', label: 'Subscription', icon: 'subscription' },
+      ] : []),
     ] : []),
     ...(isSuperAdmin ? [
       { to: '/app/platform/companies', label: 'Companies', icon: 'company' },
@@ -54,17 +63,18 @@ export default function AppLayout() {
         <Link to="/app">
           <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-10 w-10" />
         </Link>
-        {memberships.length > 1 && (
+        {showCompanySelector && (
           <label className="mt-7 block text-xs font-semibold uppercase tracking-wide text-slate-400">
             Active company
             <select
-              value={activeMembership?.company_id ?? ''}
+              value={activeCompanyId ?? ''}
               onChange={(event) => selectCompany(event.target.value)}
               className="mt-2 block w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
-              {memberships.map((membership) => (
-                <option key={membership.company_id} value={membership.company_id}>
-                  {membership.companies?.name ?? membership.company_id}
+              {!activeCompanyId && <option value="">Select a company</option>}
+              {companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name ?? company.id}
                 </option>
               ))}
             </select>
@@ -112,16 +122,17 @@ export default function AppLayout() {
               </button>
             </div>
           </div>
-          {memberships.length > 1 && (
+          {showCompanySelector && (
             <select
               aria-label="Active company"
-              value={activeMembership?.company_id ?? ''}
+              value={activeCompanyId ?? ''}
               onChange={(event) => selectCompany(event.target.value)}
               className="mt-3 block w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
             >
-              {memberships.map((membership) => (
-                <option key={membership.company_id} value={membership.company_id}>
-                  {membership.companies?.name ?? membership.company_id}
+              {!activeCompanyId && <option value="">Select a company</option>}
+              {companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name ?? company.id}
                 </option>
               ))}
             </select>

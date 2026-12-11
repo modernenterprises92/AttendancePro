@@ -29,6 +29,11 @@ export default function OrganizationPage() {
   const [error, setError] = useState('')
   const [schemaNotice, setSchemaNotice] = useState('')
   const [featuresReady, setFeaturesReady] = useState(false)
+  const [featuresCompanyId, setFeaturesCompanyId] = useState('')
+  const [managers, setManagers] = useState([])
+  const [managerCompanyId, setManagerCompanyId] = useState('')
+  const [managerEmail, setManagerEmail] = useState('')
+  const [managerBusy, setManagerBusy] = useState(false)
   const [success, setSuccess] = useState('')
   const [query, setQuery] = useState('')
   const [editingRow, setEditingRow] = useState(null)
@@ -62,12 +67,77 @@ export default function OrganizationPage() {
   const geofenceLatitudeRef = useRef(null)
   const geofenceLongitudeRef = useRef(null)
   const orgLoadSequenceRef = useRef(0)
+  const managerRequestSequenceRef = useRef(0)
+  const companyFeaturesReady = featuresReady && featuresCompanyId === companyId
 
   const reportSchemaError = useCallback((errorValue) => {
     if (!isZeroLoginQrSchemaError(errorValue)) return false
     setSchemaNotice(ZERO_LOGIN_QR_MIGRATION_NOTICE)
     return true
   }, [])
+
+  const loadManagers = useCallback(async () => {
+    if (!companyId || !canManageCompany || !supabase) return false
+    const requestSequence = ++managerRequestSequenceRef.current
+    const { data, error: managerError } = await supabase.rpc('list_company_kiosk_managers', {
+      p_company_id: companyId,
+    })
+    if (requestSequence !== managerRequestSequenceRef.current) return false
+    if (managerError) {
+      reportSchemaError(managerError)
+      setError(managerError.message)
+      return false
+    }
+    setManagers(data ?? [])
+    setManagerCompanyId(companyId)
+    return true
+  }, [canManageCompany, companyId, reportSchemaError])
+
+  useEffect(() => {
+    void loadManagers()
+    return () => { managerRequestSequenceRef.current += 1 }
+  }, [loadManagers])
+
+  async function assignKioskManager(event) {
+    event.preventDefault()
+    if (!companyId || !managerEmail.trim() || managerBusy) return
+    setError('')
+    setSuccess('')
+    setManagerBusy(true)
+    const { error: assignError } = await supabase.rpc('assign_company_kiosk_manager', {
+      p_company_id: companyId,
+      p_email: managerEmail.trim(),
+    })
+    if (assignError) {
+      reportSchemaError(assignError)
+      setError(assignError.message)
+    } else {
+      setManagerEmail('')
+      setSuccess('Kiosk Manager access assigned. The user can now sign in with their existing verified account.')
+      await loadManagers()
+    }
+    setManagerBusy(false)
+  }
+
+  async function revokeKioskManager(manager) {
+    if (!companyId || managerBusy) return
+    if (!window.confirm(`Remove kiosk manager access for ${manager.email}?`)) return
+    setError('')
+    setSuccess('')
+    setManagerBusy(true)
+    const { error: revokeError } = await supabase.rpc('revoke_company_kiosk_manager', {
+      p_company_id: companyId,
+      p_user_id: manager.user_id,
+    })
+    if (revokeError) {
+      reportSchemaError(revokeError)
+      setError(revokeError.message)
+    } else {
+      setSuccess('Kiosk Manager access removed.')
+      await loadManagers()
+    }
+    setManagerBusy(false)
+  }
 
   function useCurrentGeofenceLocation() {
     if (!navigator.geolocation) {
@@ -329,14 +399,16 @@ export default function OrganizationPage() {
       const hasZeroLoginColumns = typeof data.allow_web_qr_pin_punch === 'boolean'
         && typeof data.allow_supervisor_kiosk_mode === 'boolean'
       setFeaturesReady(hasZeroLoginColumns)
+      setFeaturesCompanyId(companyId)
       setSchemaNotice(hasZeroLoginColumns ? '' : ZERO_LOGIN_QR_MIGRATION_NOTICE)
     } else {
       setError('Company settings were not found for the active company.')
     }
   }, [companyId, reportSchemaError])
 
-  async function saveFeatures(event) {
+  async function saveAttendanceFeatures(event) {
     event.preventDefault()
+    if (!companyId || !companyFeaturesReady) return
     setError('')
     setSuccess('')
     const { error: saveError } = await supabase.rpc('update_company_attendance_features', {
@@ -353,6 +425,14 @@ export default function OrganizationPage() {
       setError(saveError.message)
       return
     }
+    setSuccess('Company attendance features saved.')
+  }
+
+  async function saveZeroLoginFeatures(event) {
+    event.preventDefault()
+    if (!companyId || !companyFeaturesReady) return
+    setError('')
+    setSuccess('')
     const { error: qrSaveError } = await supabase.rpc('update_company_zero_login_features', {
       p_company_id: companyId,
       p_allow_web_qr_pin_punch: features.allow_web_qr_pin_punch,
@@ -361,8 +441,9 @@ export default function OrganizationPage() {
     if (qrSaveError) {
       reportSchemaError(qrSaveError)
       setError(qrSaveError.message)
+    } else {
+      setSuccess('Zero-Login QR and Kiosk settings saved.')
     }
-    else setSuccess('Company attendance features saved.')
   }
 
   async function loadRelated() {
@@ -451,6 +532,7 @@ export default function OrganizationPage() {
         const hasZeroLoginColumns = typeof featureResult.data.allow_web_qr_pin_punch === 'boolean'
           && typeof featureResult.data.allow_supervisor_kiosk_mode === 'boolean'
         setFeaturesReady(hasZeroLoginColumns)
+        setFeaturesCompanyId(companyId)
         if (!hasZeroLoginColumns) setSchemaNotice(ZERO_LOGIN_QR_MIGRATION_NOTICE)
       } else {
         setSchemaNotice('Company settings are unavailable for this company. Verify company setup and Supabase migrations.')
@@ -884,15 +966,15 @@ export default function OrganizationPage() {
                 </p>
               </div>
               <span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">
-                {featuresReady ? 'Settings loaded' : 'Loading settings…'}
+                {companyFeaturesReady ? 'Settings loaded' : 'Loading settings…'}
               </span>
             </div>
-            <form onSubmit={saveFeatures} className="mt-5 grid gap-3 sm:grid-cols-2">
+            <form onSubmit={saveZeroLoginFeatures} className="mt-5 grid gap-3 sm:grid-cols-2">
               <label className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-950 p-4">
                 <input
                   type="checkbox"
                   checked={features.allow_web_qr_pin_punch}
-                  disabled={!featuresReady}
+                  disabled={!companyFeaturesReady}
                   onChange={(event) => setFeatures((current) => ({ ...current, allow_web_qr_pin_punch: event.target.checked }))}
                 />
                 <span>
@@ -904,7 +986,7 @@ export default function OrganizationPage() {
                 <input
                   type="checkbox"
                   checked={features.allow_supervisor_kiosk_mode}
-                  disabled={!featuresReady}
+                  disabled={!companyFeaturesReady}
                   onChange={(event) => setFeatures((current) => ({ ...current, allow_supervisor_kiosk_mode: event.target.checked }))}
                 />
                 <span>
@@ -913,11 +995,57 @@ export default function OrganizationPage() {
                 </span>
               </label>
               <div className="sm:col-span-2">
-                <button type="submit" disabled={!featuresReady} className="rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+                <button type="submit" disabled={!companyFeaturesReady} className="rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
                   Save feature controls
                 </button>
               </div>
             </form>
+          </section>
+        )}
+
+        {canManageCompany && companyId && (
+          <section className="mt-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
+            <h2 className="text-xl font-semibold">Kiosk Operator Login</h2>
+            <p className="mt-2 text-sm text-slate-400">
+              Supervisor alag role nahi hai—operator ke liye <strong>MANAGER</strong> access assign hota hai. Pehle user `/signup` se account banaye aur email verify kare; yahan uska existing login email assign karein. Password admin set ya dekhta nahi hai.
+            </p>
+            <form onSubmit={assignKioskManager} className="mt-4 flex flex-col gap-3 sm:flex-row">
+              <label className="flex-1 text-sm">Verified login email
+                <input
+                  type="email"
+                  required
+                  value={managerEmail}
+                  onChange={(event) => setManagerEmail(event.target.value)}
+                  placeholder="supervisor@example.com"
+                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+                />
+              </label>
+              <button type="submit" disabled={managerBusy || !companyFeaturesReady} className="self-end rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+                {managerBusy ? 'Saving…' : 'Assign Manager access'}
+              </button>
+            </form>
+            <div className="mt-4 border-t border-slate-800 pt-4">
+              <h3 className="font-semibold">Active kiosk operators</h3>
+              {managerCompanyId !== companyId ? (
+                <p className="mt-2 text-sm text-slate-400">Loading operators…</p>
+              ) : managers.length === 0 ? (
+                <p className="mt-2 text-sm text-slate-400">No Manager accounts assigned.</p>
+              ) : (
+                <ul className="mt-2 divide-y divide-slate-800">
+                  {managers.map((manager) => (
+                    <li key={manager.user_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                      <span>
+                        <span className="block font-medium">{manager.full_name || manager.email}</span>
+                        <span className="text-sm text-slate-400">{manager.email}</span>
+                      </span>
+                      <button type="button" disabled={managerBusy} onClick={() => void revokeKioskManager(manager)} className="rounded-md border border-red-800 px-3 py-2 text-sm text-red-300 disabled:opacity-50">
+                        Remove Kiosk Access
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </section>
         )}
 
@@ -952,7 +1080,7 @@ export default function OrganizationPage() {
             <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
               <h2 className="text-xl font-semibold">Feature Controls</h2>
               <p className="mt-2 text-sm text-slate-400">Choose which attendance methods and verification controls are available across this company.</p>
-              <form onSubmit={saveFeatures} className="mt-5 grid gap-4 sm:grid-cols-2">
+              <form onSubmit={saveAttendanceFeatures} className="mt-5 grid gap-4 sm:grid-cols-2">
                 {[
                   ['face_enrollment_enabled', 'Face enrollment'],
                   ['face_verification_enabled', 'Face verification'],
@@ -988,7 +1116,7 @@ export default function OrganizationPage() {
                   </label>
                 ))}
                 <div className="sm:col-span-2">
-                  <button type="submit" disabled={!featuresReady} className="rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+                  <button type="submit" disabled={!companyFeaturesReady} className="rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
                     Save feature controls
                   </button>
                 </div>

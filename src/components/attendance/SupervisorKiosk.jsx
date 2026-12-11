@@ -38,6 +38,7 @@ export default function SupervisorKiosk({ companyId }) {
   const { activeMembership, isSuperAdmin } = useAuth()
   const authorizedRole = isSuperAdmin || ['COMPANY_ADMIN', 'MANAGER', 'OWNER', 'ADMIN'].includes(activeMembership?.role)
   const [enabled, setEnabled] = useState(false)
+  const [settingsCompanyId, setSettingsCompanyId] = useState('')
   const [branches, setBranches] = useState([])
   const [siteId, setSiteId] = useState('')
   const [open, setOpen] = useState(false)
@@ -61,8 +62,6 @@ export default function SupervisorKiosk({ companyId }) {
   useEffect(() => {
     let active = true
     if (!companyId || !authorizedRole || !supabase) return undefined
-    setEnabled(false)
-    setError('')
     Promise.all([
       supabase.from('company_settings')
         .select('allow_supervisor_kiosk_mode')
@@ -75,7 +74,10 @@ export default function SupervisorKiosk({ companyId }) {
         .order('name'),
     ]).then(([featureResult, branchResult]) => {
       if (!active) return
+      setSettingsCompanyId(companyId)
+      setError('')
       if (featureResult.error) {
+        setEnabled(false)
         setError(isZeroLoginQrSchemaError(featureResult.error)
           ? ZERO_LOGIN_QR_MIGRATION_NOTICE
           : featureResult.error.message)
@@ -298,7 +300,7 @@ export default function SupervisorKiosk({ companyId }) {
     }
   }
 
-  if (!authorizedRole || !companyId) return null
+  if (!authorizedRole || !companyId || settingsCompanyId !== companyId) return null
   if (!enabled) {
     return error ? (
       <div role="alert" className="mt-6 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">

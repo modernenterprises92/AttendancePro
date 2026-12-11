@@ -413,7 +413,7 @@ export default function AttendancePage() {
         setQrValidFrom(dateTimeInputInZone(new Date(), nextTimezone))
       }
     }
-  }, [companyId, isCompanyAdmin, isSuperAdmin])
+  }, [companyId, isCompanyAdmin])
 
   useEffect(() => {
     attendanceLoadSequenceRef.current += 1

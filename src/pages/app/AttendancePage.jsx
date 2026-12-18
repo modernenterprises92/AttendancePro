@@ -18,6 +18,7 @@ import {
   queueOfflineAttendance,
 } from '../../lib/offlineAttendanceQueue'
 import { formatAttendanceDuration, loadAttendanceTimeline } from '../../lib/attendanceTimeline'
+import { getFreshGpsPosition } from '../../lib/geolocation'
 
 function getAttendanceQrToken(value) {
   const text = value.trim()
@@ -66,10 +67,24 @@ export default function AttendancePage() {
   const role = activeMembership?.role
   const isCompanyAdmin = isSuperAdmin || ['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(role)
   const canManageAttendance = isSuperAdmin || ['COMPANY_ADMIN', 'MANAGER', 'OWNER', 'ADMIN'].includes(role)
+  const [selectedAttendanceSection, setSelectedAttendanceSection] = useState('')
+  const activeAttendanceSection = selectedAttendanceSection
+    || (canManageAttendance && companyId ? 'team' : 'record')
+
   useEffect(() => {
-    if (routeLocation.hash !== '#company-attendance-qr') return undefined
+    const section = routeLocation.hash === '#company-attendance-qr'
+      ? 'qr'
+      : ['#record-attendance', '#face-enrollment'].includes(routeLocation.hash)
+        ? 'record'
+        : null
+    if (!section) return undefined
+    setSelectedAttendanceSection(section)
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById('company-attendance-qr')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      if (section === 'qr') {
+        document.getElementById('company-attendance-qr')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      } else {
+        document.getElementById('record-attendance')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
     })
     return () => window.cancelAnimationFrame(frame)
   }, [routeLocation.hash])
@@ -642,29 +657,14 @@ export default function AttendancePage() {
     }
   }, [companyId, user, loadAttendance])
 
-  function captureLocation() {
+  async function captureLocation() {
     setLocationError('')
     setLocation(null)
-    if (!navigator.geolocation) {
-      setLocationError('GPS location is not available in this browser.')
-      return
+    try {
+      setLocation(await getFreshGpsPosition())
+    } catch (error) {
+      setLocationError(error.message)
     }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const { latitude, longitude, accuracy } = position.coords
-        if (
-          !Number.isFinite(latitude) || latitude < -90 || latitude > 90
-          || !Number.isFinite(longitude) || longitude < -180 || longitude > 180
-          || !Number.isFinite(accuracy) || accuracy <= 0
-        ) {
-          setLocationError('The device returned invalid GPS coordinates. Capture your location again.')
-          return
-        }
-        setLocation({ latitude, longitude, accuracy, capturedAt: Date.now() })
-      },
-      () => setLocationError('Unable to access your current location.'),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
-    )
   }
 
   async function finalizeExemptAttendanceAttempt(attempt) {
@@ -1466,24 +1466,65 @@ export default function AttendancePage() {
         {isSuperAdmin && activeCompany && (
           <p className="mt-1 text-xs text-slate-500">Managing attendance for {activeCompany.name}.</p>
         )}
-        <nav className="sticky top-[9rem] z-20 mt-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/95 p-2 backdrop-blur md:static md:w-fit" aria-label="Attendance sections">
-          <a href="#record-attendance" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Record attendance</a>
-          {isCompanyAdmin && <a href="#company-attendance-qr" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Company QR</a>}
-          {employeeId && <a href="#face-enrollment" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Face &amp; selfie</a>}
+        <nav className="sticky top-[9rem] z-20 mt-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/95 p-2 backdrop-blur md:w-fit" role="tablist" aria-label="Attendance sections">
+          {canManageAttendance && companyId && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeAttendanceSection === 'team'}
+              aria-controls="team-attendance-panel"
+              onClick={() => {
+                setSelectedAttendanceSection('team')
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+              className={`shrink-0 rounded-lg px-3 py-2 text-sm ${activeAttendanceSection === 'team' ? 'bg-cyan-500 font-semibold text-slate-950' : 'border border-slate-700 text-slate-300'}`}
+            >
+              Team
+            </button>
+          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeAttendanceSection === 'record'}
+            aria-controls="record-attendance-panel"
+            onClick={() => {
+              setSelectedAttendanceSection('record')
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+            className={`shrink-0 rounded-lg px-3 py-2 text-sm ${activeAttendanceSection === 'record' ? 'bg-cyan-500 font-semibold text-slate-950' : 'border border-slate-700 text-slate-300'}`}
+          >
+            My attendance
+          </button>
+          {isCompanyAdmin && companyId && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeAttendanceSection === 'qr'}
+              aria-controls="company-attendance-qr-panel"
+              onClick={() => {
+                setSelectedAttendanceSection('qr')
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+              className={`shrink-0 rounded-lg px-3 py-2 text-sm ${activeAttendanceSection === 'qr' ? 'bg-cyan-500 font-semibold text-slate-950' : 'border border-slate-700 text-slate-300'}`}
+            >
+              Company QR
+            </button>
+          )}
         </nav>
 
-        {canManageAttendance && (
-          <TeamAttendanceManager
-            companyId={companyId}
-            isCompanyAdmin={isCompanyAdmin}
-            timeZone={companyTimezone}
-            onFaceRequirementChanged={(changedEmployeeId, required) => {
-              if (changedEmployeeId === employeeId) setFaceVerificationRequired(required)
-            }}
-          />
-        )}
-
-        {canManageAttendance && companyId && <SupervisorKiosk companyId={companyId} />}
+        <div id="team-attendance-panel" role="tabpanel" hidden={activeAttendanceSection !== 'team'}>
+          {canManageAttendance && (
+            <TeamAttendanceManager
+              companyId={companyId}
+              isCompanyAdmin={isCompanyAdmin}
+              timeZone={companyTimezone}
+              onFaceRequirementChanged={(changedEmployeeId, required) => {
+                if (changedEmployeeId === employeeId) setFaceVerificationRequired(required)
+              }}
+            />
+          )}
+          {canManageAttendance && companyId && <SupervisorKiosk companyId={companyId} />}
+        </div>
 
         {(error || locationError || qrScannerError || selfieCameraError || syncMessage) && (
           <CenteredMessageDialog
@@ -1502,14 +1543,17 @@ export default function AttendancePage() {
           />
         )}
 
-        {isCompanyAdmin && companyId && (
-          <section id="company-attendance-qr" className="scroll-mt-40 md:scroll-mt-6">
+        <div id="company-attendance-qr-panel" role="tabpanel" hidden={activeAttendanceSection !== 'qr'}>
+          {isCompanyAdmin && companyId && (
+          <section id="company-attendance-qr" className="scroll-mt-40">
             <CompanyAttendanceQrManager />
           </section>
-        )}
+          )}
+        </div>
 
+        <div id="record-attendance-panel" role="tabpanel" hidden={activeAttendanceSection !== 'record'}>
         {attendanceLoading ? (
-          <section id="record-attendance" className="mt-6 scroll-mt-40 rounded-xl border border-slate-800 bg-slate-900 p-5 md:scroll-mt-6">
+          <section id="record-attendance" className="mt-6 scroll-mt-40 rounded-xl border border-slate-800 bg-slate-900 p-5">
             <p className="text-sm text-slate-300">Loading your attendance profile...</p>
           </section>
         ) : employeeId ? (
@@ -1522,7 +1566,7 @@ export default function AttendancePage() {
               timeZone={companyTimezone}
             />
 
-        <section id="face-enrollment" className="mt-6 scroll-mt-40 rounded-xl border border-slate-800 bg-slate-900 p-5 md:scroll-mt-6">
+        <section id="record-attendance" className="mt-6 scroll-mt-40 rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-xl font-semibold">Record attendance</h2>
           <div className="mt-4 flex flex-wrap gap-3">
             <button type="button" onClick={captureLocation} className="min-h-11 rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Capture fresh GPS</button>
@@ -1698,7 +1742,7 @@ export default function AttendancePage() {
           )}
             </section>
 
-        <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
+        <section id="face-enrollment" className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-xl font-semibold">Face enrollment and attendance verification</h2>
           <p className="mt-2 text-sm text-slate-400">
             {attendanceMode === 'GPS_ONLY'
@@ -1902,6 +1946,7 @@ export default function AttendancePage() {
             </p>
           </section>
         )}
+        </div>
       </div>
     </main>
   )

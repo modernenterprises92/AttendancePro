@@ -1,36 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { getFreshGpsPosition } from '../../lib/geolocation'
 
 function isInAppBrowser() {
   return /WhatsApp|Instagram|FBAN|FBAV|Line\/|TikTok|Twitter/i.test(navigator.userAgent)
-}
-
-function getCurrentLocation() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error('This browser does not support GPS location.'))
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const { latitude, longitude, accuracy } = coords
-        if (
-          !Number.isFinite(latitude) || latitude < -90 || latitude > 90
-          || !Number.isFinite(longitude) || longitude < -180 || longitude > 180
-          || !Number.isFinite(accuracy) || accuracy <= 0
-        ) {
-          reject(new Error('The device returned invalid GPS coordinates. Try again.'))
-          return
-        }
-        resolve({ latitude, longitude })
-      },
-      (error) => reject(new Error(error.code === error.PERMISSION_DENIED
-        ? 'Location permission is needed to punch attendance.'
-        : 'Could not get a fresh GPS location. Move to an open area and try again.')),
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 },
-    )
-  })
 }
 
 function getPunchErrorMessage(message) {
@@ -207,7 +181,7 @@ export default function PublicQrPunchPage() {
     }
     setBusy(true)
     try {
-      const location = await getCurrentLocation()
+      const location = await getFreshGpsPosition()
       const data = await invokePunch({
         action: 'prepare',
         mode: 'web_pin',
@@ -221,9 +195,19 @@ export default function PublicQrPunchPage() {
       setPin('')
       if (data.requires_face) {
         setConsent(false)
-        setPendingAttempt(data)
+        setPendingAttempt({
+          ...data,
+          punchGps: { latitude: location.latitude, longitude: location.longitude },
+        })
       } else {
-        setSuccess(data)
+        setSuccess({
+          ...data,
+          site_name: data.site_name || visibleQrInfo?.site_name,
+          site_gps_lat: visibleQrInfo?.site_gps_lat ?? null,
+          site_gps_lng: visibleQrInfo?.site_gps_lng ?? null,
+          punch_gps_lat: location.latitude,
+          punch_gps_lng: location.longitude,
+        })
       }
     } catch (requestError) {
       setError(getPunchErrorMessage(requestError.message))
@@ -253,7 +237,14 @@ export default function PublicQrPunchPage() {
         consent: true,
         image,
       })
-      setSuccess(data)
+      setSuccess({
+        ...data,
+        site_name: data.site_name || visibleQrInfo?.site_name,
+        site_gps_lat: visibleQrInfo?.site_gps_lat ?? null,
+        site_gps_lng: visibleQrInfo?.site_gps_lng ?? null,
+        punch_gps_lat: pendingAttempt.punchGps?.latitude ?? null,
+        punch_gps_lng: pendingAttempt.punchGps?.longitude ?? null,
+      })
       setPendingAttempt(null)
       setConsent(false)
     } catch (requestError) {
@@ -286,6 +277,11 @@ export default function PublicQrPunchPage() {
             <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950 p-3">
               <p className="font-semibold">{visibleQrInfo.company_name}</p>
               <p className="mt-1 text-sm text-slate-400">{visibleQrInfo.site_name}</p>
+              {visibleQrInfo.site_gps_lat != null && visibleQrInfo.site_gps_lng != null && (
+                <p className="mt-1 text-xs text-slate-400">
+                  Site QR GPS: {Number(visibleQrInfo.site_gps_lat).toFixed(5)}, {Number(visibleQrInfo.site_gps_lng).toFixed(5)}
+                </p>
+              )}
               <p className="mt-1 text-sm text-cyan-300">
                 {visibleQrInfo.attendance_mode === 'CHECK_IN'
                   ? 'Punch action: Check In'
@@ -305,6 +301,16 @@ export default function PublicQrPunchPage() {
                 <h2 className="font-semibold text-emerald-300">Punch recorded</h2>
                 <p className="mt-2 text-sm">{success.employee_name} · {success.event_type?.replace('_', ' ')}</p>
                 <p className="mt-1 text-sm text-slate-300">{success.site_name || visibleQrInfo.site_name}</p>
+                {success.site_gps_lat != null && success.site_gps_lng != null && (
+                  <p className="mt-1 text-xs text-slate-400">
+                    Site QR GPS: {Number(success.site_gps_lat).toFixed(5)}, {Number(success.site_gps_lng).toFixed(5)}
+                  </p>
+                )}
+                {success.punch_gps_lat != null && success.punch_gps_lng != null && (
+                  <p className="mt-1 text-xs text-slate-400">
+                    Punch GPS: {Number(success.punch_gps_lat).toFixed(5)}, {Number(success.punch_gps_lng).toFixed(5)}
+                  </p>
+                )}
                 {success.occurred_at && <p className="mt-1 text-xs text-slate-400">{new Date(success.occurred_at).toLocaleString()}</p>}
               </div>
             ) : pendingAttempt ? (

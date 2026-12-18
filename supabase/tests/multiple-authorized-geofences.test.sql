@@ -1,6 +1,6 @@
 begin;
 
-select plan(18);
+select plan(20);
 
 insert into public.companies (id, name, slug)
 values
@@ -138,6 +138,25 @@ update public.geofences
 set is_active = false
 where id = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2';
 
+select ok(
+  (
+    select assigned_geofence_ids = array['cccccccc-cccc-4ccc-8ccc-ccccccccccc1'::uuid]
+      and assigned_geofence_id = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1'::uuid
+    from public.employees
+    where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'
+  ),
+  'deactivating an assigned geofence removes it and resyncs the legacy assignment'
+);
+
+select throws_ok(
+  $$update public.employees
+    set assigned_geofence_ids = array['cccccccc-cccc-4ccc-8ccc-ccccccccccc2'::uuid]
+    where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'$$,
+  'P0001',
+  'Every authorized geofence must belong to the employee company and be active',
+  'inactive geofences cannot be assigned directly'
+);
+
 select is(
   public.match_employee_attendance_geofence(
     '11111111-1111-4111-8111-111111111111',
@@ -211,7 +230,7 @@ select throws_ok(
     set assigned_geofence_ids = array['dddddddd-dddd-4ddd-8ddd-ddddddddddd1'::uuid]
     where id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'$$,
   'P0001',
-  'Every authorized geofence must belong to the employee company',
+  'Every authorized geofence must belong to the employee company and be active',
   'cross-company geofence assignments are rejected'
 );
 

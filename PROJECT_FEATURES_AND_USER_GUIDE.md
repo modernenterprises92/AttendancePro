@@ -44,15 +44,18 @@ Deployment se pehle production Supabase project/domain ke secrets aur origin all
 npm run build
 ```
 
-Attendance site-visit migration aur QR revalidation Edge Function ko deploy karne ke liye project root se (Supabase CLI login/project link pehle complete ho):
+Project root se pehle linked Supabase project/ref verify karein. Pending database migration aur functions deploy karne ke commands:
 
 ```powershell
+Set-Location 'F:\destop\Attendance Pro Enterprise'
 npx supabase db push
-npx supabase functions deploy verify-attendance --no-verify-jwt
+npx supabase functions deploy verify-attendance
+npx supabase functions deploy google-drive-oauth --no-verify-jwt
+npx supabase functions deploy web-qr-punch --no-verify-jwt
 npm run build
 ```
 
-`verify-attendance` function handler khud signed-in user ka Supabase session validate karta hai. Production deployment se pehle linked project/ref aur configured secrets dobara check karein.
+`verify-attendance` par **Verify JWT ON** hi rakhein; is function ko `--no-verify-jwt` ke saath deploy na karein. Google OAuth callback aur public Web QR routes par gateway JWT off hai, lekin unke internal OAuth-state / QR / PIN checks mandatory hain. `npx supabase db push` canonical migration history ke hisaab se sirf pending version apply karta hai; timestamped migration SQL ko manually replay na karein. Production se pehle linked project/ref aur configured secrets dobara check karein.
 
 ## Practical User Manual
 
@@ -712,3 +715,25 @@ Employee apne company-linked records hi dekh sakta hai; attendance slip saved st
 - Attendance/payroll reports: [`src/pages/app/ReportsPage.jsx`](./src/pages/app/ReportsPage.jsx), [`src/lib/attendancePayrollReport.js`](./src/lib/attendancePayrollReport.js), migration [`20261209000300_attendance_payroll_reports.sql`](./supabase/migrations/20261209000300_attendance_payroll_reports.sql)
 - Offline, biometric and billing functions: [`src/lib/offlineAttendanceQueue.js`](./src/lib/offlineAttendanceQueue.js), [`supabase/functions/`](./supabase/functions/)
 - Core security history: `20261126000000_multi_tenant_foundation.sql`, `20261130000000_security_hardening.sql`, `20261130000700_mandatory_face_attendance.sql`, `20261208000200_admin_manual_attendance.sql`, `20261208000000_razorpay_subscription_billing.sql`, `20261209000000_attendance_shift_rules_and_on_duty.sql`
+
+## Feature-wise SQL aur Settings → Behavior Verification
+
+SQL ke 7 feature domains ka ownership map [`supabase/SQL_DOMAIN_GROUPS.md`](./supabase/SQL_DOMAIN_GROUPS.md) mein hai. Migrations timestamp/order mein hi deploy hoti hain; domain grouping review aur future code ownership ke liye hai, alag se SQL replay karne ke liye nahi. Workspace mein 63 migrations hain; request mein bataya gaya `migrations.zip` yahan available nahi tha. `SQL-Master.ps1` ka default flow bhi ab pending migrations ke liye `npx supabase db push` use karta hai—poori migration directory ko raw `psql` se replay na karein.
+
+| Setting / control | Save ke baad expected behavior | Verify kaise karein |
+|---|---|---|
+| Company selector / active membership | Har read/write current `company_id` tak scoped; doosri company ka employee, branch, report ya payroll visible nahi | Do test companies ke accounts se Organization, Attendance aur Reports cross-check karein |
+| GPS attendance | GPS-dependent mode/policy wale punch fresh device GPS ke bina reject hon; app fix ek minute se purana na ho | Location deny karke aur phir allow karke punch retry karein; permission/error message dekhein |
+| Geofencing + employee Authorized sites | Sirf active, same-company, assigned geofence/site punch authorize kare; inactive fence employee assignment se remove ho | Employee ko Site A/B assign karein, B deactivate karke assignment sync aur B punch rejection verify karein |
+| QR attendance + Site QR location | Enabled QR valid site, time window, usage limit, GPS aur employee permission ke against validate ho; public page Site Name/QR GPS aur successful punch par live GPS dikhaye | Site QR generate karein, details/coords verify karein; revoked, expired aur wrong-site QR try karein |
+| Face enrollment / verification | Enrollment toggle enrollment controls kare; required SELFIE + GPS attendance fresh identity/liveness verification maange | Non-enrolled, no-consent aur verified test account par expected reject/accept flow check karein |
+| Remote attendance | Company switch ON aur employee mode/policy eligible ho tabhi remote GPS attempt; payroll record normal attendance RPC se finalize ho | Switch OFF/ON par remote attempt; company policy aur GPS result check karein |
+| No-login Web QR + employee PIN | Company Web QR/PIN aur employee access dono ON hon; sahi employee code + PIN hi public punch start kare | Correct/incorrect PIN, employee access OFF, expired QR aur public route cases test karein |
+| Supervisor Kiosk | Company kiosk switch ON aur operator ki active company Manager/Admin membership ho tabhi kiosk usable | Assigned manager login, unassigned user, aur revoked manager se verify karein |
+| Shifts / half-day leave | Effective active shift, timezone/grace, approved leave duration aur half-day units attendance/payroll calculation mein consistent hon | Shift boundary, half-day leave aur no-shift employee ke payroll/report outputs compare karein |
+| Advances / payroll lock, archive, unlock | Installment cap se zyada recovery na ho; locked/archive periods protected; unlock reason audit trail mein ho | Advance ledger/balance, locked payslip, archive toggle, authorized unlock aur audit log verify karein |
+| Razorpay billing | Server-side plan amount, verified payment/webhook aur matching test/live secrets se hi subscription update ho | Razorpay test payment ke baad order, webhook status, plan aur company subscription state check karein |
+| Google Drive Backup Now | Dynamic schema/data ka JSON snapshot private `AttendancePro_Backups` folder mein upload ho; credentials, tokens, PINs aur biometric evidence exclude hon | Connection test, Backup Now, table/row counts, warnings aur Drive file naam verify karein; automatic schedule/restore available nahi |
+| Theme | Naya browser/local storage entry default Dark Mode se start ho; user toggle preference save kare | Fresh browser context mein dark UI; Light toggle karke reload par saved preference verify karein |
+
+Employee list ka existing single **Manage** button aur `OrganizationPage.jsx` ka UI layout isi release mein change nahi kiya gaya hai. Site QR GPS/live punch GPS readout public QR screen par hi limited rakha gaya hai taaki existing employee-management UI clear rahe.

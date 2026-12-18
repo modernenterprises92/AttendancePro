@@ -3,6 +3,13 @@ import dejavuSansUrl from 'dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url'
 import { useAuth } from '../../context/useAuth'
 import { supabase } from '../../lib/supabase'
 import { getAttendanceSourceLabel } from '../../lib/attendanceSource'
+import AttendanceDayTimeline from '../../components/attendance/AttendanceDayTimeline'
+import {
+  formatAttendanceDuration,
+  formatAttendanceTime,
+  getNetWorkedMinutes,
+  loadAttendanceTimeline,
+} from '../../lib/attendanceTimeline'
 import {
   buildEmployeePeriodMetrics,
   buildMonthlyEmployeeDetails,
@@ -212,8 +219,27 @@ function getGrossSalaryNote(row) {
     : 'Payroll record exists; saved gross is zero'
 }
 
+function getBreakTimelineText(breaks, timeZone) {
+  return breaks.map((attendanceBreak) => (
+    `${formatAttendanceTime(attendanceBreak.started_at, timeZone)}–${formatAttendanceTime(attendanceBreak.ended_at, timeZone)}`
+  )).join('; ') || '—'
+}
+
+function getSiteVisitTimelineText(siteVisits, timeZone) {
+  return siteVisits.map((visit) => {
+    const duration = visit.duration_minutes == null
+      ? 'Open'
+      : formatAttendanceDuration(visit.duration_minutes)
+    return `${visit.site_name || 'Site'} ${formatAttendanceTime(visit.check_in_at, timeZone)}–${formatAttendanceTime(visit.check_out_at, timeZone)} (${duration}; ${visit.verification_method || 'unverified'})`
+  }).join('; ') || '—'
+}
+
 function buildCsv(report, companyName, generatedAt, companyTimezone) {
   const totals = getReportTotals(report)
+  const timelineByDate = new Map((report.attendanceTimeline ?? []).map((record) => [
+    record.attendance_date,
+    record,
+  ]))
   const headers = [
     'Employee',
     'Employee Code',
@@ -225,6 +251,11 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     'Schedule',
     'Attendance / Field Approval',
     'Worked Minutes',
+    'First Check-In',
+    'Break Start / End',
+    'Last Check-Out',
+    'Net Worked Minutes',
+    'Site Visit Timeline',
     'Source',
     'Attendance Site',
     'Visit Note',
@@ -248,19 +279,29 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     ],
   ]
   const rows = report.detailRows.length
-    ? report.detailRows.map((row) => ({
+    ? report.detailRows.map((row) => {
+      const attendance = timelineByDate.get(row.date)
+      const breaks = attendance?.breaks ?? []
+      const siteVisits = attendance?.siteVisits ?? []
+      return ({
         ...report.selectedEmployee,
         period_label: row.date,
         schedule: row.schedule,
         attendance_status: row.status,
         working_minutes: row.working_minutes,
+        first_check_in: formatAttendanceTime(attendance?.check_in_at, companyTimezone),
+        break_timeline: getBreakTimelineText(breaks, companyTimezone),
+        last_check_out: formatAttendanceTime(attendance?.check_out_at, companyTimezone),
+        net_worked_minutes: getNetWorkedMinutes(attendance, breaks),
+        site_visit_timeline: getSiteVisitTimelineText(siteVisits, companyTimezone),
         source: row.source,
         site_name: row.site_name,
         visit_note: row.visit_note,
         sync_status: row.pending_sync ? 'Pending' : 'Synced',
         ...row.metrics,
         payroll_record_count: report.selectedEmployee?.payroll_record_count ?? 0,
-      }))
+      })
+    })
     : report.rows
   for (const row of rows) {
     lines.push([
@@ -274,6 +315,11 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
       row.schedule || '',
       row.attendance_status || '',
       row.working_minutes ?? '',
+      row.first_check_in || '',
+      row.break_timeline || '',
+      row.last_check_out || '',
+      row.net_worked_minutes ?? '',
+      row.site_visit_timeline || '',
       row.source ? getAttendanceSourceLabel(row.source) : '',
       row.site_name || '',
       row.visit_note || '',
@@ -478,6 +524,42 @@ export default function ReportsPage() {
         payrollEndDate,
         balanceDates,
       })
+      let attendanceTimeline = []
+      if (scope === 'EMPLOYEE') {
+        const attendanceRecords = await loadAllReportRows(
+          () => supabase
+            .from('attendance_records')
+            .select('id,attendance_date,status,check_in_at,check_out_at,working_minutes')
+            .eq('company_id', companyId)
+            .eq('employee_id', selectedEmployee.id)
+            .gte('attendance_date', bounds.startDate)
+            .lte('attendance_date', dataThroughDate)
+            .order('attendance_date', { ascending: true }),
+          'employee attendance timeline',
+        )
+        const timeline = await loadAttendanceTimeline(
+          supabase,
+          companyId,
+          attendanceRecords.map((record) => record.id),
+        )
+        const breaksByRecordId = new Map()
+        timeline.breaks.forEach((attendanceBreak) => {
+          const rows = breaksByRecordId.get(attendanceBreak.attendance_record_id) ?? []
+          rows.push(attendanceBreak)
+          breaksByRecordId.set(attendanceBreak.attendance_record_id, rows)
+        })
+        const siteVisitsByRecordId = new Map()
+        timeline.siteVisits.forEach((visit) => {
+          const rows = siteVisitsByRecordId.get(visit.attendance_record_id) ?? []
+          rows.push(visit)
+          siteVisitsByRecordId.set(visit.attendance_record_id, rows)
+        })
+        attendanceTimeline = attendanceRecords.map((record) => ({
+          ...record,
+          breaks: breaksByRecordId.get(record.id) ?? [],
+          siteVisits: siteVisitsByRecordId.get(record.id) ?? [],
+        }))
+      }
       const indexes = createReportIndexes(data)
       const departmentsById = new Map(departments.map((department) => [department.id, department]))
       const branchesById = new Map(branches.map((branch) => [branch.id, branch]))
@@ -566,6 +648,7 @@ export default function ReportsPage() {
         scope,
         rows,
         detailRows,
+        attendanceTimeline,
         totals,
         overallMetrics,
         selectedEmployee: scope === 'EMPLOYEE'
@@ -635,6 +718,10 @@ export default function ReportsPage() {
       const contentWidth = pageWidth - margin * 2
       const totals = getReportTotals(report)
       const summaryMetrics = getReportSummaryMetrics(totals)
+      const timelineByDate = new Map((report.attendanceTimeline ?? []).map((record) => [
+        record.attendance_date,
+        record,
+      ]))
 
       doc.setFontSize(12)
       doc.text(companyName || 'Company', margin, 14)
@@ -731,6 +818,10 @@ export default function ReportsPage() {
           'Date',
           'Schedule',
           'Attendance',
+          'First check-in',
+          'Break start / end',
+          'Last check-out',
+          'Net worked',
           'Late min',
           'Worked min',
           'OT (h)',
@@ -741,6 +832,7 @@ export default function ReportsPage() {
           'Admin reg.',
           'Source',
           'Site',
+          'Site visit timeline',
           'Visit note',
           'Sync',
         ]
@@ -748,23 +840,33 @@ export default function ReportsPage() {
           (sum, row) => sum + Number(row.working_minutes || 0),
           0,
         )
-        const detailRows = report.detailRows.map((row) => [
-          row.date,
-          row.schedule,
-          row.status === 'Absent (no attendance record)' ? 'Absent' : row.status,
-          String(row.late_minutes),
-          String(row.working_minutes || '—'),
-          (row.overtime_minutes / 60).toFixed(2),
-          row.approved_leave ? 'Yes' : '—',
-          Number(row.paid_leave_days || 0).toFixed(2),
-          Number(row.unpaid_leave_days || 0).toFixed(2),
-          Number(row.metrics?.unpaid_absence_days || 0).toFixed(2),
-          row.admin_regularized ? 'Yes' : '—',
-          row.source ? getAttendanceSourceLabel(row.source) : '—',
-          row.site_name || '—',
-          row.visit_note || '—',
-          row.pending_sync ? 'Pending' : 'Synced',
-        ])
+        const detailRows = report.detailRows.map((row) => {
+          const attendance = timelineByDate.get(row.date)
+          const breaks = attendance?.breaks ?? []
+          const siteVisits = attendance?.siteVisits ?? []
+          return [
+            row.date,
+            row.schedule,
+            row.status === 'Absent (no attendance record)' ? 'Absent' : row.status,
+            formatAttendanceTime(attendance?.check_in_at, companyTimezone),
+            getBreakTimelineText(breaks, companyTimezone),
+            formatAttendanceTime(attendance?.check_out_at, companyTimezone),
+            formatAttendanceDuration(getNetWorkedMinutes(attendance, breaks)),
+            String(row.late_minutes),
+            String(row.working_minutes || '—'),
+            (row.overtime_minutes / 60).toFixed(2),
+            row.approved_leave ? 'Yes' : '—',
+            Number(row.paid_leave_days || 0).toFixed(2),
+            Number(row.unpaid_leave_days || 0).toFixed(2),
+            Number(row.metrics?.unpaid_absence_days || 0).toFixed(2),
+            row.admin_regularized ? 'Yes' : '—',
+            row.source ? getAttendanceSourceLabel(row.source) : '—',
+            row.site_name || '—',
+            getSiteVisitTimelineText(siteVisits, companyTimezone),
+            row.visit_note || '—',
+            row.pending_sync ? 'Pending' : 'Synced',
+          ]
+        })
         totalRowIndex = detailRows.length
         detailRows.push([
           'TOTAL',
@@ -781,21 +883,36 @@ export default function ReportsPage() {
           '',
           '',
           '',
+          '',
+          '',
+          '',
+          '',
+          '',
+          '',
         ])
         tableHead = [detailHeaders]
         tableBody = detailRows
         columnStyles = {
-          0: { cellWidth: 20 },
-          1: { cellWidth: 27 },
-          2: { cellWidth: 30 },
-          3: { cellWidth: 15, halign: 'right' },
-          4: { cellWidth: 17, halign: 'right' },
-          5: { cellWidth: 14, halign: 'right' },
+          0: { cellWidth: 16 },
+          1: { cellWidth: 20 },
+          2: { cellWidth: 25 },
+          3: { cellWidth: 15 },
+          4: { cellWidth: 22 },
+          5: { cellWidth: 15 },
           6: { cellWidth: 15 },
-          7: { cellWidth: 18 },
-          8: { cellWidth: 24 },
-          9: { cellWidth: 70 },
-          10: { cellWidth: 17 },
+          7: { cellWidth: 10, halign: 'right' },
+          8: { cellWidth: 11, halign: 'right' },
+          9: { cellWidth: 10, halign: 'right' },
+          10: { cellWidth: 12 },
+          11: { cellWidth: 12 },
+          12: { cellWidth: 12 },
+          13: { cellWidth: 12 },
+          14: { cellWidth: 10 },
+          15: { cellWidth: 14 },
+          16: { cellWidth: 14 },
+          17: { cellWidth: 35 },
+          18: { cellWidth: 30 },
+          19: { cellWidth: 10 },
         }
       }
 
@@ -892,6 +1009,10 @@ export default function ReportsPage() {
   }
 
   const reportSummaryRows = report?.isYearlyEmployee ? report.rows : report?.rows ?? []
+  const attendanceTimelineByDate = new Map((report?.attendanceTimeline ?? []).map((record) => [
+    record.attendance_date,
+    record,
+  ]))
   const printTotals = report ? getReportTotals(report) : null
   const summaryMetrics = printTotals ? getReportSummaryMetrics(printTotals) : []
 
@@ -1089,44 +1210,88 @@ export default function ReportsPage() {
               </div>
             ) : (
               <div className="report-table-scroll mt-5 overflow-x-auto">
-                <table className="report-daily-table min-w-[1050px] w-full border-collapse text-left text-xs">
+                <table className="report-daily-table min-w-[1700px] w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-slate-950 text-slate-300">
-                      {['Date', 'Schedule', 'Attendance / Field approval', 'Late min', 'Worked min', 'Overtime h', 'Approved leave', 'Paid leave days', 'LWP / unpaid days', 'Unpaid absence days', 'Admin-Regularized', 'Source', 'Site', 'Visit note', 'Sync'].map((label) => (
+                      {['Date', 'Schedule', 'Attendance / Field approval', 'First check-in', 'Break start / end', 'Last check-out', 'Net worked', 'Late min', 'Payroll worked min', 'Overtime h', 'Approved leave', 'Paid leave days', 'LWP / unpaid days', 'Unpaid absence days', 'Admin-Regularized', 'Source', 'Site', 'Site visit timeline', 'Visit note', 'Sync'].map((label) => (
                         <th key={label} className="whitespace-nowrap px-3 py-2">{label}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {report.detailRows.map((row) => (
-                      <tr key={row.date} className="border-t border-slate-800">
-                        <td className="whitespace-nowrap px-3 py-2">{row.date}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{row.schedule}</td>
-                        <td className="whitespace-nowrap px-3 py-2">
-                          <span
-                            aria-label={row.status}
-                            title={row.status}
-                          >
-                            {row.status === 'Absent (no attendance record)' ? 'Absent' : row.status}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2">{row.late_minutes}</td>
-                        <td className="px-3 py-2">{row.working_minutes || '—'}</td>
-                        <td className="px-3 py-2">{(row.overtime_minutes / 60).toFixed(2)}</td>
-                        <td className="px-3 py-2">{row.approved_leave ? 'Yes' : '—'}</td>
-                        <td className="px-3 py-2">{Number(row.paid_leave_days || 0).toFixed(2)}</td>
-                        <td className="px-3 py-2">{Number(row.unpaid_leave_days || 0).toFixed(2)}</td>
-                        <td className="px-3 py-2">{Number(row.metrics?.unpaid_absence_days || 0).toFixed(2)}</td>
-                        <td className="px-3 py-2">{row.admin_regularized ? 'Yes' : '—'}</td>
-                        <td className="px-3 py-2">{row.source ? getAttendanceSourceLabel(row.source) : '—'}</td>
-                        <td className="px-3 py-2">{row.site_name || '—'}</td>
-                        <td className="max-w-64 px-3 py-2" title={row.visit_note || undefined}>{row.visit_note || '—'}</td>
-                        <td className="px-3 py-2">{row.pending_sync ? 'Pending' : 'Synced'}</td>
-                      </tr>
-                    ))}
+                    {report.detailRows.map((row) => {
+                      const attendance = attendanceTimelineByDate.get(row.date)
+                      const breaks = attendance?.breaks ?? []
+                      const siteVisits = attendance?.siteVisits ?? []
+                      return (
+                        <tr key={row.date} className="border-t border-slate-800">
+                          <td className="whitespace-nowrap px-3 py-2">{row.date}</td>
+                          <td className="whitespace-nowrap px-3 py-2">{row.schedule}</td>
+                          <td className="whitespace-nowrap px-3 py-2">
+                            <span aria-label={row.status} title={row.status}>
+                              {row.status === 'Absent (no attendance record)' ? 'Absent' : row.status}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2">{formatAttendanceTime(attendance?.check_in_at, companyTimezone)}</td>
+                          <td className="px-3 py-2">{getBreakTimelineText(breaks, companyTimezone)}</td>
+                          <td className="px-3 py-2">{formatAttendanceTime(attendance?.check_out_at, companyTimezone)}</td>
+                          <td className="px-3 py-2">{formatAttendanceDuration(getNetWorkedMinutes(attendance, breaks))}</td>
+                          <td className="px-3 py-2">{row.late_minutes}</td>
+                          <td className="px-3 py-2">{row.working_minutes ?? '—'}</td>
+                          <td className="px-3 py-2">{(row.overtime_minutes / 60).toFixed(2)}</td>
+                          <td className="px-3 py-2">{row.approved_leave ? 'Yes' : '—'}</td>
+                          <td className="px-3 py-2">{Number(row.paid_leave_days || 0).toFixed(2)}</td>
+                          <td className="px-3 py-2">{Number(row.unpaid_leave_days || 0).toFixed(2)}</td>
+                          <td className="px-3 py-2">{Number(row.metrics?.unpaid_absence_days || 0).toFixed(2)}</td>
+                          <td className="px-3 py-2">{row.admin_regularized ? 'Yes' : '—'}</td>
+                          <td className="px-3 py-2">{row.source ? getAttendanceSourceLabel(row.source) : '—'}</td>
+                          <td className="px-3 py-2">{row.site_name || '—'}</td>
+                          <td className="max-w-72 px-3 py-2">{getSiteVisitTimelineText(siteVisits, companyTimezone)}</td>
+                          <td className="max-w-64 px-3 py-2" title={row.visit_note || undefined}>{row.visit_note || '—'}</td>
+                          <td className="px-3 py-2">{row.pending_sync ? 'Pending' : 'Synced'}</td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
+            )}
+
+            {report.scope === 'EMPLOYEE' && (
+              <section className="mt-6 rounded-lg border border-slate-700 p-4" aria-labelledby="employee-attendance-timeline">
+                <h3 id="employee-attendance-timeline" className="font-semibold">Daily attendance and site-visit timeline</h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  Site visits are supplementary history; each employee still contributes at most one payroll attendance day per date.
+                </p>
+                {report.attendanceTimeline.length ? (
+                  <ul className="mt-3 space-y-2">
+                    {report.attendanceTimeline.map((record) => (
+                      <li key={record.id} className="rounded-lg border border-slate-800 bg-slate-950 p-3">
+                        <details>
+                          <summary className="cursor-pointer text-sm">
+                            <span className="font-medium">{record.attendance_date} · {record.status}</span>
+                            <span className="mt-1 block text-xs text-slate-400">
+                              First check-in {formatAttendanceTime(record.check_in_at, companyTimezone)}
+                              {' · '}Last check-out {formatAttendanceTime(record.check_out_at, companyTimezone)}
+                              {' · '}Net {formatAttendanceDuration(getNetWorkedMinutes(record, record.breaks))}
+                              {' · '}{record.siteVisits.length} site visit(s)
+                            </span>
+                          </summary>
+                          <AttendanceDayTimeline
+                            record={record}
+                            breaks={record.breaks}
+                            siteVisits={record.siteVisits}
+                            timeZone={companyTimezone}
+                            title={`${record.attendance_date} timeline`}
+                          />
+                        </details>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-sm text-slate-400">No attendance records were saved in this period.</p>
+                )}
+              </section>
             )}
 
             <section className="report-legend mt-6 rounded-lg border border-slate-700 p-4" aria-labelledby="report-rules-title">

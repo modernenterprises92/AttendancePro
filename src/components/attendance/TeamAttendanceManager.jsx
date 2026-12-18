@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { getAttendanceSourceLabel } from '../../lib/attendanceSource'
+import AttendanceDayTimeline from './AttendanceDayTimeline'
+import { loadAttendanceTimeline } from '../../lib/attendanceTimeline'
 
 const statuses = ['PRESENT', 'ABSENT', 'HALF_DAY', 'LATE', 'EARLY_DEPARTURE', 'ON_LEAVE']
 const manualStatuses = ['PRESENT', 'HALF_DAY', 'REMOTE', 'LEAVE', 'REGULARIZED']
@@ -22,10 +24,17 @@ function formatTime(value) {
   return value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'
 }
 
-export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFaceRequirementChanged }) {
+export default function TeamAttendanceManager({
+  companyId,
+  isCompanyAdmin,
+  onFaceRequirementChanged,
+  timeZone = 'Asia/Kolkata',
+}) {
   const [date, setDate] = useState(localDateValue)
   const [employees, setEmployees] = useState([])
   const [records, setRecords] = useState([])
+  const [attendanceBreaks, setAttendanceBreaks] = useState([])
+  const [siteVisits, setSiteVisits] = useState([])
   const [onDutyRequests, setOnDutyRequests] = useState([])
   const [verificationHistory, setVerificationHistory] = useState([])
   const [editing, setEditing] = useState(null)
@@ -63,6 +72,8 @@ export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFac
       setError(employeeResult.error.message)
       setEmployees([])
       setRecords([])
+      setAttendanceBreaks([])
+      setSiteVisits([])
       setLoading(false)
       return
     }
@@ -101,6 +112,8 @@ export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFac
     setEmployees(nextEmployees)
     if (!nextEmployees.length) {
       setRecords([])
+      setAttendanceBreaks([])
+      setSiteVisits([])
       setVerificationHistory([])
       setOnDutyRequests([])
       setLoading(false)
@@ -118,12 +131,27 @@ export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFac
     if (recordResult.error) {
       setError(recordResult.error.message)
       setRecords([])
+      setAttendanceBreaks([])
+      setSiteVisits([])
       setVerificationHistory([])
       setOnDutyRequests([])
     }
     else {
       const nextRecords = recordResult.data ?? []
       setRecords(nextRecords)
+      try {
+        const timeline = await loadAttendanceTimeline(
+          supabase,
+          companyId,
+          nextRecords.map((record) => record.id),
+        )
+        setAttendanceBreaks(timeline.breaks)
+        setSiteVisits(timeline.siteVisits)
+      } catch (timelineError) {
+        setError(timelineError.message || 'Unable to load break and site visit history.')
+        setAttendanceBreaks([])
+        setSiteVisits([])
+      }
       if (nextRecords.length) {
         const onDutyResult = await supabase
           .from('on_duty_attendance')
@@ -372,6 +400,17 @@ export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFac
     history.push(verification)
     verificationsByRecord.set(verification.attendance_record_id, history)
   })
+  const timelineByRecordId = new Map()
+  attendanceBreaks.forEach((attendanceBreak) => {
+    const timeline = timelineByRecordId.get(attendanceBreak.attendance_record_id) ?? { breaks: [], siteVisits: [] }
+    timeline.breaks.push(attendanceBreak)
+    timelineByRecordId.set(attendanceBreak.attendance_record_id, timeline)
+  })
+  siteVisits.forEach((visit) => {
+    const timeline = timelineByRecordId.get(visit.attendance_record_id) ?? { breaks: [], siteVisits: [] }
+    timeline.siteVisits.push(visit)
+    timelineByRecordId.set(visit.attendance_record_id, timeline)
+  })
   const filteredEmployees = employees.filter((employee) => {
     const searchText = `${employee.full_name ?? ''} ${employee.employee_code ?? ''} ${employee.email ?? ''}`.toLowerCase()
     const recordStatus = recordByEmployee.get(employee.id)?.status ?? 'NOT_RECORDED'
@@ -515,6 +554,16 @@ export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFac
                     </div>
                   </dl>
 
+                  {record && (
+                    <AttendanceDayTimeline
+                      record={record}
+                      breaks={timelineByRecordId.get(record.id)?.breaks}
+                      siteVisits={timelineByRecordId.get(record.id)?.siteVisits}
+                      timeZone={timeZone}
+                      title={`${employee.full_name}'s attendance timeline`}
+                    />
+                  )}
+
                   {record?.status === 'REMOTE' && (
                     <div className="mt-3 rounded-lg border border-cyan-900 bg-cyan-950/30 p-3 text-xs">
                       <p className="font-semibold text-cyan-200">Remote · Field</p>
@@ -649,6 +698,7 @@ export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFac
                 <th className="p-2">Check in</th>
                 <th className="p-2">Check out</th>
                 <th className="p-2">Source</th>
+                <th className="p-2">Day timeline</th>
                 <th className="p-2">On-duty approval</th>
                 <th className="p-2">Face verification history</th>
                 <th className="p-2">Action</th>
@@ -730,6 +780,20 @@ export default function TeamAttendanceManager({ companyId, isCompanyAdmin, onFac
                             <span className="mt-1 block text-xs text-slate-400">{record.site_name}</span>
                           )}
                         </>
+                      ) : '—'}
+                    </td>
+                    <td className="p-2">
+                      {record ? (
+                        <details className="min-w-52">
+                          <summary className="cursor-pointer text-cyan-300">View timeline</summary>
+                          <AttendanceDayTimeline
+                            record={record}
+                            breaks={timelineByRecordId.get(record.id)?.breaks}
+                            siteVisits={timelineByRecordId.get(record.id)?.siteVisits}
+                            timeZone={timeZone}
+                            title={`${employee.full_name}'s attendance timeline`}
+                          />
+                        </details>
                       ) : '—'}
                     </td>
                     <td className="p-2">

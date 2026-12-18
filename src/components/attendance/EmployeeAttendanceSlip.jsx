@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import AttendanceDayTimeline from './AttendanceDayTimeline'
+import {
+  formatAttendanceDuration,
+  formatAttendanceTime,
+  getNetWorkedMinutes,
+  loadAttendanceTimeline,
+} from '../../lib/attendanceTimeline'
 
 function currentMonth() {
   const now = new Date()
@@ -44,32 +51,60 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
       setEmployee(null)
       setRecords([])
       const monthStart = `${month}-01`
-      const [employeeResult, recordsResult] = await Promise.all([
-        supabase
-          .from('employees')
-          .select('id,employee_code,full_name')
-          .eq('company_id', companyId)
-          .eq('id', employeeId)
-          .maybeSingle(),
-        supabase
-          .from('attendance_records')
-          .select('attendance_date,status,check_in_at,check_out_at')
-          .eq('company_id', companyId)
-          .eq('employee_id', employeeId)
-          .gte('attendance_date', monthStart)
-          .lte('attendance_date', monthEnd(month))
-          .order('attendance_date', { ascending: true }),
-      ])
+      try {
+        const [employeeResult, recordsResult] = await Promise.all([
+          supabase
+            .from('employees')
+            .select('id,employee_code,full_name')
+            .eq('company_id', companyId)
+            .eq('id', employeeId)
+            .maybeSingle(),
+          supabase
+            .from('attendance_records')
+            .select('id,attendance_date,status,check_in_at,check_out_at,working_minutes')
+            .eq('company_id', companyId)
+            .eq('employee_id', employeeId)
+            .gte('attendance_date', monthStart)
+            .lte('attendance_date', monthEnd(month))
+            .order('attendance_date', { ascending: true }),
+        ])
 
-      if (!active) return
-      const readErrors = [employeeResult.error, recordsResult.error].filter(Boolean)
-      if (readErrors.length) {
-        setError(readErrors.map((readError) => readError.message).join(' '))
-      } else {
-        setEmployee(employeeResult.data)
-        setRecords(recordsResult.data ?? [])
+        if (!active) return
+        const readErrors = [employeeResult.error, recordsResult.error].filter(Boolean)
+        if (readErrors.length) {
+          setError(readErrors.map((readError) => readError.message).join(' '))
+        } else {
+          const nextRecords = recordsResult.data ?? []
+          const timeline = await loadAttendanceTimeline(
+            supabase,
+            companyId,
+            nextRecords.map((record) => record.id),
+          )
+          if (!active) return
+          const breaksByRecordId = new Map()
+          timeline.breaks.forEach((attendanceBreak) => {
+            const rows = breaksByRecordId.get(attendanceBreak.attendance_record_id) ?? []
+            rows.push(attendanceBreak)
+            breaksByRecordId.set(attendanceBreak.attendance_record_id, rows)
+          })
+          const siteVisitsByRecordId = new Map()
+          timeline.siteVisits.forEach((visit) => {
+            const rows = siteVisitsByRecordId.get(visit.attendance_record_id) ?? []
+            rows.push(visit)
+            siteVisitsByRecordId.set(visit.attendance_record_id, rows)
+          })
+          setEmployee(employeeResult.data)
+          setRecords(nextRecords.map((record) => ({
+            ...record,
+            breaks: breaksByRecordId.get(record.id) ?? [],
+            siteVisits: siteVisitsByRecordId.get(record.id) ?? [],
+          })))
+        }
+      } catch (loadError) {
+        if (active) setError(loadError.message || 'Unable to load attendance timeline.')
+      } finally {
+        if (active) setLoading(false)
       }
-      setLoading(false)
     }
 
     loadMonth()
@@ -110,13 +145,34 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
     doc.text(noteLines, 14, noteY)
     autoTable(doc, {
       startY: noteY + noteLines.length * 5 + 2,
-      head: [['Date', 'Status', 'Check-in', 'Check-out']],
-      body: records.map((record) => [
-        record.attendance_date,
-        record.status,
-        formatTime(record.check_in_at, timeZone),
-        formatTime(record.check_out_at, timeZone),
-      ]),
+      head: [['Date', 'Status', 'First check-in', 'Break start / end', 'Last check-out', 'Net worked', 'Site visits']],
+      body: records.map((record) => {
+        const breakSummary = record.breaks.map((attendanceBreak) => (
+          `${formatTime(attendanceBreak.started_at, timeZone)}–${formatTime(attendanceBreak.ended_at, timeZone)}`
+        )).join('\n') || '—'
+        const siteSummary = record.siteVisits.map((visit) => (
+          `${visit.site_name || 'Site'} ${formatTime(visit.check_in_at, timeZone)}–${formatTime(visit.check_out_at, timeZone)} (${formatAttendanceDuration(visit.duration_minutes)})`
+        )).join('\n') || '—'
+        return [
+          record.attendance_date,
+          record.status,
+          formatTime(record.check_in_at, timeZone),
+          breakSummary,
+          formatTime(record.check_out_at, timeZone),
+          formatAttendanceDuration(getNetWorkedMinutes(record, record.breaks)),
+          siteSummary,
+        ]
+      }),
+      styles: { fontSize: 7, cellPadding: 2, overflow: 'linebreak' },
+      columnStyles: {
+        0: { cellWidth: 18 },
+        1: { cellWidth: 18 },
+        2: { cellWidth: 20 },
+        3: { cellWidth: 28 },
+        4: { cellWidth: 20 },
+        5: { cellWidth: 19 },
+        6: { cellWidth: 60 },
+      },
     })
     doc.save(`attendance-${month}.pdf`)
   }
@@ -143,12 +199,37 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
       ) : error ? null : records.length === 0 ? (
         <p className="mt-4 text-sm text-slate-400">No attendance records for this month; there is no PDF to download.</p>
       ) : (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-slate-300">{records.length} recorded attendance day(s).</p>
-          <button type="button" onClick={downloadAttendanceSlip} className="min-h-11 w-full rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 sm:w-auto">
-            Download attendance PDF
-          </button>
-        </div>
+        <>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-slate-300">{records.length} recorded attendance day(s).</p>
+            <button type="button" onClick={downloadAttendanceSlip} className="min-h-11 w-full rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 sm:w-auto">
+              Download attendance PDF
+            </button>
+          </div>
+          <ul className="mt-4 space-y-3">
+            {records.map((record) => (
+              <li key={record.id} className="rounded-lg border border-slate-800 bg-slate-950 p-3">
+                <details>
+                  <summary className="cursor-pointer text-sm">
+                    <span className="font-semibold">{record.attendance_date} · {record.status}</span>
+                    <span className="mt-1 block text-xs text-slate-400">
+                      First check-in {formatAttendanceTime(record.check_in_at, timeZone)}
+                      {' · '}Last check-out {formatAttendanceTime(record.check_out_at, timeZone)}
+                      {' · '}Net {formatAttendanceDuration(getNetWorkedMinutes(record, record.breaks))}
+                    </span>
+                  </summary>
+                  <AttendanceDayTimeline
+                    record={record}
+                    breaks={record.breaks}
+                    siteVisits={record.siteVisits}
+                    timeZone={timeZone}
+                    title={`${record.attendance_date} timeline`}
+                  />
+                </details>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   )

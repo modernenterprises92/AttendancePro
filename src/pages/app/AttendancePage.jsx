@@ -5,6 +5,7 @@ import { getSupabaseFunctionErrorDetails, getSupabaseFunctionErrorMessage } from
 import { useAuth } from '../../context/useAuth'
 import CenteredMessageDialog from '../../components/CenteredMessageDialog'
 import TeamAttendanceManager from '../../components/attendance/TeamAttendanceManager'
+import AttendanceDayTimeline from '../../components/attendance/AttendanceDayTimeline'
 import SupervisorKiosk from '../../components/attendance/SupervisorKiosk'
 import EmployeeAttendanceSlip from '../../components/attendance/EmployeeAttendanceSlip'
 import CompanyAttendanceQrManager from '../../components/attendance/CompanyAttendanceQrManager'
@@ -16,6 +17,7 @@ import {
   markAttendanceEventSyncFailed,
   queueOfflineAttendance,
 } from '../../lib/offlineAttendanceQueue'
+import { loadAttendanceTimeline } from '../../lib/attendanceTimeline'
 
 function getAttendanceQrToken(value) {
   const text = value.trim()
@@ -73,6 +75,8 @@ export default function AttendancePage() {
   const [attendanceLoading, setAttendanceLoading] = useState(true)
   const [employeeId, setEmployeeId] = useState(null)
   const [todayRecord, setTodayRecord] = useState(null)
+  const [todayBreaks, setTodayBreaks] = useState([])
+  const [todaySiteVisits, setTodaySiteVisits] = useState([])
   const [events, setEvents] = useState([])
   const [authorizedSites, setAuthorizedSites] = useState([])
   const [location, setLocation] = useState(null)
@@ -167,6 +171,8 @@ export default function AttendancePage() {
     if (!companyId || !supabase || !user) {
       setEmployeeId(null)
       setTodayRecord(null)
+      setTodayBreaks([])
+      setTodaySiteVisits([])
       setEvents([])
       setAuthorizedSites([])
       setPendingAttendanceAttempt(null)
@@ -301,13 +307,25 @@ export default function AttendancePage() {
     const today = dateTimePartsInZone(new Date(), featureResult.data?.timezone || 'Asia/Kolkata')
     const attendanceDate = `${today.year}-${today.month}-${today.day}`
     const [recordResult, eventResult] = await Promise.all([
-      supabase.from('attendance_records').select('*').eq('employee_id', employee.data.id).eq('attendance_date', attendanceDate).maybeSingle(),
-      supabase.from('attendance_events').select('id,event_type,occurred_at,sync_status,payload').eq('employee_id', employee.data.id).order('occurred_at', { ascending: false }).limit(10),
+      supabase.from('attendance_records').select('*').eq('company_id', companyId).eq('employee_id', employee.data.id).eq('attendance_date', attendanceDate).maybeSingle(),
+      supabase.from('attendance_events').select('id,event_type,occurred_at,sync_status,payload').eq('company_id', companyId).eq('employee_id', employee.data.id).order('occurred_at', { ascending: false }).limit(10),
     ])
     if (!isCurrentRequest()) return
     setTodayRecord(recordResult.data)
     setEvents(eventResult.data ?? [])
-    const readErrors = [recordResult.error, eventResult.error].filter(Boolean)
+    let timeline = { breaks: [], siteVisits: [] }
+    let timelineError = null
+    if (recordResult.data?.id) {
+      try {
+        timeline = await loadAttendanceTimeline(supabase, companyId, [recordResult.data.id])
+      } catch (loadError) {
+        timelineError = loadError
+      }
+    }
+    if (!isCurrentRequest()) return
+    setTodayBreaks(timeline.breaks)
+    setTodaySiteVisits(timeline.siteVisits)
+    const readErrors = [recordResult.error, eventResult.error, timelineError].filter(Boolean)
     if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
     setAttendanceLoading(false)
   }, [companyId, user, userId])
@@ -316,6 +334,8 @@ export default function AttendancePage() {
     attendanceLoadSequenceRef.current += 1
     setEmployeeId(null)
     setTodayRecord(null)
+    setTodayBreaks([])
+    setTodaySiteVisits([])
     setEvents([])
     setPendingAttendanceAttempt(null)
     setLocation(null)
@@ -1396,6 +1416,7 @@ export default function AttendancePage() {
           <TeamAttendanceManager
             companyId={companyId}
             isCompanyAdmin={isCompanyAdmin}
+            timeZone={companyTimezone}
             onFaceRequirementChanged={(changedEmployeeId, required) => {
               if (changedEmployeeId === employeeId) setFaceVerificationRequired(required)
             }}
@@ -1434,18 +1455,12 @@ export default function AttendancePage() {
         ) : employeeId ? (
           <>
             <EmployeeAttendanceSlip companyId={companyId} employeeId={employeeId} timeZone={companyTimezone} />
-            <section className="mt-6 grid gap-4 md:grid-cols-2">
-          <article className="min-w-0 rounded-xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
-            <p className="text-sm text-slate-400">Check-in</p>
-            <p className="mt-2 text-xl font-semibold">{todayRecord?.check_in_at ? new Date(todayRecord.check_in_at).toLocaleTimeString() : 'Not recorded'}</p>
-            {todayRecord?.check_in_site_name && <p className="mt-1 text-xs text-cyan-300">Site: {todayRecord.check_in_site_name}</p>}
-          </article>
-          <article className="min-w-0 rounded-xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
-            <p className="text-sm text-slate-400">Check-out</p>
-            <p className="mt-2 text-xl font-semibold">{todayRecord?.check_out_at ? new Date(todayRecord.check_out_at).toLocaleTimeString() : 'Not recorded'}</p>
-            {todayRecord?.check_out_site_name && <p className="mt-1 text-xs text-cyan-300">Site: {todayRecord.check_out_site_name}</p>}
-          </article>
-            </section>
+            <AttendanceDayTimeline
+              record={todayRecord}
+              breaks={todayBreaks}
+              siteVisits={todaySiteVisits}
+              timeZone={companyTimezone}
+            />
 
         <section id="face-enrollment" className="mt-6 scroll-mt-40 rounded-xl border border-slate-800 bg-slate-900 p-5 md:scroll-mt-6">
           <h2 className="text-xl font-semibold">Record attendance</h2>

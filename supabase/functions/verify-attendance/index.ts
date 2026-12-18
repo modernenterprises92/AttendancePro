@@ -196,13 +196,49 @@ Deno.serve(async (request) => {
 
     const { data: attempt, error: attemptError } = await admin
       .from('attendance_attempts')
-      .select('id,company_id,employee_id,user_id,event_type,idempotency_key,state,expires_at')
+      .select('id,company_id,employee_id,user_id,event_type,idempotency_key,state,expires_at,qr_token_id,site_id')
       .eq('id', attemptId)
       .eq('company_id', companyId)
       .maybeSingle()
     if (attemptError) throw attemptError
     if (!attempt || attempt.user_id !== userData.user.id) {
       return jsonResponse({ error: 'Attendance attempt not found for this user' }, 404, corsHeaders)
+    }
+    let activeSiteId = typeof attempt.site_id === 'string' ? attempt.site_id : null
+    if (attempt.qr_token_id) {
+      const { data: qrToken, error: qrError } = await admin
+        .from('qr_tokens')
+        .select('id,branch_id,status,revoked_at,valid_from,expires_at,use_count,max_uses,attendance_mode')
+        .eq('id', attempt.qr_token_id)
+        .eq('company_id', companyId)
+        .maybeSingle()
+      if (qrError) throw qrError
+      if (
+        !qrToken ||
+        qrToken.status !== 'ACTIVE' ||
+        qrToken.revoked_at !== null ||
+        qrToken.valid_from > new Date().toISOString() ||
+        qrToken.expires_at <= new Date().toISOString() ||
+        (qrToken.max_uses !== null && qrToken.use_count >= qrToken.max_uses) ||
+        (qrToken.attendance_mode !== 'BOTH' && qrToken.attendance_mode !== attempt.event_type) ||
+        (activeSiteId !== null && qrToken.branch_id !== null && activeSiteId !== qrToken.branch_id)
+      ) {
+        return jsonResponse({ error: 'Attendance QR site is no longer active' }, 409, corsHeaders)
+      }
+      activeSiteId = activeSiteId ?? qrToken.branch_id
+    }
+    if (activeSiteId) {
+      const { data: activeSite, error: siteError } = await admin
+        .from('company_branches')
+        .select('id')
+        .eq('id', activeSiteId)
+        .eq('company_id', companyId)
+        .eq('is_active', true)
+        .maybeSingle()
+      if (siteError) throw siteError
+      if (!activeSite) {
+        return jsonResponse({ error: 'Attendance site is no longer active' }, 409, corsHeaders)
+      }
     }
     if (attempt.expires_at <= new Date().toISOString()) {
       return jsonResponse({ error: 'Attendance attempt has expired' }, 410, corsHeaders)

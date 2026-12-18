@@ -17,6 +17,11 @@
     max-width: 100%;
   }
 
+  .attendance-google-map {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .attendance-location-pin {
     border: 0;
     background: transparent;

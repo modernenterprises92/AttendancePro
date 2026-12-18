@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import L from 'leaflet'
 import { Circle, MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import { isValidCoordinates } from '../../lib/locationCoordinates'
@@ -39,8 +39,8 @@ export default function OpenStreetMapPicker({
   longitude,
   radiusMeters = null,
   onLocationChange,
+  onUseDeviceLocation,
 }) {
-  const mapKeyRef = useRef(0)
   const [tileError, setTileError] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
   const validPoint = latitude !== ''
@@ -62,7 +62,6 @@ export default function OpenStreetMapPicker({
   }
 
   function retryTiles() {
-    mapKeyRef.current += 1
     setTileError(false)
     setRetryKey((value) => value + 1)
   }
@@ -105,6 +104,11 @@ export default function OpenStreetMapPicker({
         <button type="button" onClick={retryTiles} className="mt-2 min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-xs">
           Retry map tiles
         </button>
+        {onUseDeviceLocation && (
+          <button type="button" onClick={onUseDeviceLocation} className="ml-2 mt-2 min-h-10 rounded-lg border border-cyan-800 px-3 py-2 text-xs text-cyan-200">
+            Use Current Device Location
+          </button>
+        )}
       </div>
     )
   }
@@ -112,7 +116,6 @@ export default function OpenStreetMapPicker({
   return (
     <div className="min-w-0" key={retryKey}>
       <MapContainer
-        key={mapKeyRef.current}
         center={position ?? DEFAULT_CENTER}
         zoom={position ? 15 : 4}
         scrollWheelZoom

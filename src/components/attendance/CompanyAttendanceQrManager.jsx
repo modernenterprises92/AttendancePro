@@ -589,6 +589,7 @@ export default function CompanyAttendanceQrManager() {
         </label>
         <div className="min-w-0 sm:col-span-2 lg:col-span-3">
           <LocationPicker
+            companyId={companyId}
             latitude={qrLocationLat}
             longitude={qrLocationLng}
             accuracy={qrLocationAccuracy}

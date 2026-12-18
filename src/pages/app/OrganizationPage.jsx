@@ -87,11 +87,13 @@ export default function OrganizationPage() {
   const [enrollmentCameraReady, setEnrollmentCameraReady] = useState(false)
   const [geofenceLocation, setGeofenceLocation] = useState({ latitude: '', longitude: '', accuracy: null })
   const [geofenceRadius, setGeofenceRadius] = useState('100')
+  const [savingOrganizationRecord, setSavingOrganizationRecord] = useState(false)
   const enrollmentVideoRef = useRef(null)
   const enrollmentStreamRef = useRef(null)
   const enrollmentSubmitLockRef = useRef(false)
   const orgLoadSequenceRef = useRef(0)
   const managerRequestSequenceRef = useRef(0)
+  const organizationSaveInFlightRef = useRef(false)
   const companyFeaturesReady = featuresReady && featuresCompanyId === companyId
   const managedEmployee = rows.find((row) => row.id === manageEmployeeId)
   const hasCredentialOrEnrollmentDialog = Boolean(credentialResult || enrollmentTarget)
@@ -619,6 +621,13 @@ export default function OrganizationPage() {
 
   async function addRow(event) {
     event.preventDefault()
+    if (organizationSaveInFlightRef.current) return
+    organizationSaveInFlightRef.current = true
+    setSavingOrganizationRecord(true)
+    const releaseSave = () => {
+      organizationSaveInFlightRef.current = false
+      setSavingOrganizationRecord(false)
+    }
     const formElement = event.currentTarget
     setError('')
     setSuccess('')
@@ -642,6 +651,7 @@ export default function OrganizationPage() {
         !Number.isInteger(radius) || radius < 1 || radius > 100000
       ) {
         setError('Enter valid coordinates and a radius from 1 to 100,000 meters.')
+        releaseSave()
         return
       }
       values = {
@@ -650,6 +660,29 @@ export default function OrganizationPage() {
         latitude,
         longitude,
         radius_meters: radius,
+      }
+      if (!editingRow) {
+        const { data: duplicateRows, error: duplicateError } = await supabase
+          .from('geofences')
+          .select('id')
+          .eq('company_id', companyId)
+          .eq('name', values.name)
+          .eq('latitude', latitude)
+          .eq('longitude', longitude)
+          .eq('radius_meters', radius)
+          .limit(1)
+        if (duplicateError) {
+          setError(duplicateError.message)
+          organizationSaveInFlightRef.current = false
+          setSavingOrganizationRecord(false)
+          return
+        }
+        if (duplicateRows?.length) {
+          setSuccess('An identical geofence already exists.')
+          organizationSaveInFlightRef.current = false
+          setSavingOrganizationRecord(false)
+          return
+        }
       }
     } else if (tab === 'departments' || tab === 'designations') {
       values = {
@@ -661,6 +694,7 @@ export default function OrganizationPage() {
       const fullName = form.get('fullName')?.toString().trim()
       if (!employeeCode || !fullName) {
         setError('Employee code and full name are required.')
+        releaseSave()
         return
       }
       values = {
@@ -699,6 +733,8 @@ export default function OrganizationPage() {
       await loadRelated()
       await loadRows()
     }
+    organizationSaveInFlightRef.current = false
+    setSavingOrganizationRecord(false)
   }
 
   function startEditing(row) {
@@ -1324,6 +1360,7 @@ export default function OrganizationPage() {
               ) : tab === 'geofences' ? (
                 <>
                   <LocationPicker
+                    companyId={companyId}
                     latitude={geofenceLocation.latitude}
                     longitude={geofenceLocation.longitude}
                     accuracy={geofenceLocation.accuracy}
@@ -1367,7 +1404,9 @@ export default function OrganizationPage() {
                   )}
                 </>
               )}
-              <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">{editingRow ? 'Save changes' : 'Add'}</button>
+              <button type="submit" disabled={savingOrganizationRecord} aria-busy={savingOrganizationRecord} className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+                {savingOrganizationRecord ? 'Saving...' : editingRow ? 'Save changes' : 'Add'}
+              </button>
               {editingRow && (
                 <button type="button" onClick={() => {
                   setEditingRow(null)

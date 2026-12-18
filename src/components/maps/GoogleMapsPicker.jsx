@@ -116,9 +116,7 @@ export default function GoogleMapsPicker({
   const onLocationChangeRef = useRef(onLocationChange)
   const selectedPointRef = useRef(null)
   const circleRadiusRef = useRef(null)
-  const [apiKey, setApiKey] = useState('')
-  const [configLoading, setConfigLoading] = useState(true)
-  const [configError, setConfigError] = useState('')
+  const [config, setConfig] = useState(null)
   const [configAttempt, setConfigAttempt] = useState(0)
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState('')
@@ -131,6 +129,13 @@ export default function GoogleMapsPicker({
   const circleRadius = Number.isFinite(radiusMeters) && radiusMeters > 0
     ? Math.min(radiusMeters, 100000)
     : null
+  const pointLatitude = point?.lat ?? null
+  const pointLongitude = point?.lng ?? null
+  const configMatchesCurrentRequest = config?.companyId === companyId
+    && config?.attempt === configAttempt
+  const apiKey = configMatchesCurrentRequest ? config.apiKey : ''
+  const configError = configMatchesCurrentRequest ? config.error : ''
+  const configLoading = !configMatchesCurrentRequest
   const effectiveMapError = mapError || configError || (configLoading ? 'Loading Google Maps settings...' : '')
 
   useEffect(() => {
@@ -138,19 +143,25 @@ export default function GoogleMapsPicker({
   }, [onLocationChange])
 
   useEffect(() => {
-    selectedPointRef.current = point
+    selectedPointRef.current = pointLatitude === null
+      ? null
+      : { lat: pointLatitude, lng: pointLongitude }
     circleRadiusRef.current = circleRadius
-  }, [circleRadius, point?.lat, point?.lng])
+  }, [circleRadius, pointLatitude, pointLongitude])
 
   useEffect(() => {
     let active = true
     async function loadApiKey() {
-      setConfigLoading(true)
-      setConfigError('')
-      setApiKey('')
       if (!companyId || !supabase) {
-        setConfigError('An active Supabase company session is required to load Google Maps.')
-        setConfigLoading(false)
+        await Promise.resolve()
+        if (active) {
+          setConfig({
+            companyId,
+            attempt: configAttempt,
+            apiKey: '',
+            error: 'An active Supabase company session is required to load Google Maps.',
+          })
+        }
         return
       }
 
@@ -160,16 +171,36 @@ export default function GoogleMapsPicker({
         })
         if (!active) return
         if (error) {
-          setConfigError(error.message || 'Unable to load Google Maps settings.')
+          setConfig({
+            companyId,
+            attempt: configAttempt,
+            apiKey: '',
+            error: error.message || 'Unable to load Google Maps settings.',
+          })
         } else if (typeof data?.api_key !== 'string' || !data.api_key.trim()) {
-          setConfigError(data?.error || 'Google Maps API key is not configured in Supabase.')
+          setConfig({
+            companyId,
+            attempt: configAttempt,
+            apiKey: '',
+            error: data?.error || 'Google Maps API key is not configured in Supabase.',
+          })
         } else {
-          setApiKey(data.api_key.trim())
+          setConfig({
+            companyId,
+            attempt: configAttempt,
+            apiKey: data.api_key.trim(),
+            error: '',
+          })
         }
       } catch (error) {
-        if (active) setConfigError(error.message || 'Unable to load Google Maps settings.')
-      } finally {
-        if (active) setConfigLoading(false)
+        if (active) {
+          setConfig({
+            companyId,
+            attempt: configAttempt,
+            apiKey: '',
+            error: error.message || 'Unable to load Google Maps settings.',
+          })
+        }
       }
     }
 
@@ -183,10 +214,9 @@ export default function GoogleMapsPicker({
     let listeners = []
     if (!apiKey) return () => { active = false }
 
-    setMapError('')
-    setMapReady(false)
     loadGoogleMaps(apiKey).then((maps) => {
       if (!active || !mapElementRef.current) return
+      setMapError('')
       const currentPoint = selectedPointRef.current
       const initialCenter = currentPoint ?? DEFAULT_CENTER
       const map = new maps.Map(mapElementRef.current, {
@@ -265,16 +295,20 @@ export default function GoogleMapsPicker({
     const objects = mapObjectsRef.current
     if (!mapReady || !objects) return
     const { map, marker, circle } = objects
-    marker.setPosition(point)
-    marker.setVisible(Boolean(point))
-    circle.setCenter(point)
+    const currentPoint = pointLatitude === null
+      ? null
+      : { lat: pointLatitude, lng: pointLongitude }
+    marker.setPosition(currentPoint)
+    marker.setVisible(Boolean(currentPoint))
+    circle.setCenter(currentPoint)
     circle.setRadius(circleRadius ?? 0)
-    circle.setVisible(Boolean(point && circleRadius))
-    if (point) map.panTo(point)
-  }, [circleRadius, mapReady, point?.lat, point?.lng])
+    circle.setVisible(Boolean(currentPoint && circleRadius))
+    if (currentPoint) map.panTo(currentPoint)
+  }, [circleRadius, mapReady, pointLatitude, pointLongitude])
 
   function retryMap() {
     setMapError('')
+    setMapReady(false)
     setMapAttempt((attempt) => attempt + 1)
     setConfigAttempt((attempt) => attempt + 1)
   }

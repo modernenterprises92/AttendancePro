@@ -59,8 +59,8 @@ function playConfirmation() {
 }
 
 export default function SupervisorKiosk({ companyId }) {
-  const { activeMembership } = useAuth()
-  const authorizedRole = ['COMPANY_ADMIN', 'MANAGER', 'OWNER', 'ADMIN'].includes(activeMembership?.role)
+  const { activeMembership, isSuperAdmin } = useAuth()
+  const authorizedRole = isSuperAdmin || ['COMPANY_ADMIN', 'MANAGER', 'OWNER', 'ADMIN'].includes(activeMembership?.role)
   const [enabled, setEnabled] = useState(false)
   const [settingsCompanyId, setSettingsCompanyId] = useState('')
   const [branches, setBranches] = useState([])
@@ -332,14 +332,27 @@ export default function SupervisorKiosk({ companyId }) {
     }
   }
 
-  if (!authorizedRole || !companyId || settingsCompanyId !== companyId) return null
+  if (!authorizedRole || !companyId) return null
+  if (settingsCompanyId !== companyId) {
+    return (
+      <section role="status" className="mt-4 rounded-xl border border-slate-800 bg-slate-900 p-4 text-sm text-slate-300">
+        <h2 className="font-semibold">Supervisor Kiosk Scanner</h2>
+        <p className="mt-1 text-slate-400">Checking supervisor kiosk availability...</p>
+      </section>
+    )
+  }
   if (!enabled) {
-    return error ? (
-      <div role="alert" className="mt-6 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-100">
-        <p className="font-semibold">Supervisor Kiosk Scanner unavailable</p>
-        <p className="mt-1">{error}</p>
-      </div>
-    ) : null
+    return (
+      <section className="mt-4 rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-100">
+        <h2 className="font-semibold">Supervisor Kiosk Scanner unavailable</h2>
+        <p role={error ? 'alert' : undefined} className="mt-1">
+          {error || 'Supervisor Kiosk is disabled for this company. A company admin can enable it in Organization settings.'}
+        </p>
+        <a href="/app/company/organization" className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-amber-700 px-3 py-2 text-xs font-semibold text-amber-100">
+          Open Organization settings
+        </a>
+      </section>
+    )
   }
 
   return (

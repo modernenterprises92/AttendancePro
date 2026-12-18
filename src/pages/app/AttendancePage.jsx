@@ -77,9 +77,12 @@ export default function AttendancePage() {
   const isCompanyAdmin = isSuperAdmin || ['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(role)
   const canManageAttendance = isSuperAdmin || ['COMPANY_ADMIN', 'MANAGER', 'OWNER', 'ADMIN'].includes(role)
   useEffect(() => {
-    if (routeLocation.hash !== '#company-attendance-qr') return undefined
+    const targetId = routeLocation.hash.slice(1)
+    if (!targetId) return undefined
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById('company-attendance-qr')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      const target = document.getElementById(targetId)
+      if (target instanceof HTMLDetailsElement) target.open = true
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
     return () => window.cancelAnimationFrame(frame)
   }, [routeLocation.hash])
@@ -1612,6 +1615,7 @@ export default function AttendancePage() {
         <nav className="sticky top-[9rem] z-20 mt-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/95 p-2 backdrop-blur md:static md:w-fit" aria-label="Attendance sections">
           <a href="#record-attendance" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Record attendance</a>
           {canManageAttendance && <a href="#team-attendance" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Team</a>}
+          {canManageAttendance && companyId && <a href="#supervisor-kiosk" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Supervisor kiosk</a>}
           {employeeId && <a href="#attendance-history" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">History</a>}
           {employeeId && <a href="#face-enrollment" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Face &amp; selfie</a>}
           {employeeId && <a href="#recent-events" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Recent</a>}

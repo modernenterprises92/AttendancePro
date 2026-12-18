@@ -702,51 +702,6 @@ export default function AttendancePage() {
       return
     }
 
-    async function submitSiteVisit(action) {
-      if (siteVisitSubmitLockRef.current) return
-      if (!companyId || !employeeId) {
-        setError(!companyId
-          ? 'No active company membership.'
-          : 'Your account is not linked to an employee record.')
-        return
-      }
-      if (!navigator.onLine) {
-        setError('Site visit check-in/out requires an internet connection; nothing was saved.')
-        return
-      }
-      if (!hasFreshGpsCapture(location)) {
-        setError('Capture a fresh live GPS fix within one minute before recording a site visit.')
-        return
-      }
-
-      siteVisitSubmitLockRef.current = true
-      setBusy(action)
-      setError('')
-      try {
-        const { data: visit, error: visitError } = await supabase.rpc('record_attendance_site_visit', {
-          p_company_id: companyId,
-          p_action: action,
-          p_qr_token: qrToken.trim() || null,
-          p_latitude: location.latitude,
-          p_longitude: location.longitude,
-          p_note: siteVisitNote.trim() || null,
-        })
-        if (visitError) throw visitError
-        if (!visit?.id) throw new Error('The server did not confirm the site visit.')
-
-        setSyncMessage(action === 'SITE_CHECK_IN'
-          ? `Site visit started at ${visit.site_name || 'the verified site'}. Payroll attendance was not changed.`
-          : `Site visit closed after ${formatAttendanceDuration(visit.duration_minutes)}. Payroll attendance was not changed.`)
-        if (action === 'SITE_CHECK_IN') setQrToken('')
-        setSiteVisitNote('')
-        await loadAttendance()
-      } catch (visitError) {
-        setError(visitError.message || 'Unable to record the site visit.')
-      } finally {
-        siteVisitSubmitLockRef.current = false
-        setBusy('')
-      }
-    }
     if (!employeeId) {
       setError('Your account is not linked to an employee record.')
       return
@@ -991,6 +946,52 @@ export default function AttendancePage() {
       await loadAttendance()
     }
     setBusy('')
+  }
+
+  async function submitSiteVisit(action) {
+    if (siteVisitSubmitLockRef.current) return
+    if (!companyId || !employeeId) {
+      setError(!companyId
+        ? 'No active company membership.'
+        : 'Your account is not linked to an employee record.')
+      return
+    }
+    if (!navigator.onLine) {
+      setError('Site visit check-in/out requires an internet connection; nothing was saved.')
+      return
+    }
+    if (!hasFreshGpsCapture(location)) {
+      setError('Capture a fresh live GPS fix within one minute before recording a site visit.')
+      return
+    }
+
+    siteVisitSubmitLockRef.current = true
+    setBusy(action)
+    setError('')
+    try {
+      const { data: visit, error: visitError } = await supabase.rpc('record_attendance_site_visit', {
+        p_company_id: companyId,
+        p_action: action,
+        p_qr_token: qrToken.trim() || null,
+        p_latitude: location.latitude,
+        p_longitude: location.longitude,
+        p_note: siteVisitNote.trim() || null,
+      })
+      if (visitError) throw visitError
+      if (!visit?.id) throw new Error('The server did not confirm the site visit.')
+
+      setSyncMessage(action === 'SITE_CHECK_IN'
+        ? `Site visit started at ${visit.site_name || 'the verified site'}. Payroll attendance was not changed.`
+        : `Site visit closed after ${formatAttendanceDuration(visit.duration_minutes)}. Payroll attendance was not changed.`)
+      if (action === 'SITE_CHECK_IN') setQrToken('')
+      setSiteVisitNote('')
+      await loadAttendance()
+    } catch (visitError) {
+      setError(visitError.message || 'Unable to record the site visit.')
+    } finally {
+      siteVisitSubmitLockRef.current = false
+      setBusy('')
+    }
   }
 
   function stopSelfieCamera() {

@@ -4,6 +4,8 @@ import { getSupabaseFunctionErrorDetails, getSupabaseFunctionErrorMessage } from
 import { useAuth } from '../../context/useAuth'
 import CenteredMessageDialog from '../../components/CenteredMessageDialog'
 import CompanyAttendanceQrManager from '../../components/attendance/CompanyAttendanceQrManager'
+import LocationPicker from '../../components/LocationPicker'
+import { isValidCoordinates } from '../../lib/locationCoordinates'
 import { QRCodeCanvas } from 'qrcode.react'
 import { isZeroLoginQrSchemaError, ZERO_LOGIN_QR_MIGRATION_NOTICE } from '../../lib/zeroLoginQrSchema'
 
@@ -83,12 +85,10 @@ export default function OrganizationPage() {
   const [enrollmentError, setEnrollmentError] = useState('')
   const [enrollmentCameraOpen, setEnrollmentCameraOpen] = useState(false)
   const [enrollmentCameraReady, setEnrollmentCameraReady] = useState(false)
-  const [locatingGeofence, setLocatingGeofence] = useState(false)
+  const [geofenceLocation, setGeofenceLocation] = useState({ latitude: '', longitude: '', accuracy: null })
   const enrollmentVideoRef = useRef(null)
   const enrollmentStreamRef = useRef(null)
   const enrollmentSubmitLockRef = useRef(false)
-  const geofenceLatitudeRef = useRef(null)
-  const geofenceLongitudeRef = useRef(null)
   const orgLoadSequenceRef = useRef(0)
   const managerRequestSequenceRef = useRef(0)
   const companyFeaturesReady = featuresReady && featuresCompanyId === companyId
@@ -176,42 +176,6 @@ export default function OrganizationPage() {
       await loadManagers()
     }
     setManagerBusy(false)
-  }
-
-  function useCurrentGeofenceLocation() {
-    if (!navigator.geolocation) {
-      setError('Location access is unavailable in this browser. Enter the coordinates manually.')
-      return
-    }
-
-    setError('')
-    setSuccess('')
-    setLocatingGeofence(true)
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        if (
-          !Number.isFinite(coords.latitude) || coords.latitude < -90 || coords.latitude > 90 ||
-          !Number.isFinite(coords.longitude) || coords.longitude < -180 || coords.longitude > 180
-        ) {
-          setError('The device returned invalid coordinates. Try again or enter them manually.')
-        } else {
-          if (geofenceLatitudeRef.current) geofenceLatitudeRef.current.value = coords.latitude.toFixed(6)
-          if (geofenceLongitudeRef.current) geofenceLongitudeRef.current.value = coords.longitude.toFixed(6)
-          setSuccess('Current device location filled in the latitude and longitude fields. Verify the pin location before saving.')
-        }
-        setLocatingGeofence(false)
-      },
-      (locationError) => {
-        const message = locationError.code === locationError.PERMISSION_DENIED
-          ? 'Location permission was denied. Allow location access in browser settings and try again.'
-          : locationError.code === locationError.POSITION_UNAVAILABLE
-            ? 'The device could not determine its location. Check GPS/location services and try again.'
-            : 'Location lookup timed out. Move to an open area and try again.'
-        setError(message)
-        setLocatingGeofence(false)
-      },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 },
-    )
   }
 
   const stopEnrollmentCamera = useCallback(() => {
@@ -673,8 +637,7 @@ export default function OrganizationPage() {
       const longitude = Number(form.get('longitude'))
       const radius = Number(form.get('radius'))
       if (
-        !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-        !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+        !isValidCoordinates(latitude, longitude) ||
         !Number.isInteger(radius) || radius < 1 || radius > 100000
       ) {
         setError('Enter valid coordinates and a radius from 1 to 100,000 meters.')
@@ -728,6 +691,7 @@ export default function OrganizationPage() {
       formElement.reset()
       setSuccess(`${tab === 'employees' ? 'Employee' : tab.slice(0, -1)} ${editingRow ? 'updated' : 'added'} successfully.`)
       setEditingRow(null)
+      if (tab === 'geofences') setGeofenceLocation({ latitude: '', longitude: '', accuracy: null })
       await loadRelated()
       await loadRows()
     }
@@ -735,6 +699,13 @@ export default function OrganizationPage() {
 
   function startEditing(row) {
     setEditingRow(row)
+    if (tab === 'geofences') {
+      setGeofenceLocation({
+        latitude: String(row.latitude ?? ''),
+        longitude: String(row.longitude ?? ''),
+        accuracy: null,
+      })
+    }
     setError('')
     setSuccess('')
   }
@@ -1188,7 +1159,12 @@ export default function OrganizationPage() {
               type="button"
               role="tab"
               aria-selected={tab === item.id}
-              onClick={() => { setTab(item.id); setQuery(''); setEditingRow(null) }}
+              onClick={() => {
+                setTab(item.id)
+                setQuery('')
+                setEditingRow(null)
+                if (item.id === 'geofences') setGeofenceLocation({ latitude: '', longitude: '', accuracy: null })
+              }}
               className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === item.id ? 'bg-cyan-500 text-slate-950' : 'border border-slate-700 text-slate-300'}`}
             >
               {item.label}
@@ -1339,15 +1315,13 @@ export default function OrganizationPage() {
                 </>
               ) : tab === 'geofences' ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={useCurrentGeofenceLocation}
-                    disabled={locatingGeofence}
-                    className="w-full rounded-lg border border-cyan-800 px-4 py-2.5 text-sm text-cyan-300 disabled:opacity-50"
-                  >
-                    {locatingGeofence ? 'Finding current location...' : 'Use current device location'}
-                  </button>
-                  <p className="-mt-1 text-xs text-slate-400">Allow browser location permission. Coordinates fill in locally; check accuracy before saving.</p>
+                  <LocationPicker
+                    latitude={geofenceLocation.latitude}
+                    longitude={geofenceLocation.longitude}
+                    accuracy={geofenceLocation.accuracy}
+                    onLocationChange={setGeofenceLocation}
+                  />
+                  <p className="-mt-1 text-xs text-slate-400">Picker coordinates set the geofence reference only. Employee punches still require the live GPS checks configured for their profile.</p>
                   <label className="block text-sm">Geofence name
                     <input name="name" required maxLength="120" defaultValue={editingRow?.name ?? ''} placeholder="Main office" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
@@ -1359,10 +1333,10 @@ export default function OrganizationPage() {
                   </label>
                   <div className="grid grid-cols-2 gap-3">
                     <label className="block text-sm">Latitude
-                      <input ref={geofenceLatitudeRef} name="latitude" type="number" step="any" min="-90" max="90" required defaultValue={editingRow?.latitude ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                      <input name="latitude" type="number" step="any" min="-90" max="90" required value={geofenceLocation.latitude} onChange={(event) => setGeofenceLocation((current) => ({ ...current, latitude: event.target.value, accuracy: null }))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                     </label>
                     <label className="block text-sm">Longitude
-                      <input ref={geofenceLongitudeRef} name="longitude" type="number" step="any" min="-180" max="180" required defaultValue={editingRow?.longitude ?? ''} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                      <input name="longitude" type="number" step="any" min="-180" max="180" required value={geofenceLocation.longitude} onChange={(event) => setGeofenceLocation((current) => ({ ...current, longitude: event.target.value, accuracy: null }))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                     </label>
                   </div>
                   <label className="block text-sm">Radius (meters)
@@ -1386,7 +1360,10 @@ export default function OrganizationPage() {
               )}
               <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">{editingRow ? 'Save changes' : 'Add'}</button>
               {editingRow && (
-                <button type="button" onClick={() => setEditingRow(null)} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">
+                <button type="button" onClick={() => {
+                  setEditingRow(null)
+                  if (tab === 'geofences') setGeofenceLocation({ latitude: '', longitude: '', accuracy: null })
+                }} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">
                   Cancel edit
                 </button>
               )}

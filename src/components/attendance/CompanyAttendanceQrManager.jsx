@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { QRCodeCanvas } from 'qrcode.react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
+import LocationPicker from '../LocationPicker'
 import CenteredMessageDialog from '../CenteredMessageDialog'
+import { isValidCoordinates } from '../../lib/locationCoordinates'
 import { isZeroLoginQrSchemaError, ZERO_LOGIN_QR_MIGRATION_NOTICE } from '../../lib/zeroLoginQrSchema'
 
 function dateTimePartsInZone(date, timeZone) {
@@ -124,6 +126,7 @@ export default function CompanyAttendanceQrManager() {
   const [qrLocationName, setQrLocationName] = useState('')
   const [qrLocationLat, setQrLocationLat] = useState('')
   const [qrLocationLng, setQrLocationLng] = useState('')
+  const [qrLocationAccuracy, setQrLocationAccuracy] = useState(null)
   const [companyTimezone, setCompanyTimezone] = useState('Asia/Kolkata')
   const [qrValidFrom, setQrValidFrom] = useState(() => dateTimeInputInZone(new Date(), 'Asia/Kolkata'))
   const [qrExpiryPreview, setQrExpiryPreview] = useState(null)
@@ -215,6 +218,9 @@ export default function CompanyAttendanceQrManager() {
   useEffect(() => {
     setQrScope('COMPANY')
     setSelectedQrBranch('')
+    setQrLocationLat('')
+    setQrLocationLng('')
+    setQrLocationAccuracy(null)
     setQrHistory(null)
     setGeneratedQr(null)
     setSelectedQrId('NEW')
@@ -276,23 +282,6 @@ export default function CompanyAttendanceQrManager() {
     return () => { active = false }
   }, [companyId, companyTimezone, customQrDays, customQrMonths, customQrYears, isCompanyAdmin, qrValidFrom, qrValidityPreset])
 
-  function captureQrLocation() {
-    setError('')
-    if (!navigator.geolocation) {
-      setError('GPS location is not available in this browser.')
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setQrLocationLat(position.coords.latitude.toFixed(7))
-        setQrLocationLng(position.coords.longitude.toFixed(7))
-        setSuccess('QR attendance latitude and longitude captured from this device.')
-      },
-      () => setError('Unable to capture QR attendance location. Allow location permission and try again.'),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
-    )
-  }
-
   async function createQrToken() {
     const validity = resolveQrValidity()
     if (!validity) return setError('Configure at least one positive custom validity value.')
@@ -307,6 +296,9 @@ export default function CompanyAttendanceQrManager() {
     const lat = qrLocationLat.trim() ? Number(qrLocationLat) : null
     const lng = qrLocationLng.trim() ? Number(qrLocationLng) : null
     if ((lat === null) !== (lng === null)) return setError('Provide both latitude and longitude for a location.')
+    if (lat !== null && !isValidCoordinates(lat, lng)) {
+      return setError('Latitude must be between -90 and 90, and longitude between -180 and 180.')
+    }
 
     setBusy('CREATE_QR')
     setError('')
@@ -595,13 +587,32 @@ export default function CompanyAttendanceQrManager() {
         <label className="text-sm">Attendance location
           <input value={qrLocationName} onChange={(event) => setQrLocationName(event.target.value)} placeholder="Office / gate / site" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
         </label>
+        <div className="min-w-0 sm:col-span-2 lg:col-span-3">
+          <LocationPicker
+            latitude={qrLocationLat}
+            longitude={qrLocationLng}
+            accuracy={qrLocationAccuracy}
+            onLocationChange={({ latitude, longitude, accuracy }) => {
+              setQrLocationLat(latitude)
+              setQrLocationLng(longitude)
+              setQrLocationAccuracy(accuracy)
+              setError('')
+              setSuccess('')
+            }}
+          />
+        </div>
         <label className="text-sm">Latitude
-          <input type="number" step="any" value={qrLocationLat} onChange={(event) => setQrLocationLat(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+          <input type="number" step="any" min="-90" max="90" value={qrLocationLat} onChange={(event) => {
+            setQrLocationLat(event.target.value)
+            setQrLocationAccuracy(null)
+          }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
         </label>
         <label className="text-sm">Longitude
-          <input type="number" step="any" value={qrLocationLng} onChange={(event) => setQrLocationLng(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+          <input type="number" step="any" min="-180" max="180" value={qrLocationLng} onChange={(event) => {
+            setQrLocationLng(event.target.value)
+            setQrLocationAccuracy(null)
+          }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
         </label>
-        <button type="button" onClick={captureQrLocation} className="self-end rounded-lg border border-slate-700 px-3 py-2.5 text-sm">Use current latitude and longitude</button>
         <label className="text-sm">Valid from
           <input type="datetime-local" value={qrValidFrom} onChange={(event) => {
             setQrValidFromTouched(true)

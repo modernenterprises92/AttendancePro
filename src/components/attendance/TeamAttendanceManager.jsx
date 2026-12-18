@@ -6,7 +6,6 @@ import { loadAttendanceTimeline } from '../../lib/attendanceTimeline'
 
 const statuses = ['PRESENT', 'ABSENT', 'HALF_DAY', 'LATE', 'EARLY_DEPARTURE', 'ON_LEAVE']
 const manualStatuses = ['PRESENT', 'HALF_DAY', 'REMOTE', 'LEAVE', 'REGULARIZED']
-const EMPLOYEE_PAGE_SIZE = 10
 
 function localDateValue() {
   const date = new Date()
@@ -49,7 +48,6 @@ export default function TeamAttendanceManager({
   const [manualSearch, setManualSearch] = useState('')
   const [employeeSearch, setEmployeeSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
-  const [employeePage, setEmployeePage] = useState(1)
   const [manualForm, setManualForm] = useState({
     punchType: 'both',
     status: 'PRESENT',
@@ -431,46 +429,6 @@ export default function TeamAttendanceManager({
     return searchText.includes(employeeSearch.trim().toLowerCase())
       && (statusFilter === 'ALL' || recordStatus === statusFilter)
   })
-  const employeePageCount = Math.max(1, Math.ceil(filteredEmployees.length / EMPLOYEE_PAGE_SIZE))
-  const currentEmployeePage = Math.min(employeePage, employeePageCount)
-  const visibleEmployees = filteredEmployees.slice(
-    (currentEmployeePage - 1) * EMPLOYEE_PAGE_SIZE,
-    currentEmployeePage * EMPLOYEE_PAGE_SIZE,
-  )
-  const firstVisibleEmployee = filteredEmployees.length
-    ? (currentEmployeePage - 1) * EMPLOYEE_PAGE_SIZE + 1
-    : 0
-  const lastVisibleEmployee = Math.min(currentEmployeePage * EMPLOYEE_PAGE_SIZE, filteredEmployees.length)
-  const renderEmployeePagination = () => (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2">
-      <p className="text-xs text-slate-400">
-        Showing {firstVisibleEmployee}–{lastVisibleEmployee} of {filteredEmployees.length} employees
-      </p>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setEmployeePage(currentEmployeePage - 1)}
-          disabled={currentEmployeePage <= 1}
-          aria-label="Previous employee page"
-          className="min-h-9 rounded-md border border-slate-700 px-3 text-xs font-medium disabled:opacity-40"
-        >
-          Previous
-        </button>
-        <span className="min-w-16 text-center text-xs text-slate-400">
-          Page {currentEmployeePage} of {employeePageCount}
-        </span>
-        <button
-          type="button"
-          onClick={() => setEmployeePage(currentEmployeePage + 1)}
-          disabled={currentEmployeePage >= employeePageCount}
-          aria-label="Next employee page"
-          className="min-h-9 rounded-md border border-slate-700 px-3 text-xs font-medium disabled:opacity-40"
-        >
-          Next
-        </button>
-      </div>
-    </div>
-  )
   const attendanceSummary = [
     { label: 'Active employees', value: employees.length },
     { label: 'Attendance recorded', value: recordByEmployee.size },
@@ -494,7 +452,6 @@ export default function TeamAttendanceManager({
               max={localDateValue()}
               onChange={(event) => {
                 setDate(event.target.value)
-                setEmployeePage(1)
                 setLoading(true)
                 setError('')
                 setSuccess('')
@@ -536,10 +493,7 @@ export default function TeamAttendanceManager({
               <input
                 type="search"
                 value={employeeSearch}
-                onChange={(event) => {
-                  setEmployeeSearch(event.target.value)
-                  setEmployeePage(1)
-                }}
+                onChange={(event) => setEmployeeSearch(event.target.value)}
                 placeholder="Name, employee code, or email"
                 className="mt-1 block min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
               />
@@ -548,10 +502,7 @@ export default function TeamAttendanceManager({
               Attendance status
               <select
                 value={statusFilter}
-                onChange={(event) => {
-                  setStatusFilter(event.target.value)
-                  setEmployeePage(1)
-                }}
+                onChange={(event) => setStatusFilter(event.target.value)}
                 className="mt-1 block min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
               >
                 <option value="ALL">All statuses</option>
@@ -579,9 +530,8 @@ export default function TeamAttendanceManager({
         <p className="mt-5 rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm text-slate-400">No team members match this search or status.</p>
       ) : (
         <>
-          {employeePageCount > 1 && renderEmployeePagination()}
           <div className="mt-4 grid gap-3 xl:hidden">
-            {visibleEmployees.map((employee) => {
+            {filteredEmployees.map((employee) => {
               const record = recordByEmployee.get(employee.id)
               const onDutyRequest = onDutyByEmployee.get(employee.id)
               const dailySiteVisits = siteVisitsByEmployeeDate.get(`${employee.id}:${date}`) ?? []
@@ -617,126 +567,121 @@ export default function TeamAttendanceManager({
                     </div>
                   </dl>
 
+                  {(record || dailySiteVisits.length > 0) && (
+                    <AttendanceDayTimeline
+                      record={record}
+                      breaks={timelineByRecordId.get(record?.id)?.breaks}
+                      siteVisits={dailySiteVisits}
+                      timeZone={timeZone}
+                      title={`${employee.full_name}'s attendance timeline`}
+                    />
+                  )}
+
+                  {record?.status === 'REMOTE' && (
+                    <div className="mt-3 rounded-lg border border-cyan-900 bg-cyan-950/30 p-3 text-xs">
+                      <p className="font-semibold text-cyan-200">Remote · Field</p>
+                      {record.remote_note && <p className="mt-1 break-words text-slate-300">{record.remote_note}</p>}
+                      {(record.check_in_lat != null && record.check_in_lng != null) && (
+                        <p className="mt-2 text-slate-400">GPS in: {Number(record.check_in_lat).toFixed(5)}, {Number(record.check_in_lng).toFixed(5)}</p>
+                      )}
+                      {(record.check_out_lat != null && record.check_out_lng != null) && (
+                        <p className="mt-1 text-slate-400">GPS out: {Number(record.check_out_lat).toFixed(5)}, {Number(record.check_out_lng).toFixed(5)}</p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+                    <span>Source: {record ? getAttendanceSourceLabel(record.source) : '—'}</span>
+                    {record?.site_name && <span className="break-words">{record.site_name}</span>}
+                    <span>Face: {record?.verification_status ?? 'No verification'}</span>
+                  </div>
+                  {employee.authorized_sites.length > 0 && (
+                    <p className="mt-2 text-xs text-slate-400">
+                      Authorized sites: {employee.authorized_sites.map((site) => site.name).join(', ')}
+                    </p>
+                  )}
+                  {record?.reason && <p className="mt-2 break-words text-xs text-slate-500">Note: {record.reason}</p>}
+
+                  {onDutyRequest && (
+                    <div className="mt-3 rounded-lg border border-slate-800 p-3">
+                      <p className="text-xs text-slate-400">On-duty approval</p>
+                      <p className={`mt-1 text-sm font-semibold ${onDutyRequest.approval_status === 'APPROVED' ? 'text-emerald-300' : onDutyRequest.approval_status === 'REJECTED' ? 'text-red-300' : 'text-amber-300'}`}>
+                        {onDutyRequest.approval_status}
+                      </p>
+                      {onDutyRequest.visit_note && <p className="mt-1 break-words text-xs text-slate-400">{onDutyRequest.visit_note}</p>}
+                      {onDutyRequest.approval_status === 'PENDING' && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button type="button" onClick={() => reviewOnDuty(onDutyRequest, 'APPROVED')} className="min-h-10 rounded-md bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950">Approve</button>
+                          <button type="button" onClick={() => reviewOnDuty(onDutyRequest, 'REJECTED')} className="min-h-10 rounded-md border border-red-800 px-3 py-2 text-xs text-red-200">Reject</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <details className="mt-3 rounded-lg border border-slate-800 p-3">
-                    <summary className="cursor-pointer text-sm font-medium text-cyan-300">More details, sites &amp; controls</summary>
+                    <summary className="cursor-pointer text-sm font-medium">Face verification &amp; controls</summary>
                     <div className="mt-3">
-                      {(record || dailySiteVisits.length > 0) && (
-                        <AttendanceDayTimeline
-                          record={record}
-                          breaks={timelineByRecordId.get(record?.id)?.breaks}
-                          siteVisits={dailySiteVisits}
-                          timeZone={timeZone}
-                          title={`${employee.full_name}'s attendance timeline`}
-                        />
-                      )}
-
-                      {record?.status === 'REMOTE' && (
-                        <div className="mt-3 rounded-lg border border-cyan-900 bg-cyan-950/30 p-3 text-xs">
-                          <p className="font-semibold text-cyan-200">Remote · Field</p>
-                          {record.remote_note && <p className="mt-1 break-words text-slate-300">{record.remote_note}</p>}
-                          {(record.check_in_lat != null && record.check_in_lng != null) && (
-                            <p className="mt-2 text-slate-400">GPS in: {Number(record.check_in_lat).toFixed(5)}, {Number(record.check_in_lng).toFixed(5)}</p>
-                          )}
-                          {(record.check_out_lat != null && record.check_out_lng != null) && (
-                            <p className="mt-1 text-slate-400">GPS out: {Number(record.check_out_lat).toFixed(5)}, {Number(record.check_out_lng).toFixed(5)}</p>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-                        <span>Source: {record ? getAttendanceSourceLabel(record.source) : '—'}</span>
-                        {record?.site_name && <span className="break-words">{record.site_name}</span>}
-                        <span>Face: {record?.verification_status ?? 'No verification'}</span>
-                      </div>
-                      {employee.authorized_sites.length > 0 && (
-                        <p className="mt-2 text-xs text-slate-400">
-                          Authorized sites: {employee.authorized_sites.map((site) => site.name).join(', ')}
-                        </p>
-                      )}
-                      {record?.reason && <p className="mt-2 break-words text-xs text-slate-500">Note: {record.reason}</p>}
-
-                      {onDutyRequest && (
-                        <div className="mt-3 rounded-lg border border-slate-800 p-3">
-                          <p className="text-xs text-slate-400">On-duty approval</p>
-                          <p className={`mt-1 text-sm font-semibold ${onDutyRequest.approval_status === 'APPROVED' ? 'text-emerald-300' : onDutyRequest.approval_status === 'REJECTED' ? 'text-red-300' : 'text-amber-300'}`}>
-                            {onDutyRequest.approval_status}
-                          </p>
-                          {onDutyRequest.visit_note && <p className="mt-1 break-words text-xs text-slate-400">{onDutyRequest.visit_note}</p>}
-                          {onDutyRequest.approval_status === 'PENDING' && (
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              <button type="button" onClick={() => reviewOnDuty(onDutyRequest, 'APPROVED')} className="min-h-10 rounded-md bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950">Approve</button>
-                              <button type="button" onClick={() => reviewOnDuty(onDutyRequest, 'REJECTED')} className="min-h-10 rounded-md border border-red-800 px-3 py-2 text-xs text-red-200">Reject</button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      <details className="mt-3 rounded-lg border border-slate-800 p-3">
-                        <summary className="cursor-pointer text-sm font-medium">Face verification &amp; controls</summary>
-                        <div className="mt-3">
-                          <p className="text-xs text-slate-400">Face verification: {employee.attendance_face_verification_required ? 'Required' : 'Admin-exempt'}</p>
-                          {isCompanyAdmin && (
-                            <>
+                      <p className="text-xs text-slate-400">Face verification: {employee.attendance_face_verification_required ? 'Required' : 'Admin-exempt'}</p>
+                      {isCompanyAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={Boolean(savingFaceRequirementFor) || saving}
+                            onClick={() => toggleFaceRequirement(employee)}
+                            className="mt-2 min-h-10 rounded-md border border-slate-700 px-3 py-2 text-xs disabled:opacity-50"
+                          >
+                            {savingFaceRequirementFor === employee.id
+                              ? 'Saving...'
+                              : employee.attendance_face_verification_required
+                                ? 'Allow without face'
+                                : 'Require face'}
+                          </button>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {[
+                              ['gpsRequired', employee.gps_attendance_required !== false, 'GPS'],
+                              ['geofenceRequired', employee.geofence_required !== false, 'Geofence'],
+                              ['faceEnrollmentAllowed', employee.face_enrollment_allowed !== false, 'Enrollment'],
+                            ].map(([field, enabled, label]) => (
                               <button
+                                key={field}
                                 type="button"
-                                disabled={Boolean(savingFaceRequirementFor) || saving}
-                                onClick={() => toggleFaceRequirement(employee)}
-                                className="mt-2 min-h-10 rounded-md border border-slate-700 px-3 py-2 text-xs disabled:opacity-50"
+                                disabled={Boolean(savingControlsFor) || saving}
+                                onClick={() => toggleAttendanceControl(employee, field)}
+                                title={field === 'faceEnrollmentAllowed' ? 'Controls new face enrollment; does not delete an existing template.' : `Per-employee ${label.toLowerCase()} policy`}
+                                className="min-h-10 rounded-md border border-slate-700 px-3 py-2 text-xs disabled:opacity-50"
                               >
-                                {savingFaceRequirementFor === employee.id
-                                  ? 'Saving...'
-                                  : employee.attendance_face_verification_required
-                                    ? 'Allow without face'
-                                    : 'Require face'}
+                                {savingControlsFor === employee.id ? 'Saving...' : `${label}: ${enabled ? 'On' : 'Off'}`}
                               </button>
-                              <div className="mt-3 flex flex-wrap gap-2">
-                                {[
-                                  ['gpsRequired', employee.gps_attendance_required !== false, 'GPS'],
-                                  ['geofenceRequired', employee.geofence_required !== false, 'Geofence'],
-                                  ['faceEnrollmentAllowed', employee.face_enrollment_allowed !== false, 'Enrollment'],
-                                ].map(([field, enabled, label]) => (
-                                  <button
-                                    key={field}
-                                    type="button"
-                                    disabled={Boolean(savingControlsFor) || saving}
-                                    onClick={() => toggleAttendanceControl(employee, field)}
-                                    title={field === 'faceEnrollmentAllowed' ? 'Controls new face enrollment; does not delete an existing template.' : `Per-employee ${label.toLowerCase()} policy`}
-                                    className="min-h-10 rounded-md border border-slate-700 px-3 py-2 text-xs disabled:opacity-50"
-                                  >
-                                    {savingControlsFor === employee.id ? 'Saving...' : `${label}: ${enabled ? 'On' : 'Off'}`}
-                                  </button>
-                                ))}
-                              </div>
-                            </>
-                          )}
-                          <div className="mt-4 border-t border-slate-800 pt-3">
-                            <p className="text-xs font-medium text-slate-300">Face verification history</p>
-                            {verifications.length ? (
-                              <ul className="mt-2 space-y-3">
-                                {verifications.map((verification) => (
-                                  <li key={verification.id} className="text-xs">
-                                    <span className={verification.verification_status === 'VERIFIED' ? 'text-emerald-300' : 'text-amber-300'}>
-                                      {verification.event_type ? `${verification.event_type} · ` : ''}{verification.verification_status}
-                                    </span>
-                                    <span className="mt-1 block break-words text-slate-500">
-                                      {verification.created_at ? new Date(verification.created_at).toLocaleString() : '—'}
-                                      {verification.confidence !== null ? ` · confidence ${Number(verification.confidence).toFixed(2)}` : ''}
-                                      {verification.minimum_confidence_used !== null ? ` / minimum ${Number(verification.minimum_confidence_used).toFixed(2)}` : ''}
-                                      {verification.identity_verified ? ' · identity passed' : ''}
-                                      {verification.liveness_verified ? ' · liveness passed' : ''}
-                                    </span>
-                                    {verification.provider_request_id && (
-                                      <span className="mt-1 block break-all text-slate-500">Provider request: {verification.provider_request_id}</span>
-                                    )}
-                                  </li>
-                                ))}
-                              </ul>
-                            ) : (
-                              <p className="mt-2 text-xs text-slate-500">{record?.verification_status ?? 'No verification'}</p>
-                            )}
+                            ))}
                           </div>
-                        </div>
-                      </details>
+                        </>
+                      )}
+                      <div className="mt-4 border-t border-slate-800 pt-3">
+                        <p className="text-xs font-medium text-slate-300">Face verification history</p>
+                        {verifications.length ? (
+                          <ul className="mt-2 space-y-3">
+                            {verifications.map((verification) => (
+                              <li key={verification.id} className="text-xs">
+                                <span className={verification.verification_status === 'VERIFIED' ? 'text-emerald-300' : 'text-amber-300'}>
+                                  {verification.event_type ? `${verification.event_type} · ` : ''}{verification.verification_status}
+                                </span>
+                                <span className="mt-1 block break-words text-slate-500">
+                                  {verification.created_at ? new Date(verification.created_at).toLocaleString() : '—'}
+                                  {verification.confidence !== null ? ` · confidence ${Number(verification.confidence).toFixed(2)}` : ''}
+                                  {verification.minimum_confidence_used !== null ? ` / minimum ${Number(verification.minimum_confidence_used).toFixed(2)}` : ''}
+                                  {verification.identity_verified ? ' · identity passed' : ''}
+                                  {verification.liveness_verified ? ' · liveness passed' : ''}
+                                </span>
+                                {verification.provider_request_id && (
+                                  <span className="mt-1 block break-all text-slate-500">Provider request: {verification.provider_request_id}</span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="mt-2 text-xs text-slate-500">{record?.verification_status ?? 'No verification'}</p>
+                        )}
+                      </div>
                     </div>
                   </details>
 
@@ -773,7 +718,7 @@ export default function TeamAttendanceManager({
               </tr>
             </thead>
             <tbody>
-              {visibleEmployees.map((employee) => {
+              {filteredEmployees.map((employee) => {
                 const record = recordByEmployee.get(employee.id)
                 const onDutyRequest = onDutyByEmployee.get(employee.id)
                 const dailySiteVisits = siteVisitsByEmployeeDate.get(`${employee.id}:${date}`) ?? []
@@ -922,7 +867,6 @@ export default function TeamAttendanceManager({
             </tbody>
           </table>
           </div>
-          {employeePageCount > 1 && renderEmployeePagination()}
         </>
       )}
 

@@ -31,23 +31,20 @@ function showStartupError(error) {
   status.append(retryButton)
 }
 
-function showStartupDelay() {
-  const message = document.querySelector('#root [data-app-loading] p')
-  if (!message) return
+let timeoutId
+const startupTimeout = new Promise((_, reject) => {
+  timeoutId = window.setTimeout(
+    () => reject(new Error('Application startup timed out')),
+    STARTUP_TIMEOUT_MS,
+  )
+})
 
-  message.textContent = navigator.onLine
-    ? 'The app is taking longer than usual to start. Please keep this page open.'
-    : 'The app is still loading. Reconnect to the internet and keep this page open.'
-}
-
-const startupTimer = window.setTimeout(showStartupDelay, STARTUP_TIMEOUT_MS)
-
-import('./main.jsx')
+Promise.race([import('./main.jsx'), startupTimeout])
   .then(({ startApp }) => {
-    window.clearTimeout(startupTimer)
+    window.clearTimeout(timeoutId)
     startApp()
   })
   .catch((error) => {
-    window.clearTimeout(startupTimer)
+    window.clearTimeout(timeoutId)
     showStartupError(error)
   })

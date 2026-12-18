@@ -286,6 +286,12 @@ export default function PublicQrPunchPage() {
             <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950 p-3">
               <p className="font-semibold">{visibleQrInfo.company_name}</p>
               <p className="mt-1 text-sm text-slate-400">{visibleQrInfo.site_name}</p>
+              {typeof visibleQrInfo.site_gps_lat === 'number'
+                && typeof visibleQrInfo.site_gps_lng === 'number' && (
+                <p className="mt-1 text-xs text-slate-400">
+                  Site GPS: {visibleQrInfo.site_gps_lat.toFixed(6)}, {visibleQrInfo.site_gps_lng.toFixed(6)}
+                </p>
+              )}
               <p className="mt-1 text-sm text-cyan-300">
                 {visibleQrInfo.attendance_mode === 'CHECK_IN'
                   ? 'Punch action: Check In'

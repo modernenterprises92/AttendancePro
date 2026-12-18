@@ -44,7 +44,7 @@ Deployment se pehle production Supabase project/domain ke secrets aur origin all
 npm run build
 ```
 
-Attendance site-visit migration aur QR revalidation Edge Function ko deploy karne ke liye project root se (Supabase CLI login/project link pehle complete ho):
+Pending database migrations aur listed attendance/backup Edge Functions deploy karne ke liye project root se (Supabase CLI login/project link pehle complete ho):
 
 ```powershell
 npx supabase db push
@@ -569,7 +569,7 @@ Server QR expiry, max uses, check-in/out scope, employee/site association, geofe
 #### C4. Additional site visits & daily attendance timeline
 
 **Kya Hai (Feature)**  
-Employee Attendance page par **Additional site visit** ke alag **Site check-in / Site check-out** controls hain. Har action fresh GPS aur server-side company membership, active employee, QR validity, site authorization aur active geofence policy verify karke `attendance_site_visits` mein save hota hai. Optional note, live punch GPS aur QR/site GPS snapshot bhi record hote hain. Naye site check-in par server pichhla open visit auto-close karta hai. Yeh site visit payroll attendance row/day create ya modify nahi karta. Public QR page par company/site name aur punch mode dikhte hain; site GPS coordinates currently record hote hain, lekin QR page par render nahi hote.
+Employee Attendance page par **Additional site visit** ke alag **Site check-in / Site check-out** controls hain. Har action fresh GPS aur server-side company membership, active employee, QR validity, site authorization aur active geofence policy verify karke `attendance_site_visits` mein save hota hai. Optional note, live punch GPS aur QR/site GPS snapshot bhi record hote hain. Naye site check-in par server pichhla open visit auto-close karta hai. Yeh site visit payroll attendance row/day create ya modify nahi karta. Public Web QR page company/site name, punch mode aur configured Site GPS coordinates dikhata hai. Site QR par explicit GPS na ho to active branch geofence coordinates fallback hote hain.
 
 **Use Kaise Karein (Step-by-Step)**
 1. Sign in karke sahi company select karein; site QR ho to Attendance page ke QR scanner, image reader ya token field se scan karein.
@@ -580,7 +580,7 @@ Employee Attendance page par **Additional site visit** ke alag **Site check-in /
 
 **Security/Policy boundary:** Site visit action offline queue mein nahi jata; internet aur GPS zaroori hain. QR/site employee ke active authorized site/geofence aur company scope se match hona chahiye. Normal daily **Check in / Check out** payroll punch se alag visit controls use hote hain.
 
-**Source:** [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), [`src/pages/public/PublicQrPunchPage.jsx`](./src/pages/public/PublicQrPunchPage.jsx), [`src/lib/attendanceTimeline.js`](./src/lib/attendanceTimeline.js), [`src/components/attendance/AttendanceDayTimeline.jsx`](./src/components/attendance/AttendanceDayTimeline.jsx), migrations [`20261218000000_attendance_site_visit_snapshots.sql`](./supabase/migrations/20261218000000_attendance_site_visit_snapshots.sql) and [`20261218000100_site_visit_and_geofence_alignment.sql`](./supabase/migrations/20261218000100_site_visit_and_geofence_alignment.sql).
+**Source:** [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), [`src/pages/public/PublicQrPunchPage.jsx`](./src/pages/public/PublicQrPunchPage.jsx), [`src/lib/attendanceTimeline.js`](./src/lib/attendanceTimeline.js), [`src/components/attendance/AttendanceDayTimeline.jsx`](./src/components/attendance/AttendanceDayTimeline.jsx), migrations [`20261218000000_attendance_site_visit_snapshots.sql`](./supabase/migrations/20261218000000_attendance_site_visit_snapshots.sql), [`20261218000100_site_visit_and_geofence_alignment.sql`](./supabase/migrations/20261218000100_site_visit_and_geofence_alignment.sql), and [`20261218000200_public_qr_site_coordinates.sql`](./supabase/migrations/20261218000200_public_qr_site_coordinates.sql).
 
 #### C5. Offline queue & reconnect sync
 

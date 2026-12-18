@@ -1611,8 +1611,11 @@ export default function AttendancePage() {
         )}
         <nav className="sticky top-[9rem] z-20 mt-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/95 p-2 backdrop-blur md:static md:w-fit" aria-label="Attendance sections">
           <a href="#record-attendance" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Record attendance</a>
-          {isCompanyAdmin && <a href="#company-attendance-qr" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Company QR</a>}
+          {canManageAttendance && <a href="#team-attendance" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Team</a>}
+          {employeeId && <a href="#attendance-history" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">History</a>}
           {employeeId && <a href="#face-enrollment" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Face &amp; selfie</a>}
+          {employeeId && <a href="#recent-events" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Recent</a>}
+          {isCompanyAdmin && <a href="#company-attendance-qr" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Company QR</a>}
         </nav>
 
         {syncMessage && (
@@ -1648,22 +1651,40 @@ export default function AttendancePage() {
         )}
 
         {canManageAttendance && (
-          <TeamAttendanceManager
-            companyId={companyId}
-            isCompanyAdmin={isCompanyAdmin}
-            timeZone={companyTimezone}
-            onFaceRequirementChanged={(changedEmployeeId, required) => {
-              if (changedEmployeeId === employeeId) setFaceVerificationRequired(required)
-            }}
-          />
+          <details id="team-attendance" className="mt-4 min-w-0 scroll-mt-40">
+            <summary className="cursor-pointer rounded-xl border border-slate-800 bg-slate-900 p-3 text-sm font-semibold">
+              Team attendance and adjustments
+              <span className="mt-1 block text-xs font-normal text-slate-400">Open team records, manual punches, and audit controls.</span>
+            </summary>
+            <TeamAttendanceManager
+              companyId={companyId}
+              isCompanyAdmin={isCompanyAdmin}
+              timeZone={companyTimezone}
+              onFaceRequirementChanged={(changedEmployeeId, required) => {
+                if (changedEmployeeId === employeeId) setFaceVerificationRequired(required)
+              }}
+            />
+          </details>
         )}
 
-        {canManageAttendance && companyId && <SupervisorKiosk companyId={companyId} />}
+        {canManageAttendance && companyId && (
+          <details id="supervisor-kiosk" className="mt-4 min-w-0 scroll-mt-40">
+            <summary className="cursor-pointer rounded-xl border border-slate-800 bg-slate-900 p-3 text-sm font-semibold">
+              Supervisor kiosk
+              <span className="mt-1 block text-xs font-normal text-slate-400">Open the supervisor-assisted attendance tools.</span>
+            </summary>
+            <SupervisorKiosk companyId={companyId} />
+          </details>
+        )}
 
         {isCompanyAdmin && companyId && (
-          <section id="company-attendance-qr" className="scroll-mt-40 md:scroll-mt-6">
+          <details id="company-attendance-qr" className="mt-4 min-w-0 scroll-mt-40">
+            <summary className="cursor-pointer rounded-xl border border-slate-800 bg-slate-900 p-3 text-sm font-semibold">
+              Company Site QR settings
+              <span className="mt-1 block text-xs font-normal text-slate-400">Generate and manage branch QR codes.</span>
+            </summary>
             <CompanyAttendanceQrManager />
-          </section>
+          </details>
         )}
 
         {attendanceLoading ? (
@@ -1672,15 +1693,23 @@ export default function AttendancePage() {
           </section>
         ) : employeeId ? (
           <>
-            <EmployeeAttendanceSlip companyId={companyId} employeeId={employeeId} timeZone={companyTimezone} />
-            <AttendanceDayTimeline
-              record={todayRecord}
-              breaks={todayBreaks}
-              siteVisits={todaySiteVisits}
-              timeZone={companyTimezone}
-            />
+            <details id="attendance-history" className="mt-4 min-w-0 scroll-mt-40">
+              <summary className="cursor-pointer rounded-xl border border-slate-800 bg-slate-900 p-3 text-sm font-semibold">
+                Monthly attendance statement and history
+                <span className="mt-1 block text-xs font-normal text-slate-400">Open past attendance details or download a PDF.</span>
+              </summary>
+              <EmployeeAttendanceSlip companyId={companyId} employeeId={employeeId} timeZone={companyTimezone} />
+            </details>
+            <div id="today-attendance-summary" className="scroll-mt-40">
+              <AttendanceDayTimeline
+                record={todayRecord}
+                breaks={todayBreaks}
+                siteVisits={todaySiteVisits}
+                timeZone={companyTimezone}
+              />
+            </div>
 
-        <section id="face-enrollment" className="mt-6 scroll-mt-40 rounded-xl border border-slate-800 bg-slate-900 p-5 md:scroll-mt-6">
+        <section id="record-attendance" className="mt-6 scroll-mt-40 rounded-xl border border-slate-800 bg-slate-900 p-5 md:scroll-mt-6">
           <h2 className="text-xl font-semibold">Record attendance</h2>
           <div className="mt-4 flex flex-wrap gap-3">
             <button type="button" onClick={captureLocation} className="min-h-11 rounded-lg border border-slate-700 px-4 py-2.5 text-sm">Capture fresh GPS</button>
@@ -1918,7 +1947,20 @@ export default function AttendancePage() {
           )}
             </section>
 
-        <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
+        <details
+          id="face-enrollment"
+          open={Boolean(currentPendingAttendanceAttempt || selfieCameraOpen || selfieUploadStage)}
+          className="mt-4 min-w-0 scroll-mt-40"
+        >
+          <summary className="cursor-pointer rounded-xl border border-slate-800 bg-slate-900 p-3 text-sm font-semibold">
+            Face enrollment and verification
+            <span className="mt-1 block text-xs font-normal text-slate-400">
+              {faceEnrolled ? 'Face enrolled' : 'Face not enrolled'}
+              {' · '}
+              {faceVerificationRequired ? 'Verification required' : 'Verification not required'}
+            </span>
+          </summary>
+        <section className="mt-3 rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-xl font-semibold">Face enrollment and attendance verification</h2>
           <p className="mt-2 text-sm text-slate-400">
             {attendanceMode === 'GPS_ONLY'
@@ -2083,9 +2125,15 @@ export default function AttendancePage() {
           )}
           <p className="mt-3 text-xs text-slate-500">A selfie is marked verified only when a configured provider returns both a match and liveness result.</p>
           <p className="mt-1 text-xs text-slate-500">Face verification requires an internet connection; it is not performed offline.</p>
-            </section>
+        </section>
+        </details>
 
-        <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
+        <details id="recent-events" className="mt-4 min-w-0 scroll-mt-40">
+          <summary className="cursor-pointer rounded-xl border border-slate-800 bg-slate-900 p-3 text-sm font-semibold">
+            Recent events · {events.length}
+            <span className="mt-1 block text-xs font-normal text-slate-400">View recent punch and sync activity.</span>
+          </summary>
+        <section className="mt-3 rounded-xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-xl font-semibold">Recent events</h2>
           {events.length === 0 ? (
             <p className="mt-4 text-sm text-slate-400">No attendance events.</p>
@@ -2103,7 +2151,8 @@ export default function AttendancePage() {
               ))}
             </div>
           )}
-            </section>
+        </section>
+        </details>
           </>
         ) : isCompanyAdmin ? (
           <section className="mt-6 rounded-xl border border-amber-900 bg-amber-950/20 p-5">

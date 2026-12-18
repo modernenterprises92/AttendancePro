@@ -142,6 +142,11 @@
   animation: app-feedback-ring 1.4s ease-out;
 }
 
+.report-table-scroll {
+  min-width: 0;
+  max-width: 100%;
+}
+
 @layer utilities {
   .bg-slate-950 {
     background-color: #f4f7fb;
@@ -329,6 +334,8 @@
 
   .report-paper {
     width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
     border: 0 !important;
     background: #fff !important;
     box-shadow: none !important;
@@ -362,6 +369,27 @@
 
   .report-summary-grid article {
     padding: 5px !important;
+  }
+
+  .attendance-day-kpis {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+  }
+
+  .attendance-day-kpi {
+    min-width: 0;
+    padding: 4px !important;
+  }
+
+  .attendance-day-timeline li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-paper .attendance-day-timeline,
+  .report-paper .attendance-day-timeline li {
+    border-color: #cbd5e1 !important;
+    background: #fff !important;
   }
 
   .report-paper thead tr,
@@ -418,13 +446,12 @@
   }
 
   .report-daily-table td {
-    white-space: nowrap !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
   }
 
   .report-daily-table td:nth-child(10) {
     max-width: 28mm;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .report-legend,

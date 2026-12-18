@@ -17,7 +17,11 @@ import {
   markAttendanceEventSyncFailed,
   queueOfflineAttendance,
 } from '../../lib/offlineAttendanceQueue'
-import { formatAttendanceDuration, loadAttendanceTimeline } from '../../lib/attendanceTimeline'
+import {
+  formatAttendanceDuration,
+  formatAttendanceTime,
+  loadAttendanceTimeline,
+} from '../../lib/attendanceTimeline'
 
 function getAttendanceQrToken(value) {
   const text = value.trim()
@@ -31,6 +35,12 @@ function getAttendanceQrToken(value) {
   } catch {
     return null
   }
+}
+
+function formatQrCoordinates(info) {
+  return Number.isFinite(info?.site_gps_lat) && Number.isFinite(info?.site_gps_lng)
+    ? `${info.site_gps_lat.toFixed(6)}, ${info.site_gps_lng.toFixed(6)}`
+    : 'Coordinates unavailable'
 }
 
 function dateTimePartsInZone(date, timeZone) {
@@ -84,6 +94,14 @@ export default function AttendancePage() {
   const [location, setLocation] = useState(null)
   const [locationError, setLocationError] = useState('')
   const [qrToken, setQrToken] = useState('')
+  const [qrSiteInfoResult, setQrSiteInfoResult] = useState({
+    token: '',
+    info: null,
+    error: '',
+    unavailable: false,
+    loading: false,
+  })
+  const [qrSiteInfoRetry, setQrSiteInfoRetry] = useState(0)
   const [qrScannerOpen, setQrScannerOpen] = useState(false)
   const [qrScannerError, setQrScannerError] = useState('')
   const [qrImageBusy, setQrImageBusy] = useState(false)
@@ -135,6 +153,43 @@ export default function AttendancePage() {
     && pendingAttendanceAttempt?.userId === userId
     ? pendingAttendanceAttempt
     : null
+  const todayActiveBreak = todayBreaks.find((attendanceBreak) => !attendanceBreak.ended_at)
+  const qrSiteInfoToken = getAttendanceQrToken(qrToken)?.toLowerCase() ?? null
+  const currentQrSiteInfoResult = qrSiteInfoResult.token === qrSiteInfoToken
+    ? qrSiteInfoResult
+    : null
+  const qrSiteInfoLoading = Boolean(
+    qrSiteInfoToken && supabase && (!currentQrSiteInfoResult || currentQrSiteInfoResult.loading),
+  )
+  const attendanceErrorMessages = [...new Set([
+    error,
+    locationError,
+    qrScannerError,
+    selfieCameraError,
+    currentQrSiteInfoResult?.error,
+  ].filter(Boolean))]
+  const attendanceErrorText = attendanceErrorMessages.join(' ')
+  const hasGeofenceError = /geofence|outside.*(site|area|fence)/i.test(attendanceErrorText)
+  const hasGpsError = Boolean(locationError) || /\bGPS\b|location|geofence|outside/i.test(attendanceErrorText)
+  const hasCameraError = Boolean(qrScannerError || selfieCameraError)
+  const retryAttendanceIssueLabel = qrScannerError
+    ? 'Retry QR scanner'
+    : selfieCameraError
+      ? 'Retry camera'
+      : hasGpsError
+        ? 'Capture fresh GPS'
+        : currentQrSiteInfoResult?.error
+          ? 'Retry site details'
+          : ''
+  const attendanceErrorGuidance = hasGeofenceError
+    ? 'Stand inside an active site assigned to your employee profile, allow precise Location, then capture GPS again. A Company Admin should check the site assignment if this continues.'
+    : hasGpsError
+      ? 'Allow precise Location and device GPS, use the app over HTTPS, and capture a fresh fix. If opened inside WhatsApp or another app, open this page in Chrome or Safari.'
+      : hasCameraError
+        ? 'Allow Camera access, use HTTPS, and close other apps using the camera. If an in-app browser blocks access, open the page in Chrome or Safari.'
+        : currentQrSiteInfoResult?.error
+          ? 'Site details could not be loaded. Retry the lookup or scan the QR again; attendance is still validated by the server.'
+          : 'Review the message and confirm Recent events before repeating a punch request.'
   const qrVideoRef = useRef(null)
   const selfieVideoRef = useRef(null)
   const selfieStreamRef = useRef(null)
@@ -413,6 +468,53 @@ export default function AttendancePage() {
   }, [loadAttendance])
 
   useEffect(() => {
+    if (!supabase || !qrSiteInfoToken) return undefined
+
+    let active = true
+    supabase.functions.invoke('web-qr-punch', {
+      body: { action: 'info', qr_token: qrSiteInfoToken },
+    }).then(({ data, error: infoError }) => {
+      if (!active) return
+      if (infoError) {
+        setQrSiteInfoResult({
+          token: qrSiteInfoToken,
+          info: null,
+          error: infoError.message || 'Unable to load site QR details.',
+          unavailable: false,
+          loading: false,
+        })
+      } else if (data?.available === true) {
+        setQrSiteInfoResult({
+          token: qrSiteInfoToken,
+          info: data,
+          error: '',
+          unavailable: false,
+          loading: false,
+        })
+      } else {
+        setQrSiteInfoResult({
+          token: qrSiteInfoToken,
+          info: null,
+          error: '',
+          unavailable: true,
+          loading: false,
+        })
+      }
+    }).catch((infoError) => {
+      if (!active) return
+      setQrSiteInfoResult({
+        token: qrSiteInfoToken,
+        info: null,
+        error: infoError.message || 'Unable to load site QR details.',
+        unavailable: false,
+        loading: false,
+      })
+    })
+
+    return () => { active = false }
+  }, [qrSiteInfoRetry, qrSiteInfoToken])
+
+  useEffect(() => {
     if (!qrScannerOpen || !qrVideoRef.current) return undefined
 
     let active = true
@@ -649,6 +751,7 @@ export default function AttendancePage() {
       setLocationError('GPS location is not available in this browser.')
       return
     }
+
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const { latitude, longitude, accuracy } = position.coords
@@ -665,6 +768,46 @@ export default function AttendancePage() {
       () => setLocationError('Unable to access your current location.'),
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     )
+  }
+
+  function retryAttendanceIssue() {
+    if (qrScannerError) {
+      setQrScannerError('')
+      setQrScannerOpen(true)
+    } else if (selfieCameraError) {
+      setSelfieCameraError('')
+      setError('')
+      void captureSelfie(selfiePurpose)
+    } else if (hasGpsError) {
+      setError('')
+      setLocationError('')
+      captureLocation()
+    } else if (currentQrSiteInfoResult?.error) {
+      setQrSiteInfoResult({
+        token: qrSiteInfoToken,
+        info: null,
+        error: '',
+        unavailable: false,
+        loading: true,
+      })
+      setQrSiteInfoRetry((retryCount) => retryCount + 1)
+    }
+  }
+
+  function dismissAttendanceErrors() {
+    setError('')
+    setLocationError('')
+    setQrScannerError('')
+    setSelfieCameraError('')
+    if (qrSiteInfoToken && currentQrSiteInfoResult?.error) {
+      setQrSiteInfoResult({
+        token: qrSiteInfoToken,
+        info: null,
+        error: '',
+        unavailable: true,
+        loading: false,
+      })
+    }
   }
 
   async function finalizeExemptAttendanceAttempt(attempt) {
@@ -1472,6 +1615,38 @@ export default function AttendancePage() {
           {employeeId && <a href="#face-enrollment" className="shrink-0 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Face &amp; selfie</a>}
         </nav>
 
+        {syncMessage && (
+          <CenteredMessageDialog
+            message={syncMessage}
+            title="Attendance update"
+            variant="success"
+            onClose={() => setSyncMessage('')}
+          />
+        )}
+        {attendanceErrorMessages.length > 0 && (
+          <section aria-label="Attendance error and retry options" className="mt-4 min-w-0 rounded-xl border border-red-800 bg-red-950/40 p-4 text-sm text-red-200">
+            <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="font-semibold text-red-300">Attendance needs attention</h2>
+                <ul role="alert" aria-live="assertive" className="mt-2 space-y-1">
+                  {attendanceErrorMessages.map((message) => <li key={message} className="break-words">{message}</li>)}
+                </ul>
+                <p className="mt-2 break-words text-xs text-red-100/80">{attendanceErrorGuidance}</p>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                {retryAttendanceIssueLabel && (
+                  <button type="button" onClick={retryAttendanceIssue} className="min-h-10 rounded-lg border border-red-300/50 px-3 py-2 text-xs font-semibold text-red-100">
+                    {retryAttendanceIssueLabel}
+                  </button>
+                )}
+                <button type="button" onClick={dismissAttendanceErrors} className="min-h-10 rounded-lg border border-red-300/30 px-3 py-2 text-xs text-red-100">
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
         {canManageAttendance && (
           <TeamAttendanceManager
             companyId={companyId}
@@ -1484,23 +1659,6 @@ export default function AttendancePage() {
         )}
 
         {canManageAttendance && companyId && <SupervisorKiosk companyId={companyId} />}
-
-        {(error || locationError || qrScannerError || selfieCameraError || syncMessage) && (
-          <CenteredMessageDialog
-            message={error || locationError || qrScannerError || selfieCameraError || syncMessage}
-            title={error || locationError || qrScannerError || selfieCameraError
-              ? 'Attendance message'
-              : 'Attendance update'}
-            variant={error || locationError || qrScannerError || selfieCameraError ? 'error' : 'success'}
-            onClose={() => {
-              if (error) setError('')
-              else if (locationError) setLocationError('')
-              else if (qrScannerError) setQrScannerError('')
-              else if (selfieCameraError) setSelfieCameraError('')
-              else setSyncMessage('')
-            }}
-          />
-        )}
 
         {isCompanyAdmin && companyId && (
           <section id="company-attendance-qr" className="scroll-mt-40 md:scroll-mt-6">
@@ -1625,6 +1783,33 @@ export default function AttendancePage() {
             {qrScannerOpen && (
               <video ref={qrVideoRef} autoPlay muted playsInline className="mt-3 max-h-80 w-full rounded-lg bg-black object-contain" />
             )}
+            {qrSiteInfoToken && (
+              <div aria-live="polite" className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-900/70 bg-cyan-950/20 px-3 py-2 text-xs">
+                {qrSiteInfoLoading ? (
+                  <p role="status" className="text-slate-300">Loading Site QR details...</p>
+                ) : currentQrSiteInfoResult?.info ? (
+                  <>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-cyan-200">Site QR · {currentQrSiteInfoResult.info.site_name || 'Site'}</p>
+                      <p className="mt-0.5 break-words text-slate-300">
+                        Site GPS: {formatQrCoordinates(currentQrSiteInfoResult.info)}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full border border-cyan-800 px-2 py-1 text-slate-300">
+                      {currentQrSiteInfoResult.info.attendance_mode || 'QR'}
+                    </span>
+                  </>
+                ) : (
+                  <p className="break-words text-slate-300">
+                    {currentQrSiteInfoResult?.unavailable
+                      ? 'Site QR details are unavailable for this token; the server will validate it when you punch.'
+                      : currentQrSiteInfoResult?.error
+                        ? 'Site QR details could not be loaded. Use the retry card above.'
+                        : 'Site QR details are unavailable.'}
+                  </p>
+                )}
+              </div>
+            )}
             <p className="mt-2 text-xs text-slate-500">Scan with the camera or choose a saved QR image. Image decoding runs on this device and works offline; validating attendance and recording check-in/out still requires internet, GPS, and your signed-in employee account.</p>
           </div>
           <p className="mt-3 text-xs text-slate-400">
@@ -1636,20 +1821,55 @@ export default function AttendancePage() {
               Authorized sites: {authorizedSites.map((site) => site.name).join(', ')}
             </p>
           )}
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              ['CHECK_IN', 'Check in'],
-              ['CHECK_OUT', 'Check out'],
-              ['BREAK_START', 'Break start'],
-              ['BREAK_END', 'Break end'],
-            ].map(([eventType, label]) => (
-              <button key={eventType} type="button" disabled={Boolean(busy) || Boolean(currentPendingAttendanceAttempt)} onClick={() => submitEvent(eventType)} className="min-h-11 rounded-lg bg-cyan-500 px-3 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-50">
-                {busy === eventType ? 'Starting...' : remoteMode && eventType === 'CHECK_IN' ? 'Remote Check-In' : remoteMode && eventType === 'CHECK_OUT' ? 'Remote Check-Out' : label}
-              </button>
-            ))}
+          <div className="mt-5 grid min-w-0 gap-3 md:grid-cols-2">
+            <section className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              <h3 className="text-sm font-semibold">Workday punches</h3>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className="min-w-0 rounded-lg border border-slate-800 p-2">
+                  <p className="text-xs text-slate-400">First Check-In</p>
+                  <p className="mt-1 truncate text-sm font-medium">
+                    {todayRecord?.check_in_at
+                      ? formatAttendanceTime(todayRecord.check_in_at, companyTimezone)
+                      : 'Not recorded'}
+                  </p>
+                  <button type="button" disabled={Boolean(busy) || Boolean(currentPendingAttendanceAttempt)} onClick={() => submitEvent('CHECK_IN')} className="mt-2 min-h-11 w-full rounded-lg bg-cyan-500 px-2 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50">
+                    {busy === 'CHECK_IN' ? 'Starting...' : remoteMode ? 'Remote In' : 'First Check-In'}
+                  </button>
+                </div>
+                <div className="min-w-0 rounded-lg border border-slate-800 p-2">
+                  <p className="text-xs text-slate-400">Last Check-Out</p>
+                  <p className="mt-1 truncate text-sm font-medium">
+                    {todayRecord?.check_out_at
+                      ? formatAttendanceTime(todayRecord.check_out_at, companyTimezone)
+                      : 'Not recorded'}
+                  </p>
+                  <button type="button" disabled={Boolean(busy) || Boolean(currentPendingAttendanceAttempt)} onClick={() => submitEvent('CHECK_OUT')} className="mt-2 min-h-11 w-full rounded-lg border border-amber-700 px-2 py-2 text-xs font-semibold text-amber-200 disabled:opacity-50">
+                    {busy === 'CHECK_OUT' ? 'Starting...' : remoteMode ? 'Remote Out' : 'Last Check-Out'}
+                  </button>
+                </div>
+              </div>
+            </section>
+            <section className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+              <h3 className="text-sm font-semibold">Break Start / End</h3>
+              <p className="mt-2 text-xs text-slate-400">
+                {todayActiveBreak
+                  ? `Break in progress since ${formatAttendanceTime(todayActiveBreak.started_at, companyTimezone)}`
+                  : todayBreaks.length
+                    ? `${todayBreaks.length} break(s) recorded`
+                    : 'No break recorded yet'}
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button type="button" disabled={Boolean(busy) || Boolean(currentPendingAttendanceAttempt)} onClick={() => submitEvent('BREAK_START')} className="min-h-11 rounded-lg border border-cyan-700 px-2 py-2 text-xs font-semibold text-cyan-200 disabled:opacity-50">
+                  {busy === 'BREAK_START' ? 'Starting...' : 'Break Start'}
+                </button>
+                <button type="button" disabled={Boolean(busy) || Boolean(currentPendingAttendanceAttempt)} onClick={() => submitEvent('BREAK_END')} className="min-h-11 rounded-lg border border-amber-700 px-2 py-2 text-xs font-semibold text-amber-200 disabled:opacity-50">
+                  {busy === 'BREAK_END' ? 'Ending...' : 'Break End'}
+                </button>
+              </div>
+            </section>
           </div>
-          <section className="mt-5 rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-            <h3 className="text-sm font-semibold">Additional site visit</h3>
+          <section className="mt-3 min-w-0 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+            <h3 className="text-sm font-semibold">Branch visit check-in / check-out</h3>
             <p className="mt-1 text-xs text-slate-400">
               Site visits are recorded separately and do not create or change a payroll attendance day. Capture a fresh GPS fix; scan the destination site QR when required by company policy.
             </p>
@@ -1668,17 +1888,17 @@ export default function AttendancePage() {
                 type="button"
                 disabled={Boolean(busy) || Boolean(currentPendingAttendanceAttempt) || !location || !hasFreshGpsCapture(location)}
                 onClick={() => submitSiteVisit('SITE_CHECK_IN')}
-                className="min-h-11 rounded-lg border border-cyan-700 px-3 py-2.5 text-sm font-semibold text-cyan-200 disabled:opacity-50"
+                className="min-h-11 rounded-lg border border-cyan-700 px-2 py-2 text-xs font-semibold text-cyan-200 disabled:opacity-50 sm:px-3 sm:py-2.5 sm:text-sm"
               >
-                {busy === 'SITE_CHECK_IN' ? 'Recording...' : 'Site check-in'}
+                {busy === 'SITE_CHECK_IN' ? 'Recording...' : 'Branch Visit In'}
               </button>
               <button
                 type="button"
                 disabled={Boolean(busy) || Boolean(currentPendingAttendanceAttempt) || !location || !hasFreshGpsCapture(location)}
                 onClick={() => submitSiteVisit('SITE_CHECK_OUT')}
-                className="min-h-11 rounded-lg border border-amber-700 px-3 py-2.5 text-sm font-semibold text-amber-200 disabled:opacity-50"
+                className="min-h-11 rounded-lg border border-amber-700 px-2 py-2 text-xs font-semibold text-amber-200 disabled:opacity-50 sm:px-3 sm:py-2.5 sm:text-sm"
               >
-                {busy === 'SITE_CHECK_OUT' ? 'Recording...' : 'Site check-out'}
+                {busy === 'SITE_CHECK_OUT' ? 'Recording...' : 'Branch Visit Out'}
               </button>
             </div>
           </section>

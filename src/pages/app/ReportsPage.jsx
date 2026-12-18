@@ -1148,7 +1148,7 @@ export default function ReportsPage() {
         {reportLoading && <p role="status" className="print-hidden text-sm text-slate-400">Attendance, payroll aur advance data load ho raha hai...</p>}
 
         {report && report.configurationKey === reportConfigurationKey && (
-          <section className="report-paper rounded-xl border border-slate-800 bg-slate-900 p-4 sm:p-6">
+          <section className="report-paper min-w-0 max-w-full rounded-xl border border-slate-800 bg-slate-900 p-4 sm:p-6">
             <header className="report-header border-b border-slate-700 pb-4">
               <p className="text-sm font-semibold uppercase tracking-wide text-cyan-400">{companyName}</p>
               <h2 className="mt-1 text-2xl font-bold">{report.title}</h2>
@@ -1188,7 +1188,7 @@ export default function ReportsPage() {
               </p>
             )}
             {report.scope === 'ALL' || report.isYearlyEmployee ? (
-              <div className="report-table-scroll mt-5 overflow-x-auto">
+              <div className="report-table-scroll mt-5 min-w-0 max-w-full overflow-x-auto">
                 <table className="min-w-[1580px] w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-slate-950 text-slate-300">
@@ -1236,7 +1236,7 @@ export default function ReportsPage() {
                 </table>
               </div>
             ) : (
-              <div className="report-table-scroll mt-5 overflow-x-auto">
+              <div className="report-table-scroll mt-5 min-w-0 max-w-full overflow-x-auto">
                 <table className="report-daily-table min-w-[1700px] w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-slate-950 text-slate-300">
@@ -1291,10 +1291,10 @@ export default function ReportsPage() {
                   Site visits are supplementary history; each employee still contributes at most one payroll attendance day per date.
                 </p>
                 {report.attendanceTimeline.length ? (
-                  <ul className="mt-3 space-y-2">
+                  <ul className="mt-3 min-w-0 space-y-2">
                     {report.attendanceTimeline.map((record) => (
-                      <li key={record.id} className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-                        <details>
+                      <li key={record.id} className="min-w-0 rounded-lg border border-slate-800 bg-slate-950 p-3">
+                        <details className="min-w-0">
                           <summary className="cursor-pointer text-sm">
                             <span className="font-medium">{record.attendance_date} · {record.status}</span>
                             <span className="mt-1 block text-xs text-slate-400">

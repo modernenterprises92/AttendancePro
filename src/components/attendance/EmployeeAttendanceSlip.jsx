@@ -241,10 +241,10 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
               Download attendance PDF
             </button>
           </div>
-          <ul className="mt-4 space-y-3">
+          <ul className="mt-4 min-w-0 space-y-3">
             {records.map((record) => (
-              <li key={record.id} className="rounded-lg border border-slate-800 bg-slate-950 p-3">
-                <details>
+              <li key={record.id} className="min-w-0 rounded-lg border border-slate-800 bg-slate-950 p-3">
+                <details className="min-w-0">
                   <summary className="cursor-pointer text-sm">
                     <span className="font-semibold">{record.attendance_date} · {record.status}</span>
                     <span className="mt-1 block text-xs text-slate-400">
@@ -265,7 +265,7 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
             ))}
           </ul>
           {siteVisitsWithoutAttendance.length > 0 && (
-            <section className="mt-4 space-y-3" aria-label="Site visits without payroll attendance records">
+            <section className="mt-4 min-w-0 space-y-3" aria-label="Site visits without payroll attendance records">
               <h3 className="text-sm font-semibold">Site visits without a payroll attendance record</h3>
               {[...new Set(siteVisitsWithoutAttendance.map((visit) => visit.attendance_date))].map((date) => (
                 <AttendanceDayTimeline

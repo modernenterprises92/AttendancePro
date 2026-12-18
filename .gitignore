@@ -1,0 +1,49 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*
+!.env.example
+!*.env.example
+!**/*.env.example
+*.env
+shared.env
+face-verification.env
+razorpay.env
+google-drive.env
+supabase/.temp/
+supabase/.branches/
+# Ignore local service secret files, but keep the safe *.env.example templates trackable.
+supabase/Secrets/*.env
+dev-dist/
+
+# Local database backups and archives
+*.zip
+*.dump
+*.sql.gz
+*.backup
+*.bak
+*.tgz
+*.tar.gz
+backups/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

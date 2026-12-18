@@ -44,7 +44,7 @@ Deployment se pehle production Supabase project/domain ke secrets aur origin all
 npm run build
 ```
 
-Pending database migrations aur required Edge Functions deploy karne ke liye project root se (Supabase CLI login/project link pehle complete ho):
+Attendance site-visit migration aur QR revalidation Edge Function ko deploy karne ke liye project root se (Supabase CLI login/project link pehle complete ho):
 
 ```powershell
 npx supabase db push

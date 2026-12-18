@@ -86,6 +86,7 @@ export default function OrganizationPage() {
   const [enrollmentCameraOpen, setEnrollmentCameraOpen] = useState(false)
   const [enrollmentCameraReady, setEnrollmentCameraReady] = useState(false)
   const [geofenceLocation, setGeofenceLocation] = useState({ latitude: '', longitude: '', accuracy: null })
+  const [geofenceRadius, setGeofenceRadius] = useState('100')
   const enrollmentVideoRef = useRef(null)
   const enrollmentStreamRef = useRef(null)
   const enrollmentSubmitLockRef = useRef(false)
@@ -691,7 +692,10 @@ export default function OrganizationPage() {
       formElement.reset()
       setSuccess(`${tab === 'employees' ? 'Employee' : tab.slice(0, -1)} ${editingRow ? 'updated' : 'added'} successfully.`)
       setEditingRow(null)
-      if (tab === 'geofences') setGeofenceLocation({ latitude: '', longitude: '', accuracy: null })
+      if (tab === 'geofences') {
+        setGeofenceLocation({ latitude: '', longitude: '', accuracy: null })
+        setGeofenceRadius('100')
+      }
       await loadRelated()
       await loadRows()
     }
@@ -705,6 +709,7 @@ export default function OrganizationPage() {
         longitude: String(row.longitude ?? ''),
         accuracy: null,
       })
+      setGeofenceRadius(String(row.radius_meters ?? 100))
     }
     setError('')
     setSuccess('')
@@ -1163,7 +1168,10 @@ export default function OrganizationPage() {
                 setTab(item.id)
                 setQuery('')
                 setEditingRow(null)
-                if (item.id === 'geofences') setGeofenceLocation({ latitude: '', longitude: '', accuracy: null })
+                if (item.id === 'geofences') {
+                  setGeofenceLocation({ latitude: '', longitude: '', accuracy: null })
+                  setGeofenceRadius('100')
+                }
               }}
               className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === item.id ? 'bg-cyan-500 text-slate-950' : 'border border-slate-700 text-slate-300'}`}
             >
@@ -1319,6 +1327,7 @@ export default function OrganizationPage() {
                     latitude={geofenceLocation.latitude}
                     longitude={geofenceLocation.longitude}
                     accuracy={geofenceLocation.accuracy}
+                    radiusMeters={Number(geofenceRadius)}
                     onLocationChange={setGeofenceLocation}
                   />
                   <p className="-mt-1 text-xs text-slate-400">Picker coordinates set the geofence reference only. Employee punches still require the live GPS checks configured for their profile.</p>
@@ -1340,7 +1349,7 @@ export default function OrganizationPage() {
                     </label>
                   </div>
                   <label className="block text-sm">Radius (meters)
-                    <input name="radius" type="number" min="1" max="100000" required defaultValue={editingRow?.radius_meters ?? 100} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
+                    <input name="radius" type="number" min="1" max="100000" required value={geofenceRadius} onChange={(event) => setGeofenceRadius(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                   </label>
                 </>
               ) : (
@@ -1362,7 +1371,10 @@ export default function OrganizationPage() {
               {editingRow && (
                 <button type="button" onClick={() => {
                   setEditingRow(null)
-                  if (tab === 'geofences') setGeofenceLocation({ latitude: '', longitude: '', accuracy: null })
+                  if (tab === 'geofences') {
+                    setGeofenceLocation({ latitude: '', longitude: '', accuracy: null })
+                    setGeofenceRadius('100')
+                  }
                 }} className="w-full rounded-lg border border-slate-700 px-4 py-2 text-sm">
                   Cancel edit
                 </button>

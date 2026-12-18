@@ -1324,7 +1324,6 @@ export default function OrganizationPage() {
               ) : tab === 'geofences' ? (
                 <>
                   <LocationPicker
-                    companyId={companyId}
                     latitude={geofenceLocation.latitude}
                     longitude={geofenceLocation.longitude}
                     accuracy={geofenceLocation.accuracy}

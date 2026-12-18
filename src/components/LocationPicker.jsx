@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import GoogleMapsPicker from './maps/GoogleMapsPicker'
+import OpenStreetMapPicker from './maps/OpenStreetMapPicker'
 import { isValidCoordinates } from '../lib/locationCoordinates'
 
 export default function LocationPicker({
-  companyId,
   latitude,
   longitude,
   accuracy = null,
@@ -87,8 +86,7 @@ export default function LocationPicker({
         </div>
       ) : (
         <div className="mt-2">
-          <GoogleMapsPicker
-            companyId={companyId}
+          <OpenStreetMapPicker
             latitude={latitude}
             longitude={longitude}
             radiusMeters={radiusMeters}

@@ -12,7 +12,6 @@ Templates `supabase\Secrets\` folder mein service-wise alag hain. Inmein sirf sa
 | `face-verification.env.example` | Face provider URL, secret aur confidence threshold |
 | `razorpay.env.example` | Edge Function ke Razorpay API aur webhook secrets |
 | `google-drive.env.example` | Google OAuth callback aur encrypted token storage |
-| `google-maps.env.example` | Company Admin-only config Edge Function ke liye Google Maps browser key |
 
 `ALLOWED_APP_ORIGINS` mein har exact origin comma-separated dein; trailing slash ya path nahi. Sirf jis service ko configure kar rahe hain uska template copy karein, placeholders replace karein, aur usi file ko deploy karein:
 
@@ -21,10 +20,8 @@ Copy-Item supabase\Secrets\shared.env.example supabase\Secrets\shared.env
 Copy-Item supabase\Secrets\face-verification.env.example supabase\Secrets\face-verification.env
 Copy-Item supabase\Secrets\razorpay.env.example supabase\Secrets\razorpay.env
 Copy-Item supabase\Secrets\google-drive.env.example supabase\Secrets\google-drive.env
-Copy-Item supabase\Secrets\google-maps.env.example supabase\Secrets\google-maps.env
 
 npx supabase secrets set --env-file .\supabase\Secrets\google-drive.env --project-ref YOUR_PROJECT_REF
-npx supabase secrets set --env-file .\supabase\Secrets\google-maps.env --project-ref YOUR_PROJECT_REF
 # Zaroorat ke mutabik doosri service file ke liye bhi uska path dekar wahi command chalayein.
 ```
 
@@ -39,8 +36,6 @@ Copy-Item .env.example .env.local
 
 `VITE_RAZORPAY_KEY_ID` sirf `.env.local` ya Vercel ke frontend environment variables mein hota hai—Razorpay Edge Function secrets mein nahi. Koi service secret `VITE_` variable, frontend ya Git mein na rakhein.
 
-**Google Maps key:** Google Cloud mein Maps JavaScript API enable karke billing set karein. Browser key ko HTTP referrer restrictions mein sirf apne Vercel/local development origins tak limit karein, aur API restriction mein sirf required Maps API allow karein. Real value ko Supabase secret `GOOGLE_MAPS_BROWSER_API_KEY` mein rakhein—`VITE_` variable mein nahi. `google-maps-config` function authenticated user aur requested `company_id` ka `COMPANY_ADMIN` access verify karke key browser ko deta hai; isliye browser key phir bhi visible hoti hai aur referrer/API restrictions anivarya hain. `ALLOWED_APP_ORIGINS` mein app ke exact origins bhi include karein.
-
 **Dashboard se manually deploy:** Dashboard ke **Edge Functions** section mein har zaroori function ko uske source ke saath deploy karein; local helper modules (jaise `faceProvider.ts`) hon to unhe bhi include karein. Public entrypoints ke liye **Verify JWT** sirf in functions par OFF karein: `google-drive-oauth` (Google ka GET callback), `razorpay-webhook` (provider webhook), aur `web-qr-punch` (public QR/PIN punch). Inmein in-function OAuth state/role, Razorpay signature, ya employee PIN/QR checks phir bhi mandatory hain. Baaki functions—khaaskar `create-razorpay-order`, `verify-razorpay-payment`, `verify-attendance`, aur biometric enrollment—par **Verify JWT ON** rakhein; unke signed-in user checks ko gateway se bypass na karein.
 
 Deployment se pehle production Supabase project/domain ke secrets aur origin allow-list verify karein. Frontend build validate karne ke liye:
@@ -54,7 +49,6 @@ Pending database migrations aur listed attendance/backup Edge Functions deploy k
 ```powershell
 npx supabase db push
 npx supabase functions deploy verify-attendance
-npx supabase functions deploy google-maps-config
 npx supabase functions deploy google-drive-oauth --no-verify-jwt
 npm run build
 ```

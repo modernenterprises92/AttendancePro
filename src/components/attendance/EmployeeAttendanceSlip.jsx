@@ -32,6 +32,7 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
   const [month, setMonth] = useState(currentMonth)
   const [employee, setEmployee] = useState(null)
   const [records, setRecords] = useState([])
+  const [siteVisitsWithoutAttendance, setSiteVisitsWithoutAttendance] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -42,6 +43,7 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
       if (!companyId || !employeeId || !month) {
         setEmployee(null)
         setRecords([])
+        setSiteVisitsWithoutAttendance([])
         setLoading(false)
         return
       }
@@ -79,6 +81,11 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
             supabase,
             companyId,
             nextRecords.map((record) => record.id),
+            {
+              employeeIds: [employeeId],
+              startDate: monthStart,
+              endDate: monthEnd(month),
+            },
           )
           if (!active) return
           const breaksByRecordId = new Map()
@@ -88,16 +95,24 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
             breaksByRecordId.set(attendanceBreak.attendance_record_id, rows)
           })
           const siteVisitsByRecordId = new Map()
+          const siteVisitsByDate = new Map()
           timeline.siteVisits.forEach((visit) => {
-            const rows = siteVisitsByRecordId.get(visit.attendance_record_id) ?? []
-            rows.push(visit)
-            siteVisitsByRecordId.set(visit.attendance_record_id, rows)
+            if (visit.attendance_record_id) {
+              const rows = siteVisitsByRecordId.get(visit.attendance_record_id) ?? []
+              rows.push(visit)
+              siteVisitsByRecordId.set(visit.attendance_record_id, rows)
+            }
+            const dateRows = siteVisitsByDate.get(visit.attendance_date) ?? []
+            dateRows.push(visit)
+            siteVisitsByDate.set(visit.attendance_date, dateRows)
           })
           setEmployee(employeeResult.data)
+          const attendanceDates = new Set(nextRecords.map((record) => record.attendance_date))
+          setSiteVisitsWithoutAttendance(timeline.siteVisits.filter((visit) => !attendanceDates.has(visit.attendance_date)))
           setRecords(nextRecords.map((record) => ({
             ...record,
             breaks: breaksByRecordId.get(record.id) ?? [],
-            siteVisits: siteVisitsByRecordId.get(record.id) ?? [],
+            siteVisits: siteVisitsByDate.get(record.attendance_date) ?? siteVisitsByRecordId.get(record.id) ?? [],
           })))
         }
       } catch (loadError) {
@@ -114,7 +129,7 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
   }, [companyId, employeeId, month])
 
   async function downloadAttendanceSlip() {
-    if (!employee || records.length === 0) return
+    if (!employee || (records.length === 0 && siteVisitsWithoutAttendance.length === 0)) return
     const [{ jsPDF }, { default: autoTable }] = await Promise.all([
       import('jspdf'),
       import('jspdf-autotable'),
@@ -174,6 +189,26 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
         6: { cellWidth: 60 },
       },
     })
+    if (siteVisitsWithoutAttendance.length) {
+      const visitsByDate = new Map()
+      siteVisitsWithoutAttendance.forEach((visit) => {
+        const rows = visitsByDate.get(visit.attendance_date) ?? []
+        rows.push(visit)
+        visitsByDate.set(visit.attendance_date, rows)
+      })
+      autoTable(doc, {
+        startY: (doc.lastAutoTable?.finalY ?? noteY) + 8,
+        head: [['Date', 'Site visits without a payroll attendance record']],
+        body: [...visitsByDate.entries()].map(([date, visits]) => [
+          date,
+          visits.map((visit) => (
+            `${visit.site_name || 'Site'} ${formatTime(visit.check_in_at, timeZone)}–${formatTime(visit.check_out_at, timeZone)} (${formatAttendanceDuration(visit.duration_minutes)})`
+          )).join('\n'),
+        ]),
+        styles: { fontSize: 7, cellPadding: 2, overflow: 'linebreak' },
+        columnStyles: { 0: { cellWidth: 25 }, 1: { cellWidth: 155 } },
+      })
+    }
     doc.save(`attendance-${month}.pdf`)
   }
 
@@ -196,12 +231,12 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
       {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
       {loading ? (
         <p role="status" className="mt-4 text-sm text-slate-400">Loading attendance records...</p>
-      ) : error ? null : records.length === 0 ? (
+      ) : error ? null : records.length === 0 && siteVisitsWithoutAttendance.length === 0 ? (
         <p className="mt-4 text-sm text-slate-400">No attendance records for this month; there is no PDF to download.</p>
       ) : (
         <>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-slate-300">{records.length} recorded attendance day(s).</p>
+            <p className="text-sm text-slate-300">{records.length} recorded attendance day(s) · {siteVisitsWithoutAttendance.length} site visit(s) without a payroll record.</p>
             <button type="button" onClick={downloadAttendanceSlip} className="min-h-11 w-full rounded-lg bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 sm:w-auto">
               Download attendance PDF
             </button>
@@ -229,6 +264,20 @@ export default function EmployeeAttendanceSlip({ companyId, employeeId, timeZone
               </li>
             ))}
           </ul>
+          {siteVisitsWithoutAttendance.length > 0 && (
+            <section className="mt-4 space-y-3" aria-label="Site visits without payroll attendance records">
+              <h3 className="text-sm font-semibold">Site visits without a payroll attendance record</h3>
+              {[...new Set(siteVisitsWithoutAttendance.map((visit) => visit.attendance_date))].map((date) => (
+                <AttendanceDayTimeline
+                  key={date}
+                  record={null}
+                  siteVisits={siteVisitsWithoutAttendance.filter((visit) => visit.attendance_date === date)}
+                  timeZone={timeZone}
+                  title={`${date} site visits`}
+                />
+              ))}
+            </section>
+          )}
         </>
       )}
     </section>

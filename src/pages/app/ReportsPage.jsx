@@ -541,6 +541,11 @@ export default function ReportsPage() {
           supabase,
           companyId,
           attendanceRecords.map((record) => record.id),
+          {
+            employeeIds: [selectedEmployee.id],
+            startDate: bounds.startDate,
+            endDate: dataThroughDate,
+          },
         )
         const breaksByRecordId = new Map()
         timeline.breaks.forEach((attendanceBreak) => {
@@ -549,16 +554,38 @@ export default function ReportsPage() {
           breaksByRecordId.set(attendanceBreak.attendance_record_id, rows)
         })
         const siteVisitsByRecordId = new Map()
+        const siteVisitsByDate = new Map()
         timeline.siteVisits.forEach((visit) => {
-          const rows = siteVisitsByRecordId.get(visit.attendance_record_id) ?? []
-          rows.push(visit)
-          siteVisitsByRecordId.set(visit.attendance_record_id, rows)
+          if (visit.attendance_record_id) {
+            const rows = siteVisitsByRecordId.get(visit.attendance_record_id) ?? []
+            rows.push(visit)
+            siteVisitsByRecordId.set(visit.attendance_record_id, rows)
+          }
+          const dateRows = siteVisitsByDate.get(visit.attendance_date) ?? []
+          dateRows.push(visit)
+          siteVisitsByDate.set(visit.attendance_date, dateRows)
         })
+        const attendanceDates = new Set(attendanceRecords.map((record) => record.attendance_date))
         attendanceTimeline = attendanceRecords.map((record) => ({
           ...record,
           breaks: breaksByRecordId.get(record.id) ?? [],
-          siteVisits: siteVisitsByRecordId.get(record.id) ?? [],
+          siteVisits: siteVisitsByDate.get(record.attendance_date) ?? siteVisitsByRecordId.get(record.id) ?? [],
         }))
+        for (const [attendanceDate, siteVisits] of siteVisitsByDate) {
+          if (!attendanceDates.has(attendanceDate)) {
+            attendanceTimeline.push({
+              id: `site-visits-${attendanceDate}`,
+              attendance_date: attendanceDate,
+              status: 'SITE_VISIT_ONLY',
+              check_in_at: null,
+              check_out_at: null,
+              working_minutes: null,
+              breaks: [],
+              siteVisits,
+            })
+          }
+        }
+        attendanceTimeline.sort((left, right) => left.attendance_date.localeCompare(right.attendance_date))
       }
       const indexes = createReportIndexes(data)
       const departmentsById = new Map(departments.map((department) => [department.id, department]))

@@ -17,7 +17,7 @@ import {
   markAttendanceEventSyncFailed,
   queueOfflineAttendance,
 } from '../../lib/offlineAttendanceQueue'
-import { loadAttendanceTimeline } from '../../lib/attendanceTimeline'
+import { formatAttendanceDuration, loadAttendanceTimeline } from '../../lib/attendanceTimeline'
 
 function getAttendanceQrToken(value) {
   const text = value.trim()
@@ -25,7 +25,9 @@ function getAttendanceQrToken(value) {
   try {
     const url = new URL(text)
     const match = url.pathname.match(/^\/q\/([a-f0-9]{64})\/?$/i)
-    return match?.[1] ?? null
+    const queryToken = url.searchParams.get('qr')
+    return match?.[1]
+      ?? (queryToken && /^[a-f0-9]{64}$/i.test(queryToken) ? queryToken : null)
   } catch {
     return null
   }
@@ -121,6 +123,7 @@ export default function AttendancePage() {
   const [fieldVisitNote, setFieldVisitNote] = useState('')
   const [remoteMode, setRemoteMode] = useState(false)
   const [remoteNote, setRemoteNote] = useState('')
+  const [siteVisitNote, setSiteVisitNote] = useState('')
   const [gpsAttendanceRequired, setGpsAttendanceRequired] = useState(true)
   const [faceEnrollmentAllowed, setFaceEnrollmentAllowed] = useState(true)
   const [syncMessage, setSyncMessage] = useState('')
@@ -138,6 +141,7 @@ export default function AttendancePage() {
   const attendanceAttemptSubmitLockRef = useRef(false)
   const faceVerificationSubmitLockRef = useRef(false)
   const faceEnrollmentSubmitLockRef = useRef(false)
+  const siteVisitSubmitLockRef = useRef(false)
 
   useLayoutEffect(() => {
     attendanceScopeRef.current = { companyId, userId }
@@ -315,12 +319,19 @@ export default function AttendancePage() {
     setEvents(eventResult.data ?? [])
     let timeline = { breaks: [], siteVisits: [] }
     let timelineError = null
-    if (recordResult.data?.id) {
-      try {
-        timeline = await loadAttendanceTimeline(supabase, companyId, [recordResult.data.id])
-      } catch (loadError) {
-        timelineError = loadError
-      }
+    try {
+      timeline = await loadAttendanceTimeline(
+        supabase,
+        companyId,
+        recordResult.data?.id ? [recordResult.data.id] : [],
+        {
+          employeeIds: [employee.data.id],
+          startDate: attendanceDate,
+          endDate: attendanceDate,
+        },
+      )
+    } catch (loadError) {
+      timelineError = loadError
     }
     if (!isCurrentRequest()) return
     setTodayBreaks(timeline.breaks)
@@ -353,6 +364,7 @@ export default function AttendancePage() {
     setFieldVisitNote('')
     setRemoteMode(false)
     setRemoteNote('')
+    setSiteVisitNote('')
     setCompanyFeatures({
       face_verification_enabled: true,
       face_enrollment_enabled: true,
@@ -380,6 +392,7 @@ export default function AttendancePage() {
     attendanceAttemptSubmitLockRef.current = false
     faceVerificationSubmitLockRef.current = false
     faceEnrollmentSubmitLockRef.current = false
+    siteVisitSubmitLockRef.current = false
     setAttendanceLoading(Boolean(companyId && userId))
   }, [companyId, userId])
 
@@ -687,6 +700,52 @@ export default function AttendancePage() {
     if (!companyId) {
       setError('No active company membership.')
       return
+    }
+
+    async function submitSiteVisit(action) {
+      if (siteVisitSubmitLockRef.current) return
+      if (!companyId || !employeeId) {
+        setError(!companyId
+          ? 'No active company membership.'
+          : 'Your account is not linked to an employee record.')
+        return
+      }
+      if (!navigator.onLine) {
+        setError('Site visit check-in/out requires an internet connection; nothing was saved.')
+        return
+      }
+      if (!hasFreshGpsCapture(location)) {
+        setError('Capture a fresh live GPS fix within one minute before recording a site visit.')
+        return
+      }
+
+      siteVisitSubmitLockRef.current = true
+      setBusy(action)
+      setError('')
+      try {
+        const { data: visit, error: visitError } = await supabase.rpc('record_attendance_site_visit', {
+          p_company_id: companyId,
+          p_action: action,
+          p_qr_token: qrToken.trim() || null,
+          p_latitude: location.latitude,
+          p_longitude: location.longitude,
+          p_note: siteVisitNote.trim() || null,
+        })
+        if (visitError) throw visitError
+        if (!visit?.id) throw new Error('The server did not confirm the site visit.')
+
+        setSyncMessage(action === 'SITE_CHECK_IN'
+          ? `Site visit started at ${visit.site_name || 'the verified site'}. Payroll attendance was not changed.`
+          : `Site visit closed after ${formatAttendanceDuration(visit.duration_minutes)}. Payroll attendance was not changed.`)
+        if (action === 'SITE_CHECK_IN') setQrToken('')
+        setSiteVisitNote('')
+        await loadAttendance()
+      } catch (visitError) {
+        setError(visitError.message || 'Unable to record the site visit.')
+      } finally {
+        siteVisitSubmitLockRef.current = false
+        setBusy('')
+      }
     }
     if (!employeeId) {
       setError('Your account is not linked to an employee record.')
@@ -1542,9 +1601,9 @@ export default function AttendancePage() {
           )}
           <div className="mt-4">
             <label htmlFor="qrToken" className="mb-2 block text-sm">QR token (optional)</label>
-            <input id="qrToken" value={qrToken} disabled={!companyFeatures.qr_attendance_enabled || fieldMode || remoteMode} onChange={(event) => setQrToken(event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 disabled:opacity-50" placeholder={fieldMode || remoteMode ? 'QR is disabled in Field / Remote mode' : companyFeatures.qr_attendance_enabled ? 'Scan or enter the company token' : 'QR attendance is disabled'} />
+            <input id="qrToken" value={qrToken} disabled={!companyFeatures.qr_attendance_enabled} onChange={(event) => setQrToken(getAttendanceQrToken(event.target.value) ?? event.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 disabled:opacity-50" placeholder={companyFeatures.qr_attendance_enabled ? 'Scan or enter an attendance / site QR token' : 'QR attendance is disabled'} />
             <div className="mt-3 flex flex-wrap gap-3">
-              <button type="button" disabled={!companyFeatures.qr_attendance_enabled || fieldMode || remoteMode || qrImageBusy} onClick={() => {
+              <button type="button" disabled={!companyFeatures.qr_attendance_enabled || qrImageBusy} onClick={() => {
                 setQrScannerError('')
                 setQrScannerOpen((open) => !open)
               }} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">
@@ -1555,7 +1614,7 @@ export default function AttendancePage() {
                 <input
                   type="file"
                   accept="image/*"
-                  disabled={!companyFeatures.qr_attendance_enabled || fieldMode || remoteMode || qrImageBusy}
+                  disabled={!companyFeatures.qr_attendance_enabled || qrImageBusy}
                   onChange={scanQrImage}
                   className="sr-only"
                 />
@@ -1588,6 +1647,40 @@ export default function AttendancePage() {
               </button>
             ))}
           </div>
+          <section className="mt-5 rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+            <h3 className="text-sm font-semibold">Additional site visit</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Site visits are recorded separately and do not create or change a payroll attendance day. Capture a fresh GPS fix; scan the destination site QR when required by company policy.
+            </p>
+            <label className="mt-3 block text-sm">
+              Optional visit note
+              <textarea
+                value={siteVisitNote}
+                maxLength={500}
+                onChange={(event) => setSiteVisitNote(event.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+                placeholder="Branch visit, client meeting, or site inspection"
+              />
+            </label>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={Boolean(busy) || Boolean(currentPendingAttendanceAttempt) || !location || !hasFreshGpsCapture(location)}
+                onClick={() => submitSiteVisit('SITE_CHECK_IN')}
+                className="min-h-11 rounded-lg border border-cyan-700 px-3 py-2.5 text-sm font-semibold text-cyan-200 disabled:opacity-50"
+              >
+                {busy === 'SITE_CHECK_IN' ? 'Recording...' : 'Site check-in'}
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busy) || Boolean(currentPendingAttendanceAttempt) || !location || !hasFreshGpsCapture(location)}
+                onClick={() => submitSiteVisit('SITE_CHECK_OUT')}
+                className="min-h-11 rounded-lg border border-amber-700 px-3 py-2.5 text-sm font-semibold text-amber-200 disabled:opacity-50"
+              >
+                {busy === 'SITE_CHECK_OUT' ? 'Recording...' : 'Site check-out'}
+              </button>
+            </div>
+          </section>
           <p className="mt-4 text-xs text-slate-500">
             Attendance verification status: {todayRecord?.verification_status ?? 'UNAVAILABLE'}.
           </p>

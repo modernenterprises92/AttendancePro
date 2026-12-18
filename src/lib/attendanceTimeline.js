@@ -63,9 +63,17 @@ export function formatAttendanceTime(value, timeZone = 'Asia/Kolkata') {
   }).format(new Date(value))
 }
 
-export async function loadAttendanceTimeline(supabase, companyId, attendanceRecordIds) {
+export async function loadAttendanceTimeline(
+  supabase,
+  companyId,
+  attendanceRecordIds = [],
+  { employeeIds = [], startDate, endDate } = {},
+) {
   const recordIds = [...new Set(attendanceRecordIds.filter(Boolean))]
-  if (!companyId || !recordIds.length) return { breaks: [], siteVisits: [] }
+  const scopedEmployeeIds = [...new Set(employeeIds.filter(Boolean))]
+  if (!companyId || (!recordIds.length && !scopedEmployeeIds.length)) {
+    return { breaks: [], siteVisits: [] }
+  }
 
   async function loadTable(table, select, foreignKey, orderColumn) {
     const results = []
@@ -88,14 +96,44 @@ export async function loadAttendanceTimeline(supabase, companyId, attendanceReco
     return results
   }
 
-  const [breaks, siteVisits] = await Promise.all([
-    loadTable('attendance_breaks', 'id,attendance_record_id,started_at,ended_at', 'attendance_record_id', 'started_at'),
-    loadTable(
-      'attendance_site_visits',
-      'id,attendance_record_id,site_name,site_gps_lat,site_gps_lng,gps_lat,gps_lng,check_in_at,check_out_at,duration_minutes,verification_method,note',
+  const breaks = recordIds.length
+    ? await loadTable(
+      'attendance_breaks',
+      'id,attendance_record_id,started_at,ended_at',
       'attendance_record_id',
-      'check_in_at',
-    ),
-  ])
+      'started_at',
+    )
+    : []
+  let siteVisits
+  if (scopedEmployeeIds.length && startDate && endDate) {
+    siteVisits = []
+    for (let offset = 0; offset < scopedEmployeeIds.length; offset += 100) {
+      const batch = scopedEmployeeIds.slice(offset, offset + 100)
+      for (let rangeStart = 0; ; rangeStart += 1000) {
+        const { data, error } = await supabase
+          .from('attendance_site_visits')
+          .select('id,attendance_record_id,employee_id,attendance_date,site_name,site_gps_lat,site_gps_lng,gps_lat,gps_lng,check_in_at,check_out_at,duration_minutes,verification_method,note')
+          .eq('company_id', companyId)
+          .in('employee_id', batch)
+          .gte('attendance_date', startDate)
+          .lte('attendance_date', endDate)
+          .order('check_in_at', { ascending: true })
+          .range(rangeStart, rangeStart + 999)
+        if (error) throw new Error(`Could not load attendance site visits: ${error.message}`)
+        const page = data ?? []
+        siteVisits.push(...page)
+        if (page.length < 1000) break
+      }
+    }
+  } else {
+    siteVisits = recordIds.length
+      ? await loadTable(
+        'attendance_site_visits',
+        'id,attendance_record_id,employee_id,attendance_date,site_name,site_gps_lat,site_gps_lng,gps_lat,gps_lng,check_in_at,check_out_at,duration_minutes,verification_method,note',
+        'attendance_record_id',
+        'check_in_at',
+      )
+      : []
+  }
   return { breaks, siteVisits }
 }

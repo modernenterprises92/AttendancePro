@@ -44,6 +44,16 @@ Deployment se pehle production Supabase project/domain ke secrets aur origin all
 npm run build
 ```
 
+Attendance site-visit migration aur QR revalidation Edge Function ko deploy karne ke liye project root se (Supabase CLI login/project link pehle complete ho):
+
+```powershell
+npx supabase db push
+npx supabase functions deploy verify-attendance --no-verify-jwt
+npm run build
+```
+
+`verify-attendance` function handler khud signed-in user ka Supabase session validate karta hai. Production deployment se pehle linked project/ref aur configured secrets dobara check karein.
+
 ## Practical User Manual
 
 Yeh quick manual company aur site users ke daily tasks ke liye hai. Neeche ke button/route names current app UI ke mutabik hain. Jahan requested workflow app mein maujood nahi hai, wahan us limitation ko clearly mark kiya gaya hai.
@@ -555,7 +565,23 @@ Server QR expiry, max uses, check-in/out scope, employee/site association, geofe
 4. GPS capture karke Check in/Check out karein; QR mode plus face/GPS policy ke mutabik prompts follow karein.
 5. Token invalid/expired/used ho to admin se fresh/regenerated QR lein.
 
-#### C4. Offline queue & reconnect sync
+#### C4. Additional site visits & daily attendance timeline
+
+**Kya Hai (Feature)**  
+Employee Attendance page par **Additional site visit** ke alag **Site check-in / Site check-out** controls hain. Har action fresh GPS aur server-side company membership, active employee, QR validity, site authorization aur active geofence policy verify karke `attendance_site_visits` mein save hota hai. Optional note aur QR/site GPS snapshot bhi record hota hai. Naye site check-in par server pichhla open visit auto-close karta hai. Yeh site visit payroll attendance row/day create ya modify nahi karta.
+
+**Use Kaise Karein (Step-by-Step)**
+1. Sign in karke sahi company select karein; site QR ho to Attendance page ke QR scanner, image reader ya token field se scan karein.
+2. **Capture fresh GPS** dabayein. Live GPS fix ek minute se purana na ho.
+3. Site par pahunchne par **Site check-in** dabayein aur optional visit note likhein. Company policy ke hisaab se authorized active geofence/site QR ya remote attendance enablement zaroori hoga.
+4. Nikalte waqt fresh GPS ke saath **Site check-out** dabayein; server open visit ko close karke duration save karta hai. Agle site par Site check-in karne se pehle wala open visit auto-close ho jata hai.
+5. Employee Attendance, Team Attendance, monthly attendance statement aur employee Reports timeline mein first/last punch, breaks, net worked time aur site visits dekhein. Payroll attendance ka ek hi record/day rehta hai; bina payroll record wali site visits ko supplemental timeline mein alag dikhaya jata hai.
+
+**Security/Policy boundary:** Site visit action offline queue mein nahi jata; internet aur GPS zaroori hain. QR/site employee ke active authorized site/geofence aur company scope se match hona chahiye. Normal daily **Check in / Check out** payroll punch se alag visit controls use hote hain.
+
+**Source:** [`src/pages/app/AttendancePage.jsx`](./src/pages/app/AttendancePage.jsx), [`src/lib/attendanceTimeline.js`](./src/lib/attendanceTimeline.js), [`src/components/attendance/AttendanceDayTimeline.jsx`](./src/components/attendance/AttendanceDayTimeline.jsx), migration [`20261218000000_attendance_site_visit_snapshots.sql`](./supabase/migrations/20261218000000_attendance_site_visit_snapshots.sql).
+
+#### C5. Offline queue & reconnect sync
 
 **Kya Hai (Feature)**  
 IndexedDB queue `BREAK_START`/`BREAK_END` ko user/company scope aur unique idempotency key ke saath temporarily store karti hai. Online event par Attendance page replays pending break events; synced entries queue se remove hoti hain aur errors par pending rehti hain.

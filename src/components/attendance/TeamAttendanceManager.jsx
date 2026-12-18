@@ -144,6 +144,11 @@ export default function TeamAttendanceManager({
           supabase,
           companyId,
           nextRecords.map((record) => record.id),
+          {
+            employeeIds: nextEmployees.map((employee) => employee.id),
+            startDate: date,
+            endDate: date,
+          },
         )
         setAttendanceBreaks(timeline.breaks)
         setSiteVisits(timeline.siteVisits)
@@ -401,15 +406,22 @@ export default function TeamAttendanceManager({
     verificationsByRecord.set(verification.attendance_record_id, history)
   })
   const timelineByRecordId = new Map()
+  const siteVisitsByEmployeeDate = new Map()
   attendanceBreaks.forEach((attendanceBreak) => {
     const timeline = timelineByRecordId.get(attendanceBreak.attendance_record_id) ?? { breaks: [], siteVisits: [] }
     timeline.breaks.push(attendanceBreak)
     timelineByRecordId.set(attendanceBreak.attendance_record_id, timeline)
   })
   siteVisits.forEach((visit) => {
-    const timeline = timelineByRecordId.get(visit.attendance_record_id) ?? { breaks: [], siteVisits: [] }
-    timeline.siteVisits.push(visit)
-    timelineByRecordId.set(visit.attendance_record_id, timeline)
+    if (visit.attendance_record_id) {
+      const timeline = timelineByRecordId.get(visit.attendance_record_id) ?? { breaks: [], siteVisits: [] }
+      timeline.siteVisits.push(visit)
+      timelineByRecordId.set(visit.attendance_record_id, timeline)
+    }
+    const key = `${visit.employee_id}:${visit.attendance_date}`
+    const rows = siteVisitsByEmployeeDate.get(key) ?? []
+    rows.push(visit)
+    siteVisitsByEmployeeDate.set(key, rows)
   })
   const filteredEmployees = employees.filter((employee) => {
     const searchText = `${employee.full_name ?? ''} ${employee.employee_code ?? ''} ${employee.email ?? ''}`.toLowerCase()
@@ -522,6 +534,7 @@ export default function TeamAttendanceManager({
             {filteredEmployees.map((employee) => {
               const record = recordByEmployee.get(employee.id)
               const onDutyRequest = onDutyByEmployee.get(employee.id)
+              const dailySiteVisits = siteVisitsByEmployeeDate.get(`${employee.id}:${date}`) ?? []
               const verifications = verificationsByRecord.get(record?.id) ?? []
               return (
                 <article key={employee.id} className="min-w-0 rounded-lg border border-slate-800 bg-slate-950 p-4">
@@ -554,11 +567,11 @@ export default function TeamAttendanceManager({
                     </div>
                   </dl>
 
-                  {record && (
+                  {(record || dailySiteVisits.length > 0) && (
                     <AttendanceDayTimeline
                       record={record}
-                      breaks={timelineByRecordId.get(record.id)?.breaks}
-                      siteVisits={timelineByRecordId.get(record.id)?.siteVisits}
+                      breaks={timelineByRecordId.get(record?.id)?.breaks}
+                      siteVisits={dailySiteVisits}
                       timeZone={timeZone}
                       title={`${employee.full_name}'s attendance timeline`}
                     />
@@ -708,6 +721,7 @@ export default function TeamAttendanceManager({
               {filteredEmployees.map((employee) => {
                 const record = recordByEmployee.get(employee.id)
                 const onDutyRequest = onDutyByEmployee.get(employee.id)
+                const dailySiteVisits = siteVisitsByEmployeeDate.get(`${employee.id}:${date}`) ?? []
                 return (
                   <tr key={employee.id} className="border-t border-slate-800">
                     <td className="p-2">
@@ -783,13 +797,13 @@ export default function TeamAttendanceManager({
                       ) : '—'}
                     </td>
                     <td className="p-2">
-                      {record ? (
+                      {record || dailySiteVisits.length > 0 ? (
                         <details className="min-w-52">
                           <summary className="cursor-pointer text-cyan-300">View timeline</summary>
                           <AttendanceDayTimeline
                             record={record}
-                            breaks={timelineByRecordId.get(record.id)?.breaks}
-                            siteVisits={timelineByRecordId.get(record.id)?.siteVisits}
+                            breaks={timelineByRecordId.get(record?.id)?.breaks}
+                            siteVisits={dailySiteVisits}
                             timeZone={timeZone}
                             title={`${employee.full_name}'s attendance timeline`}
                           />

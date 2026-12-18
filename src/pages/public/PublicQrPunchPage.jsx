@@ -264,10 +264,10 @@ export default function PublicQrPunchPage() {
   }
 
   return (
-    <main className="min-h-[100dvh] bg-slate-950 px-4 py-8 text-slate-100">
-      <section className="mx-auto w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-xl">
+    <main className="min-h-[100dvh] bg-slate-950 px-3 py-2 text-slate-100 sm:px-4 sm:py-8">
+      <section className="mx-auto w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-3 shadow-xl sm:p-5">
         <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">Attendance Pro · Web QR</p>
-        <h1 className="mt-2 text-2xl font-bold">Attendance punch</h1>
+        <h1 className="mt-1 text-xl font-bold sm:mt-2 sm:text-2xl">Attendance punch</h1>
         {loadingInfo ? (
           <p className="mt-5 text-sm text-slate-400">Checking QR and site...</p>
         ) : !visibleQrInfo ? (
@@ -283,22 +283,32 @@ export default function PublicQrPunchPage() {
           </div>
         ) : (
           <>
-            <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950 p-3">
+            <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-3">
               <p className="font-semibold">{visibleQrInfo.company_name}</p>
               <p className="mt-1 text-sm text-slate-400">{visibleQrInfo.site_name}</p>
-              {typeof visibleQrInfo.site_gps_lat === 'number'
-                && typeof visibleQrInfo.site_gps_lng === 'number' && (
-                <p className="mt-1 text-xs text-slate-400">
-                  Site GPS: {visibleQrInfo.site_gps_lat.toFixed(6)}, {visibleQrInfo.site_gps_lng.toFixed(6)}
-                </p>
-              )}
-              <p className="mt-1 text-sm text-cyan-300">
-                {visibleQrInfo.attendance_mode === 'CHECK_IN'
-                  ? 'Punch action: Check In'
-                  : visibleQrInfo.attendance_mode === 'CHECK_OUT'
-                    ? 'Punch action: Check Out'
-                    : 'Punch action: Check In / Check Out'}
-              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <div className="min-w-0 rounded-md border border-slate-800 bg-slate-900 px-2 py-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Site GPS</p>
+                  {Number.isFinite(visibleQrInfo.site_gps_lat)
+                    && Number.isFinite(visibleQrInfo.site_gps_lng) ? (
+                    <p className="mt-1 break-all font-mono text-xs text-slate-100">
+                      {visibleQrInfo.site_gps_lat.toFixed(6)}, {visibleQrInfo.site_gps_lng.toFixed(6)}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs text-slate-500">Not available</p>
+                  )}
+                </div>
+                <div className="min-w-0 rounded-md border border-slate-800 bg-slate-900 px-2 py-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Punch action</p>
+                  <p className="mt-1 text-xs text-cyan-300">
+                    {visibleQrInfo.attendance_mode === 'CHECK_IN'
+                      ? 'Check In'
+                      : visibleQrInfo.attendance_mode === 'CHECK_OUT'
+                        ? 'Check Out'
+                        : 'Check In / Check Out'}
+                  </p>
+                </div>
+              </div>
             </div>
             {inAppBrowser && (
               <aside className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-100">
@@ -318,7 +328,7 @@ export default function PublicQrPunchPage() {
                 <p className="text-sm text-slate-300">
                   {pendingAttempt.employee_name}: {pendingAttempt.event_type?.replace('_', ' ')} requires face identity and liveness verification.
                 </p>
-                <video ref={videoRef} playsInline muted className="mt-4 aspect-square w-full rounded-xl bg-black object-cover" />
+                <video ref={videoRef} playsInline muted className="mx-auto mt-3 aspect-[4/3] max-h-[35vh] w-full max-w-sm rounded-xl bg-black object-cover sm:mt-4" />
                 <label className="mt-4 flex items-start gap-2 text-xs text-slate-300">
                   <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
                   I agree to capture and verify a selfie for this attendance punch under my company biometric policy.
@@ -331,22 +341,24 @@ export default function PublicQrPunchPage() {
                 </button>
               </div>
             ) : (
-              <form onSubmit={preparePunch} className="mt-5 space-y-4">
-                <label className="block text-sm">Employee code or full name
-                  <input value={employeeCode} onChange={(event) => {
-                    setEmployeeCode(event.target.value)
-                    if (rememberCode) rememberEmployeeCode(true, event.target.value)
-                  }} autoComplete="username" required maxLength={100} className="mt-1 min-h-12 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-base" />
-                  <span className="mt-1 block text-xs text-slate-400">Use an exact employee code or full name. Employee lists are not exposed on this public page.</span>
-                </label>
-                <label className="block text-sm">4-digit attendance PIN
-                  <input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))} type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4}" maxLength={4} required className="mt-1 min-h-12 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-center text-2xl tracking-[0.5em]" />
-                </label>
+              <form onSubmit={preparePunch} className="mt-3 space-y-2 sm:mt-5 sm:space-y-4">
+                <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+                  <label className="block text-sm">Employee code or full name
+                    <input value={employeeCode} onChange={(event) => {
+                      setEmployeeCode(event.target.value)
+                      if (rememberCode) rememberEmployeeCode(true, event.target.value)
+                    }} autoComplete="username" required maxLength={100} className="mt-1 min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-base" />
+                    <span className="mt-1 block text-xs text-slate-400">Exact code or name; list stays private.</span>
+                  </label>
+                  <label className="block text-sm">4-digit attendance PIN
+                    <input value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 4))} type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4}" maxLength={4} required className="mt-1 min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-center text-2xl tracking-[0.5em]" />
+                  </label>
+                </div>
                 <label className="flex items-center gap-2 text-sm text-slate-300">
                   <input type="checkbox" checked={rememberCode} onChange={(event) => rememberEmployeeCode(event.target.checked)} />
                   Remember employee code/name on this device (PIN is never saved)
                 </label>
-                <p className="text-xs text-slate-400">Your current GPS location is checked when you submit. Keep this page open until your punch is confirmed.</p>
+                <p className="text-xs text-slate-400">Fresh GPS is checked when you submit.</p>
                 <button type="submit" disabled={busy} className="min-h-12 w-full rounded-lg bg-cyan-500 px-4 py-3 font-semibold text-slate-950 disabled:opacity-50">
                   {busy ? 'Checking attendance...' : visibleQrInfo.attendance_mode === 'CHECK_IN'
                     ? 'Check In'

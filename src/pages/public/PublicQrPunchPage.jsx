@@ -19,8 +19,9 @@ function getCurrentLocation() {
           !Number.isFinite(latitude) || latitude < -90 || latitude > 90
           || !Number.isFinite(longitude) || longitude < -180 || longitude > 180
           || !Number.isFinite(accuracy) || accuracy <= 0
+          || accuracy > 100
         ) {
-          reject(new Error('The device returned invalid GPS coordinates. Try again.'))
+          reject(new Error('A reliable live GPS fix is required (accuracy 100 m or better). Move outdoors and try again.'))
           return
         }
         resolve({ latitude, longitude })

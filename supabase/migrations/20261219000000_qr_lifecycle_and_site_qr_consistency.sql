@@ -1,0 +1,286 @@
+-- Keep QR lifecycle fields, hashes, and site associations consistent.
+
+update public.qr_tokens
+set status = case
+  when revoked_at is not null then 'REVOKED'
+  when expires_at <= now()
+    or (max_uses is not null and use_count >= max_uses) then 'EXPIRED'
+  else 'ACTIVE'
+end,
+qr_metadata = coalesce(qr_metadata, '{}'::jsonb) || jsonb_build_object(
+  'lifecycle_normalized_at', now()
+)
+where revoked_at is not null
+   or expires_at <= now()
+   or status <> case
+     when revoked_at is not null then 'REVOKED'
+     when expires_at <= now()
+       or (max_uses is not null and use_count >= max_uses) then 'EXPIRED'
+     else 'ACTIVE'
+   end;
+
+alter table public.qr_tokens
+  drop constraint if exists qr_tokens_location_coordinates_check;
+
+alter table public.qr_tokens
+  add constraint qr_tokens_location_coordinates_check
+  check (
+    (location_lat is null and location_lng is null)
+    or (
+      location_lat between -90 and 90
+      and location_lng between -180 and 180
+    )
+  );
+
+create or replace function public.renew_enterprise_attendance_qr(
+  p_qr_id uuid,
+  p_reset_use_count boolean default false
+)
+returns table(qr_id uuid, token_hash text, valid_from timestamptz, expires_at timestamptz)
+language plpgsql
+security definer
+set search_path = public, extensions, pg_temp
+as $$
+declare
+  v_old public.qr_tokens%rowtype;
+  v_now timestamptz := clock_timestamp();
+  v_timezone text;
+  v_expiry timestamptz;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select *
+  into v_old
+  from public.qr_tokens
+  where id = p_qr_id
+  for update;
+  if not found then
+    raise exception 'QR not found';
+  end if;
+  if not public.has_company_role(
+    v_old.company_id,
+    array['COMPANY_ADMIN']::public.company_role[]
+  ) then
+    raise exception 'Company admin permission required';
+  end if;
+
+  select coalesce(nullif(timezone, ''), 'UTC')
+  into v_timezone
+  from public.company_settings
+  where company_id = v_old.company_id;
+  v_timezone := coalesce(v_timezone, 'UTC');
+
+  if coalesce(v_old.validity_days, 0) + coalesce(v_old.validity_months, 0)
+     + coalesce(v_old.validity_years, 0) = 0 then
+    v_old.validity_days := 30;
+  end if;
+
+  v_expiry := public.calculate_qr_expiry(
+    v_now,
+    greatest(coalesce(v_old.validity_days, 0), 0),
+    greatest(coalesce(v_old.validity_months, 0), 0),
+    greatest(coalesce(v_old.validity_years, 0), 0),
+    v_timezone
+  );
+  if v_expiry <= v_now then
+    raise exception 'QR renewal requires a positive validity period';
+  end if;
+
+  update public.qr_tokens
+  set valid_from = v_now,
+      expires_at = v_expiry,
+      status = 'ACTIVE',
+      revoked_at = null,
+      revoked_by = null,
+      used_at = null,
+      use_count = case when coalesce(p_reset_use_count, false) then 0 else use_count end,
+      qr_metadata = coalesce(qr_metadata, '{}'::jsonb) || jsonb_build_object(
+        'renewed_at', v_now,
+        'renewed_by', auth.uid(),
+        'in_place_renewal', true
+      )
+  where id = p_qr_id
+    and company_id = v_old.company_id;
+
+  insert into public.audit_logs (
+    company_id, actor_id, action, entity_type, entity_id, before_state, after_state
+  ) values (
+    v_old.company_id, auth.uid(), 'RENEW_ATTENDANCE_QR',
+    'qr_token', p_qr_id, to_jsonb(v_old),
+    jsonb_build_object(
+      'status', 'ACTIVE',
+      'revoked_at', null,
+      'valid_from', v_now,
+      'expires_at', v_expiry,
+      'use_count_reset', coalesce(p_reset_use_count, false),
+      'token_hash_preserved', true
+    )
+  );
+
+  return query
+  select v_old.id, v_old.token_hash, v_now, v_expiry;
+end;
+$$;
+
+revoke all on function public.renew_enterprise_attendance_qr(uuid, boolean)
+  from public, anon;
+grant execute on function public.renew_enterprise_attendance_qr(uuid, boolean)
+  to authenticated;
+
+create or replace function public.rotate_enterprise_attendance_qr(
+  p_qr_id uuid,
+  p_reset_use_count boolean default true
+)
+returns table(qr_id uuid, token text, valid_from timestamptz, expires_at timestamptz)
+language plpgsql
+security definer
+set search_path = public, extensions, pg_temp
+as $$
+declare
+  v_old public.qr_tokens%rowtype;
+  v_now timestamptz := clock_timestamp();
+  v_timezone text;
+  v_expiry timestamptz;
+  v_token text := encode(gen_random_bytes(32), 'hex');
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select *
+  into v_old
+  from public.qr_tokens
+  where id = p_qr_id
+  for update;
+  if not found then
+    raise exception 'QR not found';
+  end if;
+  if not public.has_company_role(
+    v_old.company_id,
+    array['COMPANY_ADMIN']::public.company_role[]
+  ) then
+    raise exception 'Company admin permission required';
+  end if;
+
+  select coalesce(nullif(timezone, ''), 'UTC')
+  into v_timezone
+  from public.company_settings
+  where company_id = v_old.company_id;
+  v_timezone := coalesce(v_timezone, 'UTC');
+
+  if coalesce(v_old.validity_days, 0) + coalesce(v_old.validity_months, 0)
+     + coalesce(v_old.validity_years, 0) = 0 then
+    v_old.validity_days := 30;
+  end if;
+
+  v_expiry := public.calculate_qr_expiry(
+    v_now,
+    greatest(coalesce(v_old.validity_days, 0), 0),
+    greatest(coalesce(v_old.validity_months, 0), 0),
+    greatest(coalesce(v_old.validity_years, 0), 0),
+    v_timezone
+  );
+
+  update public.qr_tokens
+  set token_hash = encode(digest(v_token, 'sha256'), 'hex'),
+      valid_from = v_now,
+      expires_at = v_expiry,
+      status = 'ACTIVE',
+      revoked_at = null,
+      revoked_by = null,
+      used_at = null,
+      use_count = case when coalesce(p_reset_use_count, true) then 0 else use_count end,
+      qr_metadata = coalesce(qr_metadata, '{}'::jsonb) || jsonb_build_object(
+        'rotated_at', v_now,
+        'rotated_by', auth.uid()
+      )
+  where id = p_qr_id
+    and company_id = v_old.company_id;
+
+  insert into public.audit_logs (
+    company_id, actor_id, action, entity_type, entity_id, before_state, after_state
+  ) values (
+    v_old.company_id, auth.uid(), 'ROTATE_ATTENDANCE_QR',
+    'qr_token', p_qr_id, to_jsonb(v_old),
+    jsonb_build_object(
+      'status', 'ACTIVE',
+      'revoked_at', null,
+      'token_rotated', true,
+      'valid_from', v_now,
+      'expires_at', v_expiry
+    )
+  );
+
+  return query
+  select v_old.id, v_token, v_now, v_expiry;
+end;
+$$;
+
+revoke all on function public.rotate_enterprise_attendance_qr(uuid, boolean)
+  from public, anon;
+grant execute on function public.rotate_enterprise_attendance_qr(uuid, boolean)
+  to authenticated;
+
+create or replace function public.archive_attendance_qr(p_qr_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, extensions, pg_temp
+as $$
+declare
+  v_old public.qr_tokens%rowtype;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select *
+  into v_old
+  from public.qr_tokens
+  where id = p_qr_id
+  for update;
+  if not found then
+    raise exception 'QR not found';
+  end if;
+  if not public.has_company_role(
+    v_old.company_id,
+    array['COMPANY_ADMIN']::public.company_role[]
+  ) then
+    raise exception 'Company admin permission required';
+  end if;
+
+  update public.qr_tokens
+  set status = 'REVOKED',
+      revoked_at = coalesce(revoked_at, now()),
+      revoked_by = auth.uid(),
+      qr_metadata = coalesce(qr_metadata, '{}'::jsonb) || jsonb_build_object(
+        'archived_at', now(),
+        'archived_by', auth.uid()
+      )
+  where id = p_qr_id
+    and company_id = v_old.company_id;
+
+  insert into public.audit_logs (
+    company_id, actor_id, action, entity_type, entity_id, before_state, after_state
+  ) values (
+    v_old.company_id, auth.uid(), 'ARCHIVE_ATTENDANCE_QR',
+    'qr_token', p_qr_id, to_jsonb(v_old),
+    jsonb_build_object('status', 'REVOKED', 'archived', true)
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function public.archive_attendance_qr(uuid)
+  from public, anon;
+grant execute on function public.archive_attendance_qr(uuid)
+  to authenticated;
+
+-- Retire the legacy replacement RPC; it created a second QR row and revoked
+-- the old row, which conflicts with in-place renew and explicit token rotate.
+drop function if exists public.regenerate_enterprise_attendance_qr(uuid);
+
+notify pgrst, 'reload schema';

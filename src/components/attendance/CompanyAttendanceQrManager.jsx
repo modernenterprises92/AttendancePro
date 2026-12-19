@@ -363,34 +363,72 @@ export default function CompanyAttendanceQrManager() {
     setBusy('')
   }
 
-  async function regenerateQr(record) {
-    if (!window.confirm(`Replace "${record.name}"? The previous QR will be revoked atomically.`)) return
-    setBusy(`REGENERATE_${record.id}`)
+  async function renewQr(record) {
+    if (!window.confirm(`Renew "${record.name}" in place? The existing printed QR and token will remain usable.`)) return
+    setBusy(`RENEW_${record.id}`)
     setError('')
-    const { data, error: regenerateError } = await supabase.rpc(
-      'regenerate_enterprise_attendance_qr',
-      { p_qr_id: record.id },
-    )
-    const replacement = Array.isArray(data) ? data[0] : data
-    if (regenerateError) {
-      reportSchemaError(regenerateError)
-      setError(regenerateError.message)
-    } else if (!replacement?.token || !replacement?.expires_at) {
-      setError('The QR could not be replaced. The server did not return a new secure token.')
+    const { error: renewError } = await supabase.rpc('renew_enterprise_attendance_qr', {
+      p_qr_id: record.id,
+      p_reset_use_count: true,
+    })
+    if (renewError) {
+      reportSchemaError(renewError)
+      setError(renewError.message)
+    } else {
+      setGeneratedQr(null)
+      setSuccess('QR renewed in place. The existing printed QR remains usable.')
+      await loadQrManagement()
+    }
+    setBusy('')
+  }
+
+  async function rotateQr(record) {
+    if (!window.confirm(`Rotate "${record.name}"? Printed QR codes will stop working and a new token will be shown.`)) return
+    setBusy(`ROTATE_${record.id}`)
+    setError('')
+    const { data, error: rotateError } = await supabase.rpc('rotate_enterprise_attendance_qr', {
+      p_qr_id: record.id,
+      p_reset_use_count: true,
+    })
+    const rotated = Array.isArray(data) ? data[0] : data
+    if (rotateError) {
+      reportSchemaError(rotateError)
+      setError(rotateError.message)
+    } else if (!rotated?.token || !rotated?.expires_at) {
+      setError('The QR could not be rotated. The server did not return a new secure token.')
     } else {
       setGeneratedQr({
-        id: replacement.qr_id,
-        token: replacement.token,
-        expiresAt: replacement.expires_at,
-        validFrom: replacement.valid_from,
+        id: rotated.qr_id,
+        token: rotated.token,
+        expiresAt: rotated.expires_at,
+        validFrom: rotated.valid_from,
         maxUses: record.max_uses,
         name: record.name,
         scope: record.branch_id ? 'SITE' : 'COMPANY',
         branchId: record.branch_id,
         timezone: companyTimezone,
       })
-      setSelectedQrId(replacement.qr_id)
-      setSuccess('Replacement QR generated. The previous token has been revoked.')
+      setSelectedQrId(rotated.qr_id)
+      setSuccess('QR rotated successfully. Print or share the replacement QR.')
+      await loadQrManagement()
+    }
+    setBusy('')
+  }
+
+  async function archiveQr(record) {
+    if (!window.confirm(`Archive "${record.name}"? It will stop working, while attendance history will be preserved.`)) return
+    setBusy(`ARCHIVE_${record.id}`)
+    setError('')
+    const { error: archiveError } = await supabase.rpc('archive_attendance_qr', {
+      p_qr_id: record.id,
+    })
+    if (archiveError) {
+      reportSchemaError(archiveError)
+      setError(archiveError.message)
+    } else {
+      setSelectedQrId('NEW')
+      setGeneratedQr(null)
+      setSuccess('QR archived. Attendance audit history was preserved.')
       await loadQrManagement()
     }
     setBusy('')
@@ -495,7 +533,7 @@ export default function CompanyAttendanceQrManager() {
     const hasToken = generatedQr?.id === value
     showToast(hasToken
       ? `${selectedRecord?.name || generatedQr.name} selected.`
-      : 'QR details selected. Its raw token is not stored; use Regenerate to issue a fresh link.')
+      : 'QR details selected. Its raw token is not stored; renew in place or rotate only if a replacement is required.')
     window.setTimeout(() => qrPreviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
   }
 
@@ -503,7 +541,7 @@ export default function CompanyAttendanceQrManager() {
 
   const selectedQrRecord = qrRecords.find((record) => record.id === selectedQrId)
   const selectedQrPreview = generatedQr?.id === selectedQrId ? generatedQr : null
-  const chooserRecords = qrRecords.filter((record) => getQrStatus(record) === 'ACTIVE')
+  const chooserRecords = qrRecords
 
   return (
     <section className="mt-4 rounded-xl border border-slate-700 bg-slate-900 p-4 sm:p-5">
@@ -552,12 +590,14 @@ export default function CompanyAttendanceQrManager() {
               <p className="mt-1 text-sm text-slate-400">Uses: {selectedQrRecord.use_count}/{selectedQrRecord.max_uses ?? 'Unlimited'} · Remaining: {selectedQrRecord.max_uses === null ? 'Unlimited' : Math.max(0, selectedQrRecord.max_uses - selectedQrRecord.use_count)}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy === `REGENERATE_${selectedQrRecord.id}`} onClick={() => regenerateQr(selectedQrRecord)} className="rounded-lg border border-slate-700 px-3 py-2 text-sm disabled:opacity-50">{busy === `REGENERATE_${selectedQrRecord.id}` ? 'Regenerating...' : 'Regenerate'}</button>
+              <button type="button" disabled={busy === `RENEW_${selectedQrRecord.id}`} onClick={() => renewQr(selectedQrRecord)} className="rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300 disabled:opacity-50">{busy === `RENEW_${selectedQrRecord.id}` ? 'Renewing...' : 'Renew in place'}</button>
+              <button type="button" disabled={busy === `ROTATE_${selectedQrRecord.id}`} onClick={() => rotateQr(selectedQrRecord)} className="rounded-lg border border-amber-800 px-3 py-2 text-sm text-amber-300 disabled:opacity-50">{busy === `ROTATE_${selectedQrRecord.id}` ? 'Rotating...' : 'Rotate token'}</button>
+              <button type="button" disabled={busy === `ARCHIVE_${selectedQrRecord.id}`} onClick={() => archiveQr(selectedQrRecord)} className="rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300 disabled:opacity-50">{busy === `ARCHIVE_${selectedQrRecord.id}` ? 'Archiving...' : 'Delete / Archive'}</button>
               {getQrStatus(selectedQrRecord) === 'ACTIVE' && <button type="button" disabled={busy === `REVOKE_${selectedQrRecord.id}`} onClick={() => revokeQr(selectedQrRecord.id)} className="rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300 disabled:opacity-50">Revoke</button>}
             </div>
           </div>
           <p className="mt-4 rounded-lg border border-amber-900 bg-amber-950/30 p-3 text-sm text-amber-200">
-            For security, the database stores only a hash of this QR token. Its raw token and preview cannot be recovered. Choose <strong>Regenerate</strong> to revoke this QR and issue a new QR link.
+            The database stores only a secure hash of the raw QR token. <strong>Renew in place</strong> preserves the existing id/hash for printed QR codes. <strong>Rotate token</strong> changes the hash and requires re-printing.
           </p>
         </div>
       )}
@@ -669,7 +709,9 @@ export default function CompanyAttendanceQrManager() {
               <button type="button" onClick={printGeneratedQr} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Print</button>
               <button type="button" onClick={copyGeneratedQrLink} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Copy Link</button>
               {navigator.share && <button type="button" onClick={shareGeneratedQr} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Share</button>}
-              {selectedQrRecord && <button type="button" onClick={() => regenerateQr(selectedQrRecord)} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Regenerate</button>}
+              {selectedQrRecord && <button type="button" onClick={() => renewQr(selectedQrRecord)} className="rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300">Renew in place</button>}
+              {selectedQrRecord && <button type="button" onClick={() => rotateQr(selectedQrRecord)} className="rounded-lg border border-amber-800 px-3 py-2 text-sm text-amber-300">Rotate token</button>}
+              {selectedQrRecord && <button type="button" onClick={() => archiveQr(selectedQrRecord)} className="rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300">Delete / Archive</button>}
               {selectedQrRecord && getQrStatus(selectedQrRecord) === 'ACTIVE' && <button type="button" onClick={() => revokeQr(selectedQrRecord.id)} className="rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300">Revoke</button>}
             </div>
             <p className="mt-3 text-xs text-slate-400">QR punch URL</p>
@@ -735,7 +777,9 @@ export default function CompanyAttendanceQrManager() {
                   <p className="mt-1 text-xs text-slate-400">Uses: {record.use_count}/{record.max_uses ?? 'Unlimited'} · Remaining: {record.max_uses === null ? 'Unlimited' : Math.max(0, record.max_uses - record.use_count)}</p>
                 </div>
                 <div className="flex flex-wrap items-start gap-2 lg:justify-end">
-                  <button type="button" disabled={busy === `REGENERATE_${record.id}`} onClick={() => regenerateQr(record)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs disabled:opacity-50">{busy === `REGENERATE_${record.id}` ? 'Replacing...' : 'Regenerate'}</button>
+                  <button type="button" disabled={busy === `RENEW_${record.id}`} onClick={() => renewQr(record)} className="rounded-lg border border-cyan-800 px-3 py-2 text-xs text-cyan-300 disabled:opacity-50">{busy === `RENEW_${record.id}` ? 'Renewing...' : 'Renew in place'}</button>
+                  <button type="button" disabled={busy === `ROTATE_${record.id}`} onClick={() => rotateQr(record)} className="rounded-lg border border-amber-800 px-3 py-2 text-xs text-amber-300 disabled:opacity-50">{busy === `ROTATE_${record.id}` ? 'Rotating...' : 'Rotate token'}</button>
+                  <button type="button" disabled={busy === `ARCHIVE_${record.id}`} onClick={() => archiveQr(record)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300 disabled:opacity-50">{busy === `ARCHIVE_${record.id}` ? 'Archiving...' : 'Delete / Archive'}</button>
                   <button type="button" disabled={busy === `HISTORY_${record.id}`} onClick={() => viewQrHistory(record)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">Scan history</button>
                   {status === 'ACTIVE' && <button type="button" disabled={busy === `REVOKE_${record.id}`} onClick={() => revokeQr(record.id)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300 disabled:opacity-50">{busy === `REVOKE_${record.id}` ? 'Revoking...' : 'Revoke'}</button>}
                 </div>

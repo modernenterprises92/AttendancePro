@@ -65,7 +65,12 @@ function createIdempotencyKey() {
 
 function hasFreshGpsCapture(location) {
   const age = Date.now() - location?.capturedAt
-  return Number.isFinite(age) && age >= 0 && age <= 60_000
+  return Number.isFinite(age)
+    && age >= 0
+    && age <= 60_000
+    && Number.isFinite(location?.accuracy)
+    && location.accuracy > 0
+    && location.accuracy <= 100
 }
 
 export default function AttendancePage() {
@@ -762,8 +767,9 @@ export default function AttendancePage() {
           !Number.isFinite(latitude) || latitude < -90 || latitude > 90
           || !Number.isFinite(longitude) || longitude < -180 || longitude > 180
           || !Number.isFinite(accuracy) || accuracy <= 0
+          || accuracy > 100
         ) {
-          setLocationError('The device returned invalid GPS coordinates. Capture your location again.')
+          setLocationError('A reliable live GPS fix is required (accuracy 100 m or better). Capture it again outdoors.')
           return
         }
         setLocation({ latitude, longitude, accuracy, capturedAt: Date.now() })

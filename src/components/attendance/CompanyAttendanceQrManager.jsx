@@ -111,6 +111,10 @@ function getQrPunchUrl(token) {
   return url.toString()
 }
 
+function getQrIdSuffix(qrId) {
+  return String(qrId || '').replace(/-/g, '').slice(-8).toUpperCase()
+}
+
 export default function CompanyAttendanceQrManager() {
   const { activeMembership, activeCompanyId, isSuperAdmin, memberships, selectCompany } = useAuth()
   const companyId = activeCompanyId
@@ -533,7 +537,7 @@ export default function CompanyAttendanceQrManager() {
     const hasToken = generatedQr?.id === value
     showToast(hasToken
       ? `${selectedRecord?.name || generatedQr.name} selected.`
-      : 'QR details selected. Its raw token is not stored; renew in place or rotate only if a replacement is required.')
+      : 'Raw token unavailable for this saved card. Use Rotate token to issue a new printable QR.')
     window.setTimeout(() => qrPreviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
   }
 
@@ -585,9 +589,19 @@ export default function CompanyAttendanceQrManager() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="font-semibold">{selectedQrRecord.name}</h3>
+              <p className="mt-1 font-mono text-xs text-slate-400">QR ID · {getQrIdSuffix(selectedQrRecord.id)}</p>
               <p className="mt-1 text-sm text-slate-300">{selectedQrRecord.branch_id ? `SITE QR · ${qrBranches.find((branch) => branch.id === selectedQrRecord.branch_id)?.name || 'Branch'}` : 'COMPANY QR · All authorized sites'}</p>
               <p className="mt-1 text-sm text-slate-400">Status: {getQrStatus(selectedQrRecord)} · Expires: {new Date(selectedQrRecord.expires_at).toLocaleString()}</p>
               <p className="mt-1 text-sm text-slate-400">Uses: {selectedQrRecord.use_count}/{selectedQrRecord.max_uses ?? 'Unlimited'} · Remaining: {selectedQrRecord.max_uses === null ? 'Unlimited' : Math.max(0, selectedQrRecord.max_uses - selectedQrRecord.use_count)}</p>
+              {selectedQrRecord.qr_metadata?.rotated_at ? (
+                <p className="mt-3 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">
+                  Warning: this QR token was rotated. Discard old printed QR cards; print and distribute only the latest replacement.
+                </p>
+              ) : (
+                <p className="mt-3 rounded-lg border border-slate-700 bg-slate-950/60 p-3 text-sm text-slate-300">
+                  Download / Print is available when this exact QR token is shown in the generated or rotated QR preview.
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy === `RENEW_${selectedQrRecord.id}`} onClick={() => renewQr(selectedQrRecord)} className="rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300 disabled:opacity-50">{busy === `RENEW_${selectedQrRecord.id}` ? 'Renewing...' : 'Renew in place'}</button>
@@ -761,12 +775,14 @@ export default function CompanyAttendanceQrManager() {
           }).map((record) => {
             const branch = qrBranches.find((item) => item.id === record.branch_id)
             const status = record.status === 'ACTIVE' && new Date(record.expires_at) <= new Date() ? 'EXPIRED' : record.status
+            const qrIdSuffix = getQrIdSuffix(record.id)
             return (
               <article key={record.id} className="grid gap-3 rounded-lg border border-slate-800 p-4 lg:grid-cols-[1fr_auto]">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold">{record.name}</p>
                     <span className={`rounded-full px-2 py-1 text-xs ${status === 'ACTIVE' ? 'bg-emerald-950 text-emerald-300' : status === 'REVOKED' ? 'bg-red-950 text-red-300' : 'bg-slate-800 text-slate-300'}`}>{status}</span>
+                    <span className="rounded border border-slate-700 px-2 py-1 font-mono text-[11px] text-slate-300">QR ID · {qrIdSuffix}</span>
                   </div>
                   <p className="mt-1 text-xs text-cyan-300">{record.branch_id ? `SITE QR · ${branch?.name || 'Site'}` : 'COMPANY QR · All authorized sites'}</p>
                   <p className="mt-1 text-xs text-slate-400">Location: {record.location_name || 'No location name'} · {record.attendance_mode}</p>
@@ -775,8 +791,18 @@ export default function CompanyAttendanceQrManager() {
                   <p className="mt-1 text-xs text-slate-400">Valid: {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: record.qr_metadata?.timezone || companyTimezone }).format(new Date(record.valid_from))} → {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: record.qr_metadata?.timezone || companyTimezone }).format(new Date(record.expires_at))}</p>
                   <p className="mt-1 text-xs text-slate-400">Duration: {record.validity_years ? `${record.validity_years} year(s) ` : ''}{record.validity_months ? `${record.validity_months} month(s) ` : ''}{record.validity_days ? `${record.validity_days} day(s)` : ''}</p>
                   <p className="mt-1 text-xs text-slate-400">Uses: {record.use_count}/{record.max_uses ?? 'Unlimited'} · Remaining: {record.max_uses === null ? 'Unlimited' : Math.max(0, record.max_uses - record.use_count)}</p>
+                  {record.qr_metadata?.rotated_at && (
+                    <p className="mt-2 rounded border border-amber-800 bg-amber-950/30 px-2 py-1.5 text-xs text-amber-200">
+                      Token rotated. Discard old printed QR cards and distribute/print only the replacement QR.
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-start gap-2 lg:justify-end">
+                  {status === 'ACTIVE' && (
+                    <button type="button" onClick={() => selectQr(record.id)} className="rounded-lg border border-cyan-800 px-3 py-2 text-xs font-semibold text-cyan-300">
+                      Download / Print QR
+                    </button>
+                  )}
                   <button type="button" disabled={busy === `RENEW_${record.id}`} onClick={() => renewQr(record)} className="rounded-lg border border-cyan-800 px-3 py-2 text-xs text-cyan-300 disabled:opacity-50">{busy === `RENEW_${record.id}` ? 'Renewing...' : 'Renew in place'}</button>
                   <button type="button" disabled={busy === `ROTATE_${record.id}`} onClick={() => rotateQr(record)} className="rounded-lg border border-amber-800 px-3 py-2 text-xs text-amber-300 disabled:opacity-50">{busy === `ROTATE_${record.id}` ? 'Rotating...' : 'Rotate token'}</button>
                   <button type="button" disabled={busy === `ARCHIVE_${record.id}`} onClick={() => archiveQr(record)} className="rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300 disabled:opacity-50">{busy === `ARCHIVE_${record.id}` ? 'Archiving...' : 'Delete / Archive'}</button>

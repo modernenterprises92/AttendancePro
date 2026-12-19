@@ -19,6 +19,15 @@ where revoked_at is not null
      else 'ACTIVE'
    end;
 
+-- Remove lifecycle-history keys from metadata; these fields must live only in
+-- status/revoked_at and in audit_logs.
+update public.qr_tokens
+set qr_metadata = coalesce(qr_metadata, '{}'::jsonb)
+  - 'revoked_at'
+  - 'archived_at'
+  - 'rotated_at'
+  - 'replaced_by';
+
 alter table public.qr_tokens
   drop constraint if exists qr_tokens_location_coordinates_check;
 
@@ -96,7 +105,13 @@ begin
       revoked_by = null,
       used_at = null,
       use_count = case when coalesce(p_reset_use_count, false) then 0 else use_count end,
-      qr_metadata = coalesce(qr_metadata, '{}'::jsonb) || jsonb_build_object(
+      qr_metadata = (
+        coalesce(qr_metadata, '{}'::jsonb)
+        - 'revoked_at'
+        - 'archived_at'
+        - 'rotated_at'
+        - 'replaced_by'
+      ) || jsonb_build_object(
         'renewed_at', v_now,
         'renewed_by', auth.uid(),
         'in_place_renewal', true
@@ -282,5 +297,102 @@ grant execute on function public.archive_attendance_qr(uuid)
 -- Retire the legacy replacement RPC; it created a second QR row and revoked
 -- the old row, which conflicts with in-place renew and explicit token rotate.
 drop function if exists public.regenerate_enterprise_attendance_qr(uuid);
+
+create or replace function public.get_public_attendance_qr_info(p_qr_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions, pg_temp
+as $$
+declare
+  v_qr public.qr_tokens%rowtype;
+  v_company_name text;
+  v_site_name text;
+  v_site_latitude double precision;
+  v_site_longitude double precision;
+  v_geofence_latitude double precision;
+  v_geofence_longitude double precision;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' then
+    raise exception 'Trusted attendance service required';
+  end if;
+  if p_qr_token !~ '^[a-f0-9]{64}$' then
+    return jsonb_build_object('available', false, 'error', 'INVALID_QR');
+  end if;
+
+  select *
+  into v_qr
+  from public.qr_tokens
+  where token_hash = encode(digest(p_qr_token, 'sha256'), 'hex');
+  if not found then
+    return jsonb_build_object('available', false, 'error', 'INVALID_QR');
+  end if;
+
+  -- qr_metadata lifecycle-history keys are ignored. Canonical lifecycle state
+  -- is status/revoked_at, with expiry and use limits checked server-side.
+  if v_qr.status = 'REVOKED' or v_qr.revoked_at is not null then
+    return jsonb_build_object('available', false, 'error', 'REVOKED');
+  end if;
+  if v_qr.status = 'EXPIRED' or v_qr.expires_at <= now() then
+    return jsonb_build_object('available', false, 'error', 'EXPIRED');
+  end if;
+  if v_qr.status <> 'ACTIVE' then
+    return jsonb_build_object('available', false, 'error', 'INVALID_QR');
+  end if;
+  if v_qr.valid_from > now() then
+    return jsonb_build_object('available', false, 'error', 'NOT_YET_VALID');
+  end if;
+  if v_qr.max_uses is not null and v_qr.use_count >= v_qr.max_uses then
+    return jsonb_build_object('available', false, 'error', 'USAGE_LIMIT_EXCEEDED');
+  end if;
+
+  select company.name, coalesce(branch.name, v_qr.location_name, v_qr.name)
+  into v_company_name, v_site_name
+  from public.companies company
+  join public.company_settings settings on settings.company_id = company.id
+  left join public.company_branches branch
+    on branch.id = v_qr.branch_id and branch.company_id = company.id
+  where company.id = v_qr.company_id
+    and company.status = 'ACTIVE'
+    and settings.qr_attendance_enabled
+    and settings.allow_web_qr_pin_punch
+    and (v_qr.branch_id is null or branch.is_active);
+  if not found then
+    return jsonb_build_object('available', false, 'error', 'ATTENDANCE_METHOD_DISABLED');
+  end if;
+
+  v_site_latitude := v_qr.location_lat;
+  v_site_longitude := v_qr.location_lng;
+  if v_qr.branch_id is not null
+     and (v_site_latitude is null or v_site_longitude is null) then
+    select fence.latitude, fence.longitude
+    into v_geofence_latitude, v_geofence_longitude
+    from public.geofences fence
+    where fence.company_id = v_qr.company_id
+      and fence.is_active
+      and (fence.branch_id = v_qr.branch_id or fence.branch_id is null)
+    order by coalesce(fence.branch_id = v_qr.branch_id, false) desc, fence.id
+    limit 1;
+    if found then
+      v_site_latitude := coalesce(v_site_latitude, v_geofence_latitude);
+      v_site_longitude := coalesce(v_site_longitude, v_geofence_longitude);
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'available', true,
+    'company_name', v_company_name,
+    'site_name', v_site_name,
+    'site_gps_lat', v_site_latitude,
+    'site_gps_lng', v_site_longitude,
+    'attendance_mode', v_qr.attendance_mode
+  );
+end;
+$$;
+
+revoke all on function public.get_public_attendance_qr_info(text)
+  from public, anon, authenticated;
+grant execute on function public.get_public_attendance_qr_info(text)
+  to service_role;
 
 notify pgrst, 'reload schema';

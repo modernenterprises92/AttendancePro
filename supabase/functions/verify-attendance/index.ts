@@ -206,6 +206,8 @@ Deno.serve(async (request) => {
     }
     let activeSiteId = typeof attempt.site_id === 'string' ? attempt.site_id : null
     if (attempt.qr_token_id) {
+      // QR lifecycle is authoritative in qr_tokens.status/revoked_at.
+      // qr_metadata history is never used to validate a punch.
       const { data: qrToken, error: qrError } = await admin
         .from('qr_tokens')
         .select('id,branch_id,status,revoked_at,valid_from,expires_at,use_count,max_uses,attendance_mode')

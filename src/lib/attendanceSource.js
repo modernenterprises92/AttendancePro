@@ -1,0 +1,1 @@
+const attendanceSourceLabels={'self':'Self\x20/\x20verified','admin_manual':'Admin\x20manual','web_qr_pin':'Web\x20QR\x20+\x20PIN','supervisor_kiosk':'Supervisor\x20Kiosk'};export function getAttendanceSourceLabel(_0x5cc11a){return attendanceSourceLabels[_0x5cc11a]||_0x5cc11a||'—';}

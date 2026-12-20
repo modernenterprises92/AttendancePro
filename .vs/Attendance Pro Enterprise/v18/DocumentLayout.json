@@ -1,0 +1,134 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "F:\\destop\\Attendance Pro Enterprise\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|F:\\destop\\Attendance Pro Enterprise\\supabase\\SQL_DOMAIN_GROUPS.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}",
+      "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:supabase\\SQL_DOMAIN_GROUPS.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|C:\\Users\\ADMIN\\.copilot\\plans\\plan-release-and-account-migration-readiness.md||{EFC0BB08-EA7D-40C6-A696-C870411A895B}|MarkdownSecurePreview"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|F:\\destop\\Attendance Pro Enterprise\\supabase\\migrations\\20261220000000_qr_lifecycle_metadata_guard.sql||{3B902123-F8A7-4915-9F01-361F908088D0}",
+      "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:supabase\\migrations\\20261220000000_qr_lifecycle_metadata_guard.sql||{3B902123-F8A7-4915-9F01-361F908088D0}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|F:\\destop\\Attendance Pro Enterprise\\.gitignore||{3B902123-F8A7-4915-9F01-361F908088D0}",
+      "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:.gitignore||{3B902123-F8A7-4915-9F01-361F908088D0}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|F:\\destop\\Attendance Pro Enterprise\\src\\pages\\app\\OrganizationPage.jsx||{3B902123-F8A7-4915-9F01-361F908088D0}",
+      "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:src\\pages\\app\\OrganizationPage.jsx||{3B902123-F8A7-4915-9F01-361F908088D0}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|F:\\destop\\Attendance Pro Enterprise\\src\\components\\attendance\\CompanyAttendanceQrManager.jsx||{3B902123-F8A7-4915-9F01-361F908088D0}",
+      "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:src\\components\\attendance\\CompanyAttendanceQrManager.jsx||{3B902123-F8A7-4915-9F01-361F908088D0}"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 0,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedWidth": 200,
+          "SelectedChildIndex": 5,
+          "Children": [
+            {
+              "$type": "Bookmark",
+              "Name": "ST:1:0:{d212f56b-c48a-434c-a121-1c5d80b59b9f}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{1c4feeaa-4718-4aa9-859d-94ce25d182ba}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:129:0:{1fc202d4-d401-403c-9834-5b218574bb67}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:128:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 1,
+              "Title": "plan-release-and-account-migration-readiness.md [Preview]",
+              "DocumentMoniker": "C:\\Users\\ADMIN\\.copilot\\plans\\plan-release-and-account-migration-readiness.md",
+              "ToolTip": "C:\\Users\\ADMIN\\.copilot\\plans\\plan-release-and-account-migration-readiness.md [Preview]",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-12-20T09:18:02.448Z",
+              "EditorCaption": " [Preview]"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "SQL_DOMAIN_GROUPS.md",
+              "DocumentMoniker": "F:\\destop\\Attendance Pro Enterprise\\supabase\\SQL_DOMAIN_GROUPS.md",
+              "RelativeDocumentMoniker": "supabase\\SQL_DOMAIN_GROUPS.md",
+              "ToolTip": "F:\\destop\\Attendance Pro Enterprise\\supabase\\SQL_DOMAIN_GROUPS.md",
+              "RelativeToolTip": "supabase\\SQL_DOMAIN_GROUPS.md",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001818|",
+              "WhenOpened": "2026-12-20T09:12:36.507Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 2,
+              "Title": "20261220000000_qr_lifecycle_metadata_guard.sql",
+              "DocumentMoniker": "F:\\destop\\Attendance Pro Enterprise\\supabase\\migrations\\20261220000000_qr_lifecycle_metadata_guard.sql",
+              "RelativeDocumentMoniker": "supabase\\migrations\\20261220000000_qr_lifecycle_metadata_guard.sql",
+              "ToolTip": "F:\\destop\\Attendance Pro Enterprise\\supabase\\migrations\\20261220000000_qr_lifecycle_metadata_guard.sql",
+              "RelativeToolTip": "supabase\\migrations\\20261220000000_qr_lifecycle_metadata_guard.sql",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.000826|",
+              "WhenOpened": "2026-12-20T09:06:40.253Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 3,
+              "Title": ".gitignore",
+              "DocumentMoniker": "F:\\destop\\Attendance Pro Enterprise\\.gitignore",
+              "RelativeDocumentMoniker": ".gitignore",
+              "ToolTip": "F:\\destop\\Attendance Pro Enterprise\\.gitignore",
+              "RelativeToolTip": ".gitignore",
+              "ViewState": "AgIAADQAAAAAAAAAAAAAADQAAAAAAAAAAAAAAA==",
+              "Icon": "00000000-0000-0000-0000-000000000000.000000|iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAF8SURBVDhPjVNLTgJBEG1lwpoFB3GNK9fieA48hD8iwT/ihwgSDAIHgAGXXsEV18CNzL/LquqZdsYM6kteXqcy3fWqpmpNRBgOhyABBEgpAFVKPIMUcYzUyOU\u002BXM/b2qtU3vkSfRjjZTCAMAw1A2LwzdFoBPP5HNqdzuL27n4juibWI\u002BUshBA1DIkhEx9iEorFotgslQqGYbxxAGFEqt1MxmPWJLbLZdZ\u002Bv89q5PMFPiTR6z2zdaxR0fXA0XTBcVywkb4fwHXjRteecIDNQ7UmExVYAdPcxYaqclN46na5WenMKjtlVnTYwcXlVYaDqImW9beD5N/TeGy32QHXm6hZ03ZgiSQHp2fnWQ4oBmJqWSqwAqZpZjt4aLXAD4J0VqyZsmoubfB8H2r1eoaD6NXZ9HcHO\u002BSA3f4AjifXl8rItOETM8ckB9WTWpYD9RdeZ1PWVWAHWXPQaDb59f/w8LiqHeh1pvGkCaP6qB8yXusoxmuNZ7XmII4O9vGuEF86osuDYRkpYQAAAABJRU5ErkJggg==",
+              "WhenOpened": "2026-12-20T09:04:43.345Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 5,
+              "Title": "CompanyAttendanceQrManager.jsx",
+              "DocumentMoniker": "F:\\destop\\Attendance Pro Enterprise\\src\\components\\attendance\\CompanyAttendanceQrManager.jsx",
+              "RelativeDocumentMoniker": "src\\components\\attendance\\CompanyAttendanceQrManager.jsx",
+              "ToolTip": "F:\\destop\\Attendance Pro Enterprise\\src\\components\\attendance\\CompanyAttendanceQrManager.jsx",
+              "RelativeToolTip": "src\\components\\attendance\\CompanyAttendanceQrManager.jsx",
+              "ViewState": "AgIAAOwBAAAAAAAAAAAEwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.003663|",
+              "WhenOpened": "2026-12-20T09:04:43.247Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 4,
+              "Title": "OrganizationPage.jsx",
+              "DocumentMoniker": "F:\\destop\\Attendance Pro Enterprise\\src\\pages\\app\\OrganizationPage.jsx",
+              "RelativeDocumentMoniker": "src\\pages\\app\\OrganizationPage.jsx",
+              "ToolTip": "F:\\destop\\Attendance Pro Enterprise\\src\\pages\\app\\OrganizationPage.jsx",
+              "RelativeToolTip": "src\\pages\\app\\OrganizationPage.jsx",
+              "ViewState": "AgIAAA4GAAAAAAAAAAAnwAAAAAAAAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.003663|",
+              "WhenOpened": "2026-12-20T09:04:42.484Z",
+              "EditorCaption": ""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

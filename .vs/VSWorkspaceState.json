@@ -1,0 +1,12 @@
+{
+  "ExpandedNodes": [
+    "",
+    "\\src",
+    "\\src\\components",
+    "\\src\\components\\attendance",
+    "\\supabase",
+    "\\supabase\\migrations"
+  ],
+  "SelectedNode": "\\supabase\\SQL_DOMAIN_GROUPS.md",
+  "PreviewInSolutionExplorer": false
+}

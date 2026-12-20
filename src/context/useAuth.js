@@ -1,0 +1,1 @@
+import{useContext}from'react';import{AuthContext}from'./AuthStore';export function useAuth(){const _0x357615=useContext(AuthContext);if(!_0x357615)throw new Error('useAuth\x20must\x20be\x20used\x20within\x20AuthProvider');return _0x357615;}

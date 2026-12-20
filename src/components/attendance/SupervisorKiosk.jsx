@@ -172,16 +172,11 @@ export default function SupervisorKiosk({ companyId }) {
       if (data?.error) throw new Error(getKioskAttendanceError(data.error))
       setPin('')
       setEmployeeCode('')
-      if (data?.requires_face) {
+      if (data?.requires_face === true) {
         setConsent(false)
         setPendingAttempt(data)
       } else {
-        setMessage(`${data.employee_name} · ${data.event_type?.replace('_', ' ')} · ${data.site_name || 'Selected site'}`)
-        playConfirmation()
-        resetTimerRef.current = window.setTimeout(() => {
-          clearResult()
-          if (open && entryMode === 'badge') setScannerOpen(true)
-        }, 2200)
+        throw new Error('Face verification is required for every attendance punch.')
       }
     } catch (requestError) {
       setError(requestError.message || 'The attendance punch failed.')

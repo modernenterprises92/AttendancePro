@@ -220,11 +220,11 @@ export default function PublicQrPunchPage() {
         request_id: crypto.randomUUID(),
       })
       setPin('')
-      if (data.requires_face) {
+      if (data.requires_face === true) {
         setConsent(false)
         setPendingAttempt(data)
       } else {
-        setSuccess(data)
+        throw new Error('Face verification is required for every attendance punch.')
       }
     } catch (requestError) {
       setError(getPunchErrorMessage(requestError.message))

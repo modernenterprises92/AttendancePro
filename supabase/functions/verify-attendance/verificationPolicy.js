@@ -1,1 +1,50 @@
-export function evaluateFaceVerification(_0x29d06f,_0x192a9b,_0x4974f1){const _0x4880d4=_0x29d06f['face_match_verified']===!![],_0x108755=_0x29d06f['identity_verified']===!![]&&_0x4880d4,_0x35ae7b=typeof _0x29d06f['subject_id']==='string'&&_0x29d06f['subject_id']['trim']()&&_0x29d06f['subject_id']['trim']()['length']<=0xff?_0x29d06f['subject_id']['trim']():null,_0x22db59=_0x29d06f['liveness_verified']===!![],_0x4d895d=typeof _0x29d06f['confidence']==='number'&&Number['isFinite'](_0x29d06f['confidence'])&&_0x29d06f['confidence']>=0x0&&_0x29d06f['confidence']<=0x1?_0x29d06f['confidence']:null,_0x38cd79=_0x29d06f['verified']===!![]&&_0x4880d4&&_0x108755&&_0x35ae7b===_0x192a9b&&_0x22db59&&_0x4d895d!==null&&_0x4d895d>=_0x4974f1,_0x4ade26=_0x38cd79?undefined:!_0x4880d4?'Provider\x20did\x20not\x20confirm\x20a\x20match\x20against\x20the\x20enrolled\x20face\x20template':!_0x108755?'Provider\x20did\x20not\x20verify\x20the\x20enrolled\x20identity':_0x35ae7b!==_0x192a9b?'Provider\x20returned\x20a\x20different\x20enrolled\x20face\x20template':!_0x22db59?'Liveness\x20check\x20failed':_0x4d895d===null?'Provider\x20returned\x20an\x20invalid\x20confidence\x20score':_0x4d895d<_0x4974f1?'Face\x20match\x20score\x20was\x20below\x20the\x20required\x20threshold':'Provider\x20did\x20not\x20confirm\x20the\x20face\x20match';return{'faceMatchVerified':_0x4880d4,'identityVerified':_0x108755,'subjectId':_0x35ae7b,'livenessVerified':_0x22db59,'confidence':_0x4d895d,'verified':_0x38cd79,'failureReason':_0x4ade26};}
+export function evaluateFaceVerification(payload, expectedSubjectId, minimumConfidence) {
+  const faceMatchVerified = payload?.face_match_verified === true
+  const identityVerified = payload?.identity_verified === true && faceMatchVerified
+  const subjectId = typeof payload?.subject_id === 'string'
+    && payload.subject_id.trim().length > 0
+    && payload.subject_id.trim().length <= 255
+      ? payload.subject_id.trim()
+      : null
+  const livenessVerified = payload?.liveness_verified === true
+  const confidence = typeof payload?.confidence === 'number'
+    && Number.isFinite(payload.confidence)
+    && payload.confidence >= 0
+    && payload.confidence <= 1
+      ? payload.confidence
+      : null
+  const thresholdValid = typeof minimumConfidence === 'number'
+    && Number.isFinite(minimumConfidence)
+    && minimumConfidence >= 0
+    && minimumConfidence <= 1
+  const verified = thresholdValid
+    && payload?.verified === true
+    && faceMatchVerified
+    && identityVerified
+    && subjectId === expectedSubjectId
+    && livenessVerified
+    && confidence !== null
+    && confidence >= minimumConfidence
+
+  let failureReason
+  if (!verified) {
+    if (!faceMatchVerified) failureReason = 'Provider did not confirm a match against the enrolled face template'
+    else if (!identityVerified) failureReason = 'Provider did not verify the enrolled identity'
+    else if (subjectId !== expectedSubjectId) failureReason = 'Provider returned a different enrolled face template'
+    else if (!livenessVerified) failureReason = 'Liveness check failed'
+    else if (confidence === null) failureReason = 'Provider returned an invalid confidence score'
+    else if (!thresholdValid) failureReason = 'Face verification threshold is invalid'
+    else if (confidence < minimumConfidence) failureReason = 'Face match score was below the required threshold'
+    else failureReason = 'Provider did not confirm the face match'
+  }
+
+  return {
+    faceMatchVerified,
+    identityVerified,
+    subjectId,
+    livenessVerified,
+    confidence,
+    verified,
+    failureReason,
+  }
+}

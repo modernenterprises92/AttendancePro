@@ -556,6 +556,12 @@ Deno.serve(async (request) => {
           site_name: result.site_name,
         }, 200, corsHeaders)
       }
+      if (result.requires_face !== true) {
+        return jsonResponse({
+          error: 'Face verification is required for every attendance punch. The employee or company policy is not eligible for face-free attendance.',
+          code: 'FACE_VERIFICATION_REQUIRED',
+        }, 409, corsHeaders)
+      }
       const finalized = await admin.rpc('finalize_zero_login_attendance_attempt', {
         p_attempt_id: result.attempt_id,
       })

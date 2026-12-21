@@ -1,6 +1,9 @@
 export function evaluateFaceVerification(payload, expectedSubjectId, minimumConfidence) {
   const faceMatchVerified = payload?.face_match_verified === true
   const identityVerified = payload?.identity_verified === true && faceMatchVerified
+  const matched = typeof payload?.matched === 'boolean'
+    ? payload.matched
+    : faceMatchVerified
   const subjectId = typeof payload?.subject_id === 'string'
     && payload.subject_id.trim().length > 0
     && payload.subject_id.trim().length <= 255
@@ -13,6 +16,10 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     && payload.confidence <= 1
       ? payload.confidence
       : null
+  const score = typeof payload?.score === 'number'
+    && Number.isFinite(payload.score)
+      ? payload.score
+      : confidence
   const thresholdValid = typeof minimumConfidence === 'number'
     && Number.isFinite(minimumConfidence)
     && minimumConfidence >= 0
@@ -40,6 +47,8 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
 
   return {
     faceMatchVerified,
+    matched,
+    score,
     identityVerified,
     subjectId,
     livenessVerified,

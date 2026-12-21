@@ -169,5 +169,6 @@ export async function callFaceProvider(
     throw new FaceProviderError('Face provider response is missing a valid request ID')
   }
 
+  result.provider_http_status = response.status
   return result
 }

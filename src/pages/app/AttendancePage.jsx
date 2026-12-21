@@ -1377,7 +1377,7 @@ export default function AttendancePage() {
         const verificationErrorMessage = await getSupabaseFunctionErrorMessage(verification.error)
         throw new Error(`${verificationErrorMessage} The attempt is not recorded; retry verification or start a fresh attempt.`)
       }
-      if (verification.data?.verification_status !== 'VERIFIED') {
+      if (verification.data?.verified !== true || verification.data?.verification_status !== 'VERIFIED') {
         const cleanupError = await cleanupSelfieUpload(storagePath, pendingAttempt.id)
         const failureReason = typeof verification.data?.failure_reason === 'string'
           ? `${verification.data.failure_reason}. `

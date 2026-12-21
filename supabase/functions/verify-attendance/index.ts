@@ -391,6 +391,7 @@ Deno.serve(async (request) => {
         liveness_verified: verification.liveness_verified,
         confidence: verification.confidence,
         minimum_confidence_used: verification.minimum_confidence_used,
+        verified: verification.verification_status === 'VERIFIED',
         request_id: verification.provider_request_id,
       }, 200, corsHeaders)
     }
@@ -502,6 +503,8 @@ Deno.serve(async (request) => {
     )
     const {
       faceMatchVerified,
+      matched,
+      score,
       identityVerified,
       subjectId,
       livenessVerified,
@@ -509,6 +512,25 @@ Deno.serve(async (request) => {
       verified,
       failureReason,
     } = faceVerificationResult
+    const providerHttpStatus = typeof providerPayload.provider_http_status === 'number'
+      ? providerPayload.provider_http_status
+      : null
+    const enrolledTemplatePresent = employee.biometric_enrollment_status === 'ACTIVE'
+      && Boolean(employee.biometric_consent_at)
+      && !employee.biometric_consent_revoked_at
+      && !employee.biometric_deletion_pending
+      && typeof employee.biometric_subject_id === 'string'
+      && employee.biometric_subject_id.length > 0
+    console.log(JSON.stringify({
+      event: 'verify-attendance-result',
+      employee_id: employee.id,
+      enrolled_template_present: enrolledTemplatePresent,
+      provider_http_status: providerHttpStatus,
+      matched,
+      score,
+      confidence,
+      verified,
+    }))
     const providerModel = typeof providerPayload.model === 'string' ? providerPayload.model.slice(0, 100) : null
     const requestId = typeof providerPayload.request_id === 'string' ? providerPayload.request_id : null
     const completionStatus = await completeAttempt(verified ? 'VERIFIED' : 'FAILED', {
@@ -541,6 +563,11 @@ Deno.serve(async (request) => {
       liveness_verified: livenessVerified,
       confidence,
       minimum_confidence_used: providerConfig.minimumConfidence,
+      verified,
+      matched,
+      score,
+      enrolled_template_present: enrolledTemplatePresent,
+      provider_http_status: providerHttpStatus,
       request_id: requestId,
       failure_reason: verified ? null : failureReason,
     }, 200, corsHeaders)

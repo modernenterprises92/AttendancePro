@@ -171,6 +171,7 @@ async function callFaceProvider(
     throw new FaceProviderError('Face provider response is missing a valid request ID')
   }
 
+  result.provider_http_status = response.status
   return result
 }
 
@@ -752,6 +753,25 @@ Deno.serve(async (request) => {
         employee.biometric_subject_id,
         providerConfig.minimumConfidence,
       )
+      const providerHttpStatus = typeof providerPayload.provider_http_status === 'number'
+        ? providerPayload.provider_http_status
+        : null
+      const matched = typeof providerPayload.matched === 'boolean'
+        ? providerPayload.matched
+        : providerPayload.face_match_verified === true
+      const score = typeof providerPayload.score === 'number' && Number.isFinite(providerPayload.score)
+        ? providerPayload.score
+        : null
+      console.log(JSON.stringify({
+        event: 'web-qr-punch-face-result',
+        employee_id: employee.id,
+        enrolled_template_present: true,
+        provider_http_status: providerHttpStatus,
+        matched,
+        score,
+        confidence: result.confidence,
+        verified: result.verified,
+      }))
       const providerModel = typeof providerPayload.model === 'string' ? providerPayload.model.slice(0, 100) : null
       const requestId = typeof providerPayload.request_id === 'string' ? providerPayload.request_id : null
       const { data: completionStatus, error: completionError } = await admin.rpc(
@@ -784,7 +804,7 @@ Deno.serve(async (request) => {
         },
       )
       if (completionError) throw completionError
-      if (completionStatus !== 'VERIFIED') {
+      if (result.verified !== true || completionStatus !== 'VERIFIED') {
         return jsonResponse({
           error: 'Face identity or liveness could not be verified. No attendance punch was recorded.',
         }, 422, corsHeaders)

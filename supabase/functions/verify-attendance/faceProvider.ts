@@ -58,7 +58,11 @@ async function verifyResponseSignature(secret: string, rawBody: Uint8Array, sign
     false,
     ['sign'],
   )
-  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, rawBody))
+  const digestInput = rawBody.buffer.slice(
+    rawBody.byteOffset,
+    rawBody.byteOffset + rawBody.byteLength,
+  ) as ArrayBuffer
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, digestInput))
   if (!constantTimeEqual(toHex(digest), provided)) {
     throw new FaceProviderError('Face provider response signature did not verify')
   }

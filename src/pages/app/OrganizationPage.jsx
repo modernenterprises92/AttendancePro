@@ -1783,16 +1783,29 @@ export default function OrganizationPage() {
               <button type="button" aria-label="Close face enrollment" onClick={closeEnrollmentModal} disabled={enrollmentBusy} className="shrink-0 rounded-md border border-slate-700 px-3 py-2 text-sm">✕</button>
             </div>
             {enrollmentCameraOpen && (
-              <video
-                ref={enrollmentVideoRef}
-                autoPlay
-                muted
-                playsInline
-                onLoadedMetadata={() => setEnrollmentCameraReady(true)}
-                className="mt-4 max-h-80 w-full rounded-lg bg-black object-contain"
-              />
+              <div className="relative mt-4 overflow-hidden rounded-lg bg-black">
+                <video
+                  ref={enrollmentVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  onLoadedMetadata={() => setEnrollmentCameraReady(true)}
+                  className="max-h-80 w-full rounded-lg bg-black object-contain"
+                />
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <div className="h-[72%] w-[58%] rounded-[50%] border-2 border-cyan-300 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
+                </div>
+                <p className="absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-950/80 px-3 py-1 text-xs text-cyan-100">
+                  Center one face inside the oval, face forward, and add bright lighting
+                </p>
+              </div>
             )}
             {enrollmentPreview && <img src={enrollmentPreview} alt="Face enrollment preview" className="mt-4 max-h-80 w-full rounded-lg bg-slate-950 object-contain" />}
+            {enrollmentError && (
+              <div role="alert" className="mt-4 rounded-lg border border-rose-500/50 bg-rose-950/40 px-3 py-2 text-sm text-rose-200">
+                {enrollmentError}
+              </div>
+            )}
             <div className="mt-4 flex flex-wrap gap-3">
               <button type="button" onClick={openEnrollmentCamera} disabled={enrollmentBusy || enrollmentCameraOpen} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Open Camera</button>
               {enrollmentCameraOpen && (

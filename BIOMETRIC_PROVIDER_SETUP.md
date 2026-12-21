@@ -91,6 +91,9 @@ Kamyaab response body:
   "enrolled": true,
   "subject_id": "opaque-provider-subject",
   "liveness_verified": true,
+  "face_count": 1,
+  "matched": true,
+  "score": 0.96,
   "confidence": 0.96,
   "model": "provider-model-version"
 }
@@ -126,6 +129,9 @@ Match kamyaab ho to response body:
   "identity_verified": true,
   "subject_id": "same-opaque-provider-subject-as-enrollment",
   "liveness_verified": true,
+  "face_count": 1,
+  "matched": true,
+  "score": 0.96,
   "confidence": 0.96,
   "model": "provider-model-version"
 }

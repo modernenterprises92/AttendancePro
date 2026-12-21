@@ -152,7 +152,8 @@ Deno.serve(async (request) => {
     const providerConfig = getFaceProviderConfig()
     const retryDelete = body.action === 'retry_delete'
     const employeeId = body.employee_id
-    const targetedAction = ['enroll', 'withdraw', 'retry_delete'].includes(body.action)
+    const targetedAction = typeof body.action === 'string'
+      && ['enroll', 'withdraw', 'retry_delete'].includes(body.action)
     if (employeeId !== undefined && (
       typeof employeeId !== 'string' || !uuidPattern.test(employeeId) || !targetedAction
     )) {
@@ -358,7 +359,11 @@ Deno.serve(async (request) => {
       }
 
       const imagePath = `${companyId}/enrollment/${employee.id}/${crypto.randomUUID()}.jpg`
-      const imageBlob = new Blob([imageBytes], { type: 'image/jpeg' })
+      const imageArrayBuffer = imageBytes.buffer.slice(
+        imageBytes.byteOffset,
+        imageBytes.byteOffset + imageBytes.byteLength,
+      ) as ArrayBuffer
+      const imageBlob = new Blob([imageArrayBuffer], { type: 'image/jpeg' })
       const uploaded = await admin.storage
         .from('attendance-verifications')
         .upload(imagePath, imageBlob, { contentType: 'image/jpeg', upsert: false })
@@ -386,18 +391,96 @@ Deno.serve(async (request) => {
           challengeId,
         )
         const subjectId = typeof providerResult.subject_id === 'string' ? providerResult.subject_id.trim() : ''
-        const confidence = providerResult.confidence
-        if (
-          providerResult.enrolled !== true ||
-          providerResult.liveness_verified !== true ||
-          !subjectId ||
-          subjectId.length > 255 ||
-          typeof confidence !== 'number' ||
-          !Number.isFinite(confidence) ||
-          confidence < providerConfig.minimumConfidence ||
-          confidence > 1
-        ) {
-          throw new FaceProviderError('Provider did not verify live enrollment above the configured confidence threshold')
+        const faceCountValue = providerResult.face_count
+          ?? providerResult.detected_faces
+          ?? providerResult.faces_count
+          ?? (Array.isArray(providerResult.faces) ? providerResult.faces.length : undefined)
+        const faceCount = typeof faceCountValue === 'number'
+          ? faceCountValue
+          : typeof faceCountValue === 'string' && /^\d+$/.test(faceCountValue.trim())
+            ? Number(faceCountValue)
+            : null
+        const rawConfidenceCandidates = [
+          providerResult.confidence,
+          providerResult.score,
+          providerResult.similarity,
+        ]
+        const rawConfidence = rawConfidenceCandidates.find((value) =>
+          typeof value === 'number' && Number.isFinite(value)
+        )
+        const normalizedConfidence = typeof rawConfidence === 'number'
+          ? rawConfidence > 1 && rawConfidence <= 100
+            ? rawConfidence / 100
+            : rawConfidence >= 0 && rawConfidence <= 1
+              ? rawConfidence
+              : null
+          : null
+        const providerStatus = typeof providerResult.provider_http_status === 'number'
+          ? providerResult.provider_http_status
+          : null
+        const qualityCandidates = [
+          providerResult.quality,
+          providerResult.image_quality,
+          providerResult.quality_score,
+        ]
+        const rawQuality = qualityCandidates.find((value) =>
+          typeof value === 'number' && Number.isFinite(value)
+        )
+        const normalizedQuality = typeof rawQuality === 'number'
+          ? rawQuality > 1 && rawQuality <= 100
+            ? rawQuality / 100
+            : rawQuality >= 0 && rawQuality <= 1
+              ? rawQuality
+              : null
+          : null
+        const lowQuality = providerResult.low_quality === true
+          || providerResult.is_blurry === true
+          || (normalizedQuality !== null && normalizedQuality < 0.6)
+        console.log(JSON.stringify({
+          event: 'face-enrollment-provider-result',
+          mode: 'enrollment',
+          company_id: companyId,
+          employee_id: employee.id,
+          provider_status: providerStatus,
+          face_count: typeof faceCount === 'number' ? faceCount : null,
+          raw_confidence: typeof rawConfidence === 'number' ? rawConfidence : null,
+          normalized_confidence: normalizedConfidence,
+          raw_quality: typeof rawQuality === 'number' ? rawQuality : null,
+          normalized_quality: normalizedQuality,
+          low_quality: lowQuality,
+          enrolled_template_present: Boolean(subjectId),
+          liveness_verified: providerResult.liveness_verified === true,
+          enrollment_confirmed: providerResult.enrolled === true,
+        }))
+        if (providerStatus !== null && (providerStatus < 200 || providerStatus > 299)) {
+          throw new FaceProviderError('Face provider returned a non-success HTTP status')
+        }
+        if (providerResult.enrolled !== true) {
+          throw new FaceProviderError('Provider did not confirm live face enrollment')
+        }
+        if (typeof faceCount !== 'number' || !Number.isInteger(faceCount) || faceCount !== 1) {
+          throw new FaceProviderError(
+            faceCount === null
+              ? 'NO_FACE_DETECTED: Provider response is missing face_count'
+              : faceCount === 0
+                ? 'NO_FACE_DETECTED'
+                : 'NO_FACE_DETECTED: Provider detected multiple faces',
+          )
+        }
+        if (lowQuality) {
+          throw new FaceProviderError('LOW_QUALITY: Move closer, improve lighting, and remove blur')
+        }
+        if (providerResult.liveness_verified !== true) {
+          throw new FaceProviderError('Provider did not verify liveness')
+        }
+        if (!subjectId || subjectId.length > 255) {
+          throw new FaceProviderError('Provider returned an invalid or missing subject template')
+        }
+        if (normalizedConfidence === null) {
+          throw new FaceProviderError('LOW_CONFIDENCE: Provider returned an invalid confidence or similarity score')
+        }
+        if (normalizedConfidence < providerConfig.minimumConfidence) {
+          throw new FaceProviderError(`LOW_CONFIDENCE: Provider score ${normalizedConfidence.toFixed(3)} is below the configured threshold ${providerConfig.minimumConfidence.toFixed(3)}`)
         }
         if (employee.biometric_subject_id && subjectId !== employee.biometric_subject_id) {
           const deleteChallengeId = crypto.randomUUID()
@@ -463,7 +546,7 @@ Deno.serve(async (request) => {
             enrollment_status: 'ACTIVE',
             provider_request_id: providerResult.request_id,
             consent_at: consentAt,
-            confidence,
+            confidence: normalizedConfidence,
             liveness_verified: true,
           },
         })

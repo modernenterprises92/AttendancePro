@@ -167,6 +167,19 @@ begin
     and confidence >= minimum_confidence_used
     and provider_request_id is not null
     and challenge_id is not null
+    and coalesce((provider_payload->>'verified')::boolean, false) is true
+    and coalesce((provider_payload->>'face_match_verified')::boolean, false) is true
+    and coalesce((provider_payload->>'identity_verified')::boolean, false) is true
+    and coalesce((provider_payload->>'liveness_verified')::boolean, false) is true
+    and coalesce((provider_payload->>'matched')::boolean, false) is true
+    and coalesce((provider_payload->>'face_count')::integer, 0) = 1
+    and provider_payload->>'subject_id' = (
+      select biometric_subject_id
+      from public.employees
+      where id = v_attempt.employee_id
+        and company_id = v_attempt.company_id
+    )
+    and coalesce((provider_payload->>'provider_http_status')::integer, 0) between 200 and 299
   for update;
   if not found then
     raise exception 'The zero-login punch is missing verified provider evidence';

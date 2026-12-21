@@ -493,6 +493,15 @@ function classifyAttendanceFailure(error: unknown) {
   return { code: 'ATTENDANCE_TEMPORARY_FAILURE', status: 500, message: 'ATTENDANCE_TEMPORARY_FAILURE' }
 }
 
+function safePostgresError(error: unknown) {
+  return {
+    code: getErrorField(error, 'code') || null,
+    message: getErrorField(error, 'message') || null,
+    details: getErrorField(error, 'details') || null,
+    hint: getErrorField(error, 'hint') || null,
+  }
+}
+
 function logAttendanceFailure(
   error: unknown,
   action: string,
@@ -500,15 +509,13 @@ function logAttendanceFailure(
   failureCode: string,
   rpcName: string,
 ) {
+  const postgres = safePostgresError(error)
   console.error('Zero-login attendance request failed', {
     request_id: requestId,
     action,
     rpc_name: rpcName || null,
     failure_code: failureCode,
-    upstream_code: getErrorField(error, 'code') || null,
-    postgres_message: getErrorField(error, 'message') || null,
-    postgres_details: getErrorField(error, 'details') || null,
-    postgres_hint: getErrorField(error, 'hint') || null,
+    ...postgres,
   })
 }
 
@@ -881,11 +888,15 @@ Deno.serve(async (request) => {
             identity_verified: result.identityVerified,
             subject_id: result.subjectId,
             liveness_verified: result.livenessVerified,
+            face_count: result.faceCount,
+            matched: result.matched,
+            score: result.score,
             confidence: result.confidence,
             request_id: requestId,
             model: providerModel,
             challenge_id: providerPayload.challenge_id,
             issued_at: providerPayload.issued_at,
+            provider_http_status: 200,
           },
           p_failure_reason: result.failureReason ?? null,
         },

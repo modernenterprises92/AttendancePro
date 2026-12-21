@@ -246,6 +246,18 @@ export default function OrganizationPage() {
     if (enrollmentPreview) URL.revokeObjectURL(enrollmentPreview)
   }, [enrollmentPreview])
 
+  function enrollmentLightingCheck(context, width, height) {
+    if (!context) return true
+    const pixels = context.getImageData(0, 0, width, height).data
+    let luminanceTotal = 0
+    let sampleCount = 0
+    for (let index = 0; index < pixels.length; index += 64) {
+      luminanceTotal += (pixels[index] * 0.299) + (pixels[index + 1] * 0.587) + (pixels[index + 2] * 0.114)
+      sampleCount += 1
+    }
+    return sampleCount === 0 || (luminanceTotal / sampleCount) >= 42
+  }
+
   async function setEnrollmentImage(file) {
     if (!file || !file.type.startsWith('image/')) {
       setEnrollmentError('Choose an image file to enroll.')
@@ -267,6 +279,9 @@ export default function OrganizationPage() {
       const context = canvas.getContext('2d')
       if (!context) throw new Error('Unable to prepare the enrollment image.')
       context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      if (!enrollmentLightingCheck(context, canvas.width, canvas.height)) {
+        throw new Error('LOW_LIGHTING: Improve lighting and keep the face clearly visible before retrying.')
+      }
       let quality = 0.82
       let blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
       while (blob && blob.size > 1_500_000 && quality > 0.58) {
@@ -329,6 +344,10 @@ export default function OrganizationPage() {
       return
     }
     context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    if (!enrollmentLightingCheck(context, canvas.width, canvas.height)) {
+      setEnrollmentError('LOW_LIGHTING: Improve lighting and keep one face inside the oval before capturing.')
+      return
+    }
     let quality = 0.82
     let blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
     while (blob && blob.size > 1_500_000 && quality > 0.58) {
@@ -1217,11 +1236,11 @@ export default function OrganizationPage() {
         </div>
         )}
 
-        {(error || success || enrollmentError) && (
+        {(error || success || (enrollmentError && !enrollmentTarget)) && (
           <CenteredMessageDialog
             message={error || success || enrollmentError}
-            title={error || enrollmentError ? 'Organization message' : 'Organization update'}
-            variant={error || enrollmentError ? 'error' : 'success'}
+            title={error || (enrollmentError && !enrollmentTarget) ? 'Organization message' : 'Organization update'}
+            variant={error || (enrollmentError && !enrollmentTarget) ? 'error' : 'success'}
             onClose={() => {
               setError('')
               setSuccess('')

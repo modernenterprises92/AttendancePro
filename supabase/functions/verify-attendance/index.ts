@@ -521,6 +521,7 @@ Deno.serve(async (request) => {
     const {
       faceMatchVerified,
       matched,
+      faceCount,
       score,
       identityVerified,
       subjectId,
@@ -539,8 +540,12 @@ Deno.serve(async (request) => {
       company_id: companyId,
       attempt_id: attempt.id,
       has_template: enrolledTemplatePresent,
-      face_count: typeof providerPayload.face_count === 'number' ? providerPayload.face_count : null,
+      face_count: faceCount,
       provider_status: providerHttpStatus,
+      provider_response_top_keys: Array.isArray(providerPayload.provider_response_top_keys)
+        ? providerPayload.provider_response_top_keys
+        : [],
+      provider_response_nested_keys: providerPayload.provider_response_nested_keys ?? {},
       matched,
       score,
       exempted: false,
@@ -562,7 +567,7 @@ Deno.serve(async (request) => {
         identity_verified: identityVerified,
         subject_id: subjectId,
         liveness_verified: livenessVerified,
-        face_count: typeof providerPayload.face_count === 'number' ? providerPayload.face_count : null,
+        face_count: faceCount,
         matched,
         score,
         confidence,

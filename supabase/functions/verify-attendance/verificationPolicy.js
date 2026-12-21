@@ -4,10 +4,22 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
   const matched = payload?.matched === true
     || payload?.match === true
     || faceMatchVerified
+  const dataPayload = payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : {}
+  const resultPayload = payload?.result && typeof payload.result === 'object' && !Array.isArray(payload.result) ? payload.result : {}
+  const detections = [payload?.detections, dataPayload.detections, resultPayload.detections].find((value) => Array.isArray(value))
   const faceCountValue = payload?.face_count
+    ?? payload?.faceCount
     ?? payload?.detected_faces
+    ?? payload?.faces_detected
     ?? payload?.faces_count
     ?? (Array.isArray(payload?.faces) ? payload.faces.length : undefined)
+    ?? dataPayload.face_count
+    ?? dataPayload.faceCount
+    ?? dataPayload.faces_detected
+    ?? resultPayload.face_count
+    ?? resultPayload.faceCount
+    ?? resultPayload.faces_detected
+    ?? (Array.isArray(detections) ? detections.length : undefined)
   const faceCount = typeof faceCountValue === 'number'
     && Number.isInteger(faceCountValue)
     && faceCountValue >= 0

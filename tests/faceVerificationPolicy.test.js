@@ -49,6 +49,11 @@ test('accepts one face from supported face-count aliases', () => {
     { face_count: undefined, detected_faces: 1 },
     { face_count: undefined, faces_count: '1' },
     { face_count: undefined, faces: [{ box: [1, 2, 3, 4] }] },
+    { face_count: undefined, faceCount: 1 },
+    { face_count: undefined, faces_detected: 1 },
+    { face_count: undefined, detections: [{}] },
+    { face_count: undefined, data: { face_count: 1 } },
+    { face_count: undefined, result: { face_count: '1' } },
   ]) {
     const result = evaluateFaceVerification(
       { ...validPayload, ...patch },

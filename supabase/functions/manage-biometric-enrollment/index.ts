@@ -391,10 +391,30 @@ Deno.serve(async (request) => {
           challengeId,
         )
         const subjectId = typeof providerResult.subject_id === 'string' ? providerResult.subject_id.trim() : ''
+        const dataPayload = providerResult.data && typeof providerResult.data === 'object' && !Array.isArray(providerResult.data)
+          ? providerResult.data as Record<string, unknown>
+          : {}
+        const resultPayload = providerResult.result && typeof providerResult.result === 'object' && !Array.isArray(providerResult.result)
+          ? providerResult.result as Record<string, unknown>
+          : {}
+        const detections = [
+          providerResult.detections,
+          dataPayload.detections,
+          resultPayload.detections,
+        ].find((value) => Array.isArray(value))
         const faceCountValue = providerResult.face_count
+          ?? providerResult.faceCount
           ?? providerResult.detected_faces
+          ?? providerResult.faces_detected
           ?? providerResult.faces_count
           ?? (Array.isArray(providerResult.faces) ? providerResult.faces.length : undefined)
+          ?? dataPayload.face_count
+          ?? dataPayload.faceCount
+          ?? dataPayload.faces_detected
+          ?? resultPayload.face_count
+          ?? resultPayload.faceCount
+          ?? resultPayload.faces_detected
+          ?? (Array.isArray(detections) ? detections.length : undefined)
         const faceCount = typeof faceCountValue === 'number'
           ? faceCountValue
           : typeof faceCountValue === 'string' && /^\d+$/.test(faceCountValue.trim())
@@ -442,6 +462,10 @@ Deno.serve(async (request) => {
           company_id: companyId,
           employee_id: employee.id,
           provider_status: providerStatus,
+          provider_response_top_keys: Array.isArray(providerResult.provider_response_top_keys)
+            ? providerResult.provider_response_top_keys
+            : [],
+          provider_response_nested_keys: providerResult.provider_response_nested_keys ?? {},
           face_count: typeof faceCount === 'number' ? faceCount : null,
           raw_confidence: typeof rawConfidence === 'number' ? rawConfidence : null,
           normalized_confidence: normalizedConfidence,

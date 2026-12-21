@@ -189,10 +189,22 @@ function evaluateFaceVerification(
   const matched = payload.matched === true
     || payload.match === true
     || payload.face_match_verified === true
+  const dataPayload = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data as Record<string, unknown> : {}
+  const resultPayload = payload.result && typeof payload.result === 'object' && !Array.isArray(payload.result) ? payload.result as Record<string, unknown> : {}
+  const detections = [payload.detections, dataPayload.detections, resultPayload.detections].find((value) => Array.isArray(value))
   const faceCountValue = payload.face_count
+    ?? payload.faceCount
     ?? payload.detected_faces
+    ?? payload.faces_detected
     ?? payload.faces_count
     ?? (Array.isArray(payload.faces) ? payload.faces.length : undefined)
+    ?? dataPayload.face_count
+    ?? dataPayload.faceCount
+    ?? dataPayload.faces_detected
+    ?? resultPayload.face_count
+    ?? resultPayload.faceCount
+    ?? resultPayload.faces_detected
+    ?? (Array.isArray(detections) ? detections.length : undefined)
   const faceCount = typeof faceCountValue === 'number'
     && Number.isInteger(faceCountValue)
     && faceCountValue >= 0
@@ -823,6 +835,10 @@ Deno.serve(async (request) => {
         has_template: true,
         face_count: faceCount,
         provider_status: providerHttpStatus,
+        provider_response_top_keys: Array.isArray(providerPayload.provider_response_top_keys)
+          ? providerPayload.provider_response_top_keys
+          : [],
+        provider_response_nested_keys: providerPayload.provider_response_nested_keys ?? {},
         matched,
         score,
         exempted: false,

@@ -174,5 +174,14 @@ export async function callFaceProvider(
   }
 
   result.provider_http_status = response.status
+  result.provider_response_top_keys = Object.keys(result).sort()
+  const nestedKeys: Record<string, string[]> = {}
+  for (const key of ['data', 'result']) {
+    const nested = result[key]
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      nestedKeys[key] = Object.keys(nested as Record<string, unknown>).sort()
+    }
+  }
+  result.provider_response_nested_keys = nestedKeys
   return result
 }

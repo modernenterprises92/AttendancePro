@@ -40,7 +40,12 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     if (value <= 100) return value / 100
     return null
   }
-  const confidence = normalizeMetric(payload?.confidence)
+  const confidence = normalizeMetric(
+    payload?.normalized_confidence
+    ?? payload?.confidence
+    ?? dataPayload.normalized_confidence
+    ?? dataPayload.confidence
+  )
   const rawScore = typeof payload?.score === 'number' && Number.isFinite(payload.score)
     ? payload.score
     : typeof payload?.similarity === 'number' && Number.isFinite(payload.similarity)
@@ -60,6 +65,7 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
   const providerStatusOk = providerStatus !== null
     && providerStatus >= 200
     && providerStatus <= 299
+  const providerStatusAcceptable = providerStatus === null || providerStatusOk
   const scoreValid = effectiveScore !== null
   const thresholdValid = typeof minimumConfidence === 'number'
     && Number.isFinite(minimumConfidence)
@@ -70,12 +76,12 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     && expectedSubjectId.trim().length <= 255
   const verified = thresholdValid
     && enrolledTemplatePresent
-    && providerStatusOk
+    && providerStatusAcceptable
     && payload?.verified === true
     && matched
     && faceMatchVerified
     && identityVerified
-    && oneFacePresent
+    && (faceCount === null || oneFacePresent)
     && subjectId === expectedSubjectId
     && livenessVerified
     && confidence !== null
@@ -86,11 +92,11 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
   let failureReason
   if (!verified) {
     if (!enrolledTemplatePresent) failureReason = 'Active enrolled face template is required'
-    else if (!providerStatusOk) failureReason = 'Face provider did not return a successful HTTP 2xx response'
-    else if (!faceCount || faceCount < 1) failureReason = 'NO_FACE_DETECTED'
-    else if (faceCount !== 1) failureReason = 'Ambiguous image: exactly one face is required'
-    else if (!matched) failureReason = 'Provider returned a missing or ambiguous face match'
+    else if (!providerStatusAcceptable) failureReason = 'Face provider did not return a successful HTTP 2xx response'
+    else if (faceCount === 0) failureReason = 'NO_FACE_DETECTED'
+    else if (faceCount !== null && faceCount !== 1) failureReason = 'Ambiguous image: exactly one face is required'
     else if (!faceMatchVerified) failureReason = 'Provider did not confirm a match against the enrolled face template'
+    else if (!matched) failureReason = 'Provider returned a missing or ambiguous face match'
     else if (!identityVerified) failureReason = 'Provider did not verify the enrolled identity'
     else if (subjectId !== expectedSubjectId) failureReason = 'Provider returned a different enrolled face template'
     else if (!livenessVerified) failureReason = 'Liveness check failed'

@@ -60,11 +60,7 @@ async function verifyResponseSignature(secret: string, rawBody: Uint8Array, sign
     false,
     ['sign'],
   )
-  const digestInput = rawBody.buffer.slice(
-    rawBody.byteOffset,
-    rawBody.byteOffset + rawBody.byteLength,
-  ) as ArrayBuffer
-  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, digestInput))
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, rawBody))
   if (!constantTimeEqual(toHex(digest), provided)) {
     throw new FaceProviderError('Face provider response signature did not verify')
   }
@@ -175,7 +171,6 @@ async function callFaceProvider(
     throw new FaceProviderError('Face provider response is missing a valid request ID')
   }
 
-  result.provider_http_status = response.status
   return result
 }
 
@@ -186,83 +181,29 @@ function evaluateFaceVerification(
 ) {
   const faceMatchVerified = payload.face_match_verified === true
   const identityVerified = payload.identity_verified === true && faceMatchVerified
-  const matched = payload.matched === true
-    || payload.match === true
-    || payload.face_match_verified === true
-  const dataPayload = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data as Record<string, unknown> : {}
-  const resultPayload = payload.result && typeof payload.result === 'object' && !Array.isArray(payload.result) ? payload.result as Record<string, unknown> : {}
-  const detections = [payload.detections, dataPayload.detections, resultPayload.detections].find((value) => Array.isArray(value))
-  const faceCountValue = payload.face_count
-    ?? payload.faceCount
-    ?? payload.detected_faces
-    ?? payload.faces_detected
-    ?? payload.faces_count
-    ?? (Array.isArray(payload.faces) ? payload.faces.length : undefined)
-    ?? dataPayload.face_count
-    ?? dataPayload.faceCount
-    ?? dataPayload.faces_detected
-    ?? resultPayload.face_count
-    ?? resultPayload.faceCount
-    ?? resultPayload.faces_detected
-    ?? (Array.isArray(detections) ? detections.length : undefined)
-  const faceCount = typeof faceCountValue === 'number'
-    && Number.isInteger(faceCountValue)
-    && faceCountValue >= 0
-      ? faceCountValue
-      : typeof faceCountValue === 'string' && /^\d+$/.test(faceCountValue.trim())
-        ? Number(faceCountValue)
-        : null
-  const providerStatus = typeof payload.provider_http_status === 'number'
-    ? payload.provider_http_status
-    : null
-  const providerStatusOk = providerStatus !== null && providerStatus >= 200 && providerStatus <= 299
   const subjectId = typeof payload.subject_id === 'string'
     && payload.subject_id.trim()
     && payload.subject_id.trim().length <= 255
     ? payload.subject_id.trim()
     : null
   const livenessVerified = payload.liveness_verified === true
-  const normalizeMetric = (value: unknown) => {
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
-    if (value <= 1) return value
-    if (value <= 100) return value / 100
-    return null
-  }
-  const confidence = normalizeMetric(payload.confidence)
-  const rawScore = typeof payload.score === 'number'
-    ? payload.score
-    : typeof payload.similarity === 'number'
-      ? payload.similarity
-      : null
-  const score = normalizeMetric(rawScore) ?? confidence
-  const enrolledTemplatePresent = typeof expectedSubjectId === 'string'
-    && expectedSubjectId.trim().length > 0
-    && expectedSubjectId.trim().length <= 255
-  const verified = providerStatusOk
-    && enrolledTemplatePresent
-    && payload.verified === true
-    && matched
+  const confidence = typeof payload.confidence === 'number'
+    && Number.isFinite(payload.confidence)
+    && payload.confidence >= 0
+    && payload.confidence <= 1
+    ? payload.confidence
+    : null
+  const verified = payload.verified === true
     && faceMatchVerified
     && identityVerified
-    && faceCount === 1
     && subjectId === expectedSubjectId
     && livenessVerified
     && confidence !== null
-    && score !== null
-    && score >= minimumConfidence
     && confidence >= minimumConfidence
   const failureReason = verified
     ? undefined
-    : !enrolledTemplatePresent
-      ? 'Active enrolled face template is required'
-    : !providerStatusOk
-      ? 'Face provider did not return a successful HTTP 2xx response'
-      : faceCount !== 1
-        ? faceCount === 0 ? 'NO_FACE_DETECTED' : 'Ambiguous image: exactly one face is required'
-        : !matched
-          ? 'Provider returned a missing or ambiguous face match'
-        : !faceMatchVerified
-          ? 'Provider did not confirm a match against the enrolled face template'
+    : !faceMatchVerified
+      ? 'Provider did not confirm a match against the enrolled face template'
       : !identityVerified
         ? 'Provider did not verify the enrolled identity'
         : subjectId !== expectedSubjectId
@@ -277,9 +218,6 @@ function evaluateFaceVerification(
 
   return {
     faceMatchVerified,
-    matched,
-    faceCount,
-    score,
     identityVerified,
     subjectId,
     livenessVerified,
@@ -618,12 +556,6 @@ Deno.serve(async (request) => {
           site_name: result.site_name,
         }, 200, corsHeaders)
       }
-      if (result.requires_face !== true) {
-        return jsonResponse({
-          error: 'Face verification is required for every attendance punch. The employee or company policy is not eligible for face-free attendance.',
-          code: 'FACE_VERIFICATION_REQUIRED',
-        }, 409, corsHeaders)
-      }
       const finalized = await admin.rpc('finalize_zero_login_attendance_attempt', {
         p_attempt_id: result.attempt_id,
       })
@@ -692,13 +624,11 @@ Deno.serve(async (request) => {
         !employee ||
         employee.employment_status !== 'ACTIVE' ||
         employee.attendance_face_verification_required !== true ||
-        (
-          employee.biometric_enrollment_status !== 'ACTIVE' ||
-          !employee.biometric_consent_at ||
-          employee.biometric_consent_revoked_at ||
-          employee.biometric_deletion_pending ||
-          !employee.biometric_subject_id
-        )
+        employee.biometric_enrollment_status !== 'ACTIVE' ||
+        !employee.biometric_consent_at ||
+        employee.biometric_consent_revoked_at ||
+        employee.biometric_deletion_pending ||
+        !employee.biometric_subject_id
       ) {
         return jsonResponse({ error: 'Active face enrollment and consent are required for this punch' }, 409, corsHeaders)
       }
@@ -816,34 +746,6 @@ Deno.serve(async (request) => {
         employee.biometric_subject_id,
         providerConfig.minimumConfidence,
       )
-      const providerHttpStatus = typeof providerPayload.provider_http_status === 'number'
-        ? providerPayload.provider_http_status
-        : null
-      const matched = providerPayload.matched === true
-      const faceCount = typeof providerPayload.face_count === 'number'
-        ? providerPayload.face_count
-        : null
-      const score = typeof providerPayload.score === 'number' && Number.isFinite(providerPayload.score)
-        ? providerPayload.score
-        : result.confidence
-      console.log(JSON.stringify({
-        event: 'web-qr-punch-face-result',
-        mode: 'provider',
-        employee_id: employee.id,
-        company_id: attempt.company_id,
-        attempt_id: attempt.id,
-        has_template: true,
-        face_count: faceCount,
-        provider_status: providerHttpStatus,
-        provider_response_top_keys: Array.isArray(providerPayload.provider_response_top_keys)
-          ? providerPayload.provider_response_top_keys
-          : [],
-        provider_response_nested_keys: providerPayload.provider_response_nested_keys ?? {},
-        matched,
-        score,
-        exempted: false,
-        final_decision: result.verified === true,
-      }))
       const providerModel = typeof providerPayload.model === 'string' ? providerPayload.model.slice(0, 100) : null
       const requestId = typeof providerPayload.request_id === 'string' ? providerPayload.request_id : null
       const { data: completionStatus, error: completionError } = await admin.rpc(
@@ -866,21 +768,17 @@ Deno.serve(async (request) => {
             identity_verified: result.identityVerified,
             subject_id: result.subjectId,
             liveness_verified: result.livenessVerified,
-            face_count: faceCount,
-            matched,
-            score,
             confidence: result.confidence,
             request_id: requestId,
             model: providerModel,
             challenge_id: providerPayload.challenge_id,
             issued_at: providerPayload.issued_at,
-            provider_http_status: providerHttpStatus,
           },
           p_failure_reason: result.failureReason ?? null,
         },
       )
       if (completionError) throw completionError
-      if (result.verified !== true || completionStatus !== 'VERIFIED') {
+      if (completionStatus !== 'VERIFIED') {
         return jsonResponse({
           error: 'Face identity or liveness could not be verified. No attendance punch was recorded.',
         }, 422, corsHeaders)

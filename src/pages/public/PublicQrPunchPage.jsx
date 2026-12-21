@@ -220,11 +220,11 @@ export default function PublicQrPunchPage() {
         request_id: crypto.randomUUID(),
       })
       setPin('')
-      if (data.requires_face === true) {
+      if (data.requires_face) {
         setConsent(false)
         setPendingAttempt(data)
       } else {
-        throw new Error('Face verification is required for every attendance punch.')
+        setSuccess(data)
       }
     } catch (requestError) {
       setError(getPunchErrorMessage(requestError.message))
@@ -240,13 +240,30 @@ export default function PublicQrPunchPage() {
       if (!consent) throw new Error('Confirm consent before taking a face verification photo.')
       if (!cameraReady || !videoRef.current) throw new Error('Wait for the camera preview before continuing.')
       const canvas = document.createElement('canvas')
-      canvas.width = videoRef.current.videoWidth
-      canvas.height = videoRef.current.videoHeight
+      const sourceWidth = videoRef.current.videoWidth
+      const sourceHeight = videoRef.current.videoHeight
+      const cropSize = Math.min(sourceWidth, sourceHeight)
+      const sourceX = Math.round((sourceWidth - cropSize) / 2)
+      const sourceY = Math.round((sourceHeight - cropSize) / 2)
+      canvas.width = 720
+      canvas.height = 720
       const context = canvas.getContext('2d')
       if (!context || canvas.width === 0 || canvas.height === 0) {
         throw new Error('The camera image is not ready. Try again.')
       }
-      context.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height)
+      context.translate(canvas.width, 0)
+      context.scale(-1, 1)
+      context.drawImage(
+        videoRef.current,
+        sourceX,
+        sourceY,
+        cropSize,
+        cropSize,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      )
       const image = canvas.toDataURL('image/jpeg', 0.82)
       const data = await invokePunch({
         action: 'complete',
@@ -329,7 +346,16 @@ export default function PublicQrPunchPage() {
                 <p className="text-sm text-slate-300">
                   {pendingAttempt.employee_name}: {pendingAttempt.event_type?.replace('_', ' ')} requires face identity and liveness verification.
                 </p>
-                <video ref={videoRef} playsInline muted className="mx-auto mt-3 aspect-[4/3] max-h-[35vh] w-full max-w-sm rounded-xl bg-black object-cover sm:mt-4" />
+                <div className="relative mx-auto mt-3 aspect-[4/3] max-h-[35vh] w-full max-w-sm overflow-hidden rounded-xl bg-black sm:mt-4">
+                  <video ref={videoRef} playsInline muted className="h-full w-full scale-x-[-1] object-cover" />
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <div className="relative aspect-square h-[82%] max-h-[82%] rounded-full border-4 border-cyan-300 shadow-[0_0_0_9999px_rgba(0,0,0,0.38)]">
+                      <p className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-950/90 px-3 py-1 text-xs font-semibold text-cyan-200">
+                        Face circle ke andar rakhein
+                      </p>
+                    </div>
+                  </div>
+                </div>
                 <label className="mt-4 flex items-start gap-2 text-xs text-slate-300">
                   <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
                   I agree to capture and verify a selfie for this attendance punch under my company biometric policy.

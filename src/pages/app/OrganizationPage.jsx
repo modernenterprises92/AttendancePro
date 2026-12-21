@@ -246,18 +246,6 @@ export default function OrganizationPage() {
     if (enrollmentPreview) URL.revokeObjectURL(enrollmentPreview)
   }, [enrollmentPreview])
 
-  function enrollmentLightingCheck(context, width, height) {
-    if (!context) return true
-    const pixels = context.getImageData(0, 0, width, height).data
-    let luminanceTotal = 0
-    let sampleCount = 0
-    for (let index = 0; index < pixels.length; index += 64) {
-      luminanceTotal += (pixels[index] * 0.299) + (pixels[index + 1] * 0.587) + (pixels[index + 2] * 0.114)
-      sampleCount += 1
-    }
-    return sampleCount === 0 || (luminanceTotal / sampleCount) >= 42
-  }
-
   async function setEnrollmentImage(file) {
     if (!file || !file.type.startsWith('image/')) {
       setEnrollmentError('Choose an image file to enroll.')
@@ -279,9 +267,6 @@ export default function OrganizationPage() {
       const context = canvas.getContext('2d')
       if (!context) throw new Error('Unable to prepare the enrollment image.')
       context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      if (!enrollmentLightingCheck(context, canvas.width, canvas.height)) {
-        throw new Error('LOW_LIGHTING: Improve lighting and keep the face clearly visible before retrying.')
-      }
       let quality = 0.82
       let blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
       while (blob && blob.size > 1_500_000 && quality > 0.58) {
@@ -344,10 +329,6 @@ export default function OrganizationPage() {
       return
     }
     context.drawImage(video, 0, 0, canvas.width, canvas.height)
-    if (!enrollmentLightingCheck(context, canvas.width, canvas.height)) {
-      setEnrollmentError('LOW_LIGHTING: Improve lighting and keep one face inside the oval before capturing.')
-      return
-    }
     let quality = 0.82
     let blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
     while (blob && blob.size > 1_500_000 && quality > 0.58) {
@@ -1236,11 +1217,11 @@ export default function OrganizationPage() {
         </div>
         )}
 
-        {(error || success || (enrollmentError && !enrollmentTarget)) && (
+        {(error || success || enrollmentError) && (
           <CenteredMessageDialog
             message={error || success || enrollmentError}
-            title={error || (enrollmentError && !enrollmentTarget) ? 'Organization message' : 'Organization update'}
-            variant={error || (enrollmentError && !enrollmentTarget) ? 'error' : 'success'}
+            title={error || enrollmentError ? 'Organization message' : 'Organization update'}
+            variant={error || enrollmentError ? 'error' : 'success'}
             onClose={() => {
               setError('')
               setSuccess('')
@@ -1802,29 +1783,16 @@ export default function OrganizationPage() {
               <button type="button" aria-label="Close face enrollment" onClick={closeEnrollmentModal} disabled={enrollmentBusy} className="shrink-0 rounded-md border border-slate-700 px-3 py-2 text-sm">✕</button>
             </div>
             {enrollmentCameraOpen && (
-              <div className="relative mt-4 overflow-hidden rounded-lg bg-black">
-                <video
-                  ref={enrollmentVideoRef}
-                  autoPlay
-                  muted
-                  playsInline
-                  onLoadedMetadata={() => setEnrollmentCameraReady(true)}
-                  className="max-h-80 w-full rounded-lg bg-black object-contain"
-                />
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <div className="h-[72%] w-[58%] rounded-[50%] border-2 border-cyan-300 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]" />
-                </div>
-                <p className="absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-950/80 px-3 py-1 text-xs text-cyan-100">
-                  Center one face inside the oval, face forward, and add bright lighting
-                </p>
-              </div>
+              <video
+                ref={enrollmentVideoRef}
+                autoPlay
+                muted
+                playsInline
+                onLoadedMetadata={() => setEnrollmentCameraReady(true)}
+                className="mt-4 max-h-80 w-full rounded-lg bg-black object-contain"
+              />
             )}
             {enrollmentPreview && <img src={enrollmentPreview} alt="Face enrollment preview" className="mt-4 max-h-80 w-full rounded-lg bg-slate-950 object-contain" />}
-            {enrollmentError && (
-              <div role="alert" className="mt-4 rounded-lg border border-rose-500/50 bg-rose-950/40 px-3 py-2 text-sm text-rose-200">
-                {enrollmentError}
-              </div>
-            )}
             <div className="mt-4 flex flex-wrap gap-3">
               <button type="button" onClick={openEnrollmentCamera} disabled={enrollmentBusy || enrollmentCameraOpen} className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm disabled:opacity-50">Open Camera</button>
               {enrollmentCameraOpen && (

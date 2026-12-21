@@ -179,7 +179,7 @@ Deno.serve(async (request) => {
     const companyId = body.company_id
     const attemptId = body.attempt_id
     const verificationId = body.verification_id
-    const storagePath = typeof body.storage_path === 'string' ? body.storage_path : ''
+    const storagePath = body.storage_path
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
     const storagePathParts = typeof storagePath === 'string' ? storagePath.split('/') : []
     const imageId = storagePathParts[2]?.replace(/\.jpg$/i, '') ?? ''
@@ -367,13 +367,16 @@ Deno.serve(async (request) => {
     if (!membershipResult.data || companyResult.data?.status !== 'ACTIVE') {
       return jsonResponse({ error: 'Active company membership is required' }, 403, corsHeaders)
     }
-    if (employee.attendance_face_verification_required !== true || (
+    if (!employee.attendance_face_verification_required) {
+      return jsonResponse({ error: 'Attendance face verification is disabled for this employee by company policy' }, 409, corsHeaders)
+    }
+    if (
       employee.biometric_enrollment_status !== 'ACTIVE' ||
       !employee.biometric_consent_at ||
       employee.biometric_consent_revoked_at ||
       employee.biometric_deletion_pending ||
       !employee.biometric_subject_id
-    )) {
+    ) {
       return jsonResponse({ error: 'Active biometric enrollment and consent are required' }, 409, corsHeaders)
     }
     if (!photo || !verification || verification.photo_id !== photo.id) {
@@ -388,7 +391,6 @@ Deno.serve(async (request) => {
         liveness_verified: verification.liveness_verified,
         confidence: verification.confidence,
         minimum_confidence_used: verification.minimum_confidence_used,
-        verified: verification.verification_status === 'VERIFIED',
         request_id: verification.provider_request_id,
       }, 200, corsHeaders)
     }
@@ -460,13 +462,6 @@ Deno.serve(async (request) => {
       return jsonResponse({ verification_id: verification.id, verification_status: status }, 503, corsHeaders)
     }
 
-    const enrolledTemplatePresent = employee.biometric_enrollment_status === 'ACTIVE'
-      && Boolean(employee.biometric_consent_at)
-      && !employee.biometric_consent_revoked_at
-      && !employee.biometric_deletion_pending
-      && typeof employee.biometric_subject_id === 'string'
-      && employee.biometric_subject_id.length > 0
-
     let providerPayload: Record<string, unknown>
     try {
       providerPayload = await callFaceProvider(
@@ -489,19 +484,6 @@ Deno.serve(async (request) => {
         ? 'UNAVAILABLE'
         : 'FAILED'
       const reason = providerError instanceof Error ? providerError.message : 'Face provider verification failed'
-      console.log(JSON.stringify({
-        event: 'verify-attendance-result',
-        mode: 'provider',
-        employee_id: employee.id,
-        company_id: companyId,
-        attempt_id: attempt.id,
-        has_template: enrolledTemplatePresent,
-        face_count: null,
-        provider_status: providerError instanceof FaceProviderError ? providerError.status : 502,
-        score: null,
-        exempted: false,
-        final_decision: false,
-      }))
       const verificationStatus = await completeAttempt(status, {
         minimumConfidence: providerConfig.minimumConfidence,
         failureReason: reason,
@@ -520,9 +502,6 @@ Deno.serve(async (request) => {
     )
     const {
       faceMatchVerified,
-      matched,
-      faceCount,
-      score,
       identityVerified,
       subjectId,
       livenessVerified,
@@ -530,27 +509,6 @@ Deno.serve(async (request) => {
       verified,
       failureReason,
     } = faceVerificationResult
-    const providerHttpStatus = typeof providerPayload.provider_http_status === 'number'
-      ? providerPayload.provider_http_status
-      : null
-    console.log(JSON.stringify({
-      event: 'verify-attendance-result',
-      mode: 'provider',
-      employee_id: employee.id,
-      company_id: companyId,
-      attempt_id: attempt.id,
-      has_template: enrolledTemplatePresent,
-      face_count: faceCount,
-      provider_status: providerHttpStatus,
-      provider_response_top_keys: Array.isArray(providerPayload.provider_response_top_keys)
-        ? providerPayload.provider_response_top_keys
-        : [],
-      provider_response_nested_keys: providerPayload.provider_response_nested_keys ?? {},
-      matched,
-      score,
-      exempted: false,
-      final_decision: verified === true,
-    }))
     const providerModel = typeof providerPayload.model === 'string' ? providerPayload.model.slice(0, 100) : null
     const requestId = typeof providerPayload.request_id === 'string' ? providerPayload.request_id : null
     const completionStatus = await completeAttempt(verified ? 'VERIFIED' : 'FAILED', {
@@ -567,15 +525,11 @@ Deno.serve(async (request) => {
         identity_verified: identityVerified,
         subject_id: subjectId,
         liveness_verified: livenessVerified,
-        face_count: faceCount,
-        matched,
-        score,
         confidence,
         request_id: requestId,
         model: providerModel,
         challenge_id: providerPayload.challenge_id,
         issued_at: providerPayload.issued_at,
-        provider_http_status: providerHttpStatus,
       },
       failureReason,
     })
@@ -583,16 +537,10 @@ Deno.serve(async (request) => {
     return jsonResponse({
       verification_id: verification.id,
       verification_status: completionStatus,
-      attempt_id: attempt.id,
       identity_verified: identityVerified,
       liveness_verified: livenessVerified,
       confidence,
       minimum_confidence_used: providerConfig.minimumConfidence,
-      verified,
-      matched,
-      score,
-      enrolled_template_present: enrolledTemplatePresent,
-      provider_http_status: providerHttpStatus,
       request_id: requestId,
       failure_reason: verified ? null : failureReason,
     }, 200, corsHeaders)

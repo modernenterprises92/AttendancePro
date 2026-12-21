@@ -58,11 +58,7 @@ async function verifyResponseSignature(secret: string, rawBody: Uint8Array, sign
     false,
     ['sign'],
   )
-  const digestInput = rawBody.buffer.slice(
-    rawBody.byteOffset,
-    rawBody.byteOffset + rawBody.byteLength,
-  ) as ArrayBuffer
-  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, digestInput))
+  const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, rawBody))
   if (!constantTimeEqual(toHex(digest), provided)) {
     throw new FaceProviderError('Face provider response signature did not verify')
   }
@@ -173,15 +169,5 @@ export async function callFaceProvider(
     throw new FaceProviderError('Face provider response is missing a valid request ID')
   }
 
-  result.provider_http_status = response.status
-  result.provider_response_top_keys = Object.keys(result).sort()
-  const nestedKeys: Record<string, string[]> = {}
-  for (const key of ['data', 'result']) {
-    const nested = result[key]
-    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
-      nestedKeys[key] = Object.keys(nested as Record<string, unknown>).sort()
-    }
-  }
-  result.provider_response_nested_keys = nestedKeys
   return result
 }

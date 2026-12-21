@@ -71,6 +71,9 @@ async function invokePunch(body) {
       const details = await error.context?.json()
       if (typeof details?.error === 'string') {
         message = getPunchErrorMessage(details.error)
+        if (typeof details?.failure_reason === 'string') {
+          message = `${message} ${details.failure_reason}`
+        }
         if (
           typeof details?.request_id === 'string'
           && ['ATTENDANCE_SETUP_REQUIRED', 'ATTENDANCE_TEMPORARY_FAILURE', 'EVIDENCE_STORAGE_FAILED', 'FACE_VERIFICATION_UNAVAILABLE'].includes(details.code)
@@ -83,7 +86,14 @@ async function invokePunch(body) {
     }
     throw new Error(message)
   }
-  if (data?.error) throw new Error(getPunchErrorMessage(data.error))
+  if (data?.error) {
+    const message = getPunchErrorMessage(data.error)
+    throw new Error(
+      typeof data?.failure_reason === 'string'
+        ? `${message} ${data.failure_reason}`
+        : message,
+    )
+  }
   return data
 }
 

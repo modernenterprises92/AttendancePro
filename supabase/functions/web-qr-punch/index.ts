@@ -1,5 +1,4 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-
 type FaceProviderConfig = {
   url: string
   secret: string
@@ -34,6 +33,131 @@ function getFaceProviderConfig(): FaceProviderConfig | null {
   }
 
   return { url, secret, minimumConfidence }
+}
+
+function evaluateFaceVerification(
+  payload: Record<string, unknown>,
+  expectedSubjectId: string,
+  minimumConfidence: number,
+) {
+  const faceMatchVerified = payload.face_match_verified === true
+  const identityVerified = payload.identity_verified === true && faceMatchVerified
+  const matched = payload.matched === true
+    || payload.match === true
+    || faceMatchVerified
+  const dataPayload = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+    ? payload.data as Record<string, unknown>
+    : {}
+  const resultPayload = payload.result && typeof payload.result === 'object' && !Array.isArray(payload.result)
+    ? payload.result as Record<string, unknown>
+    : {}
+  const detections = [payload.detections, dataPayload.detections, resultPayload.detections]
+    .find((value) => Array.isArray(value))
+  const faceCountValue = payload.face_count
+    ?? payload.faceCount
+    ?? payload.detected_faces
+    ?? payload.faces_detected
+    ?? payload.faces_count
+    ?? (Array.isArray(payload.faces) ? payload.faces.length : undefined)
+    ?? dataPayload.face_count
+    ?? dataPayload.faceCount
+    ?? dataPayload.faces_detected
+    ?? resultPayload.face_count
+    ?? resultPayload.faceCount
+    ?? resultPayload.faces_detected
+    ?? (Array.isArray(detections) ? detections.length : undefined)
+  const faceCount = typeof faceCountValue === 'number'
+    && Number.isInteger(faceCountValue)
+    && faceCountValue >= 0
+    ? faceCountValue
+    : typeof faceCountValue === 'string' && /^\d+$/.test(faceCountValue.trim())
+      ? Number(faceCountValue)
+      : null
+  const subjectId = typeof payload.subject_id === 'string'
+    && payload.subject_id.trim().length > 0
+    && payload.subject_id.trim().length <= 255
+    ? payload.subject_id.trim()
+    : null
+  const livenessVerified = payload.liveness_verified === true
+  const normalizeMetric = (value: unknown) => {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
+    if (value <= 1) return value
+    if (value <= 100) return value / 100
+    return null
+  }
+  const confidence = normalizeMetric(
+    payload.normalized_confidence
+    ?? payload.confidence
+    ?? dataPayload.normalized_confidence
+    ?? dataPayload.confidence,
+  )
+  const rawScore = typeof payload.score === 'number' && Number.isFinite(payload.score)
+    ? payload.score
+    : typeof payload.similarity === 'number' && Number.isFinite(payload.similarity)
+      ? payload.similarity
+      : null
+  const effectiveScore = normalizeMetric(rawScore) ?? confidence
+  const providerStatus = typeof payload.provider_http_status === 'number'
+    && Number.isInteger(payload.provider_http_status)
+    ? payload.provider_http_status
+    : null
+  const providerStatusOk = providerStatus !== null
+    && providerStatus >= 200
+    && providerStatus <= 299
+  const providerStatusAcceptable = providerStatus === null || providerStatusOk
+  const thresholdValid = typeof minimumConfidence === 'number'
+    && Number.isFinite(minimumConfidence)
+    && minimumConfidence >= 0
+    && minimumConfidence <= 1
+  const enrolledTemplatePresent = typeof expectedSubjectId === 'string'
+    && expectedSubjectId.trim().length > 0
+    && expectedSubjectId.trim().length <= 255
+  const verified = thresholdValid
+    && enrolledTemplatePresent
+    && providerStatusAcceptable
+    && payload.verified === true
+    && matched
+    && faceMatchVerified
+    && identityVerified
+    && (faceCount === null || faceCount === 1)
+    && subjectId === expectedSubjectId
+    && livenessVerified
+    && confidence !== null
+    && effectiveScore !== null
+    && effectiveScore >= minimumConfidence
+    && confidence >= minimumConfidence
+
+  let failureReason: string | undefined
+  if (!verified) {
+    if (!enrolledTemplatePresent) failureReason = 'Active enrolled face template is required'
+    else if (!providerStatusAcceptable) failureReason = 'Face provider did not return a successful HTTP 2xx response'
+    else if (faceCount === 0) failureReason = 'NO_FACE_DETECTED'
+    else if (faceCount !== null && faceCount !== 1) failureReason = 'Ambiguous image: exactly one face is required'
+    else if (!faceMatchVerified) failureReason = 'Provider did not confirm a match against the enrolled face template'
+    else if (!matched) failureReason = 'Provider returned a missing or ambiguous face match'
+    else if (!identityVerified) failureReason = 'Provider did not verify the enrolled identity'
+    else if (subjectId !== expectedSubjectId) failureReason = 'Provider returned a different enrolled face template'
+    else if (!livenessVerified) failureReason = 'Liveness check failed'
+    else if (confidence === null) failureReason = 'Provider returned an invalid confidence score'
+    else if (!thresholdValid) failureReason = 'Face verification threshold is invalid'
+    else if (effectiveScore === null) failureReason = 'Provider returned an invalid match score'
+    else if (confidence < minimumConfidence || effectiveScore < minimumConfidence) failureReason = 'Face match score was below the required threshold'
+    else failureReason = 'Provider did not confirm the face match'
+  }
+
+  return {
+    faceMatchVerified,
+    matched,
+    faceCount,
+    score: effectiveScore,
+    rawScore,
+    identityVerified,
+    subjectId,
+    livenessVerified,
+    confidence,
+    verified,
+    failureReason,
+  }
 }
 
 function toHex(bytes: Uint8Array) {
@@ -172,59 +296,6 @@ async function callFaceProvider(
   }
 
   return result
-}
-
-function evaluateFaceVerification(
-  payload: Record<string, unknown>,
-  expectedSubjectId: string,
-  minimumConfidence: number,
-) {
-  const faceMatchVerified = payload.face_match_verified === true
-  const identityVerified = payload.identity_verified === true && faceMatchVerified
-  const subjectId = typeof payload.subject_id === 'string'
-    && payload.subject_id.trim()
-    && payload.subject_id.trim().length <= 255
-    ? payload.subject_id.trim()
-    : null
-  const livenessVerified = payload.liveness_verified === true
-  const confidence = typeof payload.confidence === 'number'
-    && Number.isFinite(payload.confidence)
-    && payload.confidence >= 0
-    && payload.confidence <= 1
-    ? payload.confidence
-    : null
-  const verified = payload.verified === true
-    && faceMatchVerified
-    && identityVerified
-    && subjectId === expectedSubjectId
-    && livenessVerified
-    && confidence !== null
-    && confidence >= minimumConfidence
-  const failureReason = verified
-    ? undefined
-    : !faceMatchVerified
-      ? 'Provider did not confirm a match against the enrolled face template'
-      : !identityVerified
-        ? 'Provider did not verify the enrolled identity'
-        : subjectId !== expectedSubjectId
-          ? 'Provider returned a different enrolled face template'
-          : !livenessVerified
-            ? 'Liveness check failed'
-            : confidence === null
-              ? 'Provider returned an invalid confidence score'
-              : confidence < minimumConfidence
-                ? 'Face match score was below the required threshold'
-                : 'Provider did not confirm the face match'
-
-  return {
-    faceMatchVerified,
-    identityVerified,
-    subjectId,
-    livenessVerified,
-    confidence,
-    verified,
-    failureReason,
-  }
 }
 
 class RequestBodyError extends Error {
@@ -781,6 +852,8 @@ Deno.serve(async (request) => {
       if (completionStatus !== 'VERIFIED') {
         return jsonResponse({
           error: 'Face identity or liveness could not be verified. No attendance punch was recorded.',
+          code: 'FACE_VERIFICATION_FAILED',
+          failure_reason: result.failureReason || 'Face identity or liveness could not be verified',
         }, 422, corsHeaders)
       }
 

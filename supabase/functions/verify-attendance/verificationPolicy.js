@@ -15,27 +15,28 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
   const dataPayload = payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : {}
   const resultPayload = payload?.result && typeof payload.result === 'object' && !Array.isArray(payload.result) ? payload.result : {}
   const detections = [payload?.detections, dataPayload.detections, resultPayload.detections].find((value) => Array.isArray(value))
-  const faceCountValue = payload?.face_count
-    ?? payload?.faceCount
-    ?? payload?.detected_faces
-    ?? payload?.faces_detected
-    ?? payload?.faces_count
-    ?? (Array.isArray(payload?.faces) ? payload.faces.length : undefined)
-    ?? dataPayload.face_count
-    ?? dataPayload.faceCount
-    ?? dataPayload.faces_detected
-    ?? resultPayload.face_count
-    ?? resultPayload.faceCount
-    ?? resultPayload.faces_detected
-    ?? (Array.isArray(detections) ? detections.length : undefined)
-  const faceCount = typeof faceCountValue === 'number'
-    && Number.isInteger(faceCountValue)
-      ? faceCountValue
-      : typeof faceCountValue === 'string' && /^\d+$/.test(faceCountValue.trim())
-        ? Number(faceCountValue)
-        : null
-  const faceCountMissing = faceCountValue === undefined || faceCountValue === null
-  const faceCountInvalid = !faceCountMissing && faceCount === null
+  const faceCountValues = [
+    payload?.face_count,
+    payload?.faceCount,
+    payload?.detected_faces,
+    payload?.faces_detected,
+    payload?.faces_count,
+    Array.isArray(payload?.faces) ? payload.faces.length : undefined,
+    dataPayload.face_count,
+    dataPayload.faceCount,
+    dataPayload.faces_detected,
+    resultPayload.face_count,
+    resultPayload.faceCount,
+    resultPayload.faces_detected,
+    Array.isArray(detections) ? detections.length : undefined,
+  ].filter((value) => value !== undefined)
+  const faceCountValue = faceCountValues.find((value) => value !== null)
+    ?? (faceCountValues.includes(null) ? null : undefined)
+  const faceCount = typeof faceCountValue === 'number' && Number.isInteger(faceCountValue)
+    ? faceCountValue
+    : null
+  const faceCountMissing = faceCountValue === null
+  const faceCountInvalid = faceCountValue === undefined || (!faceCountMissing && faceCount === null)
   const subjectId = typeof payload?.subject_id === 'string'
     && payload.subject_id.trim().length > 0
     && payload.subject_id.trim().length <= 255
@@ -77,7 +78,7 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
   const providerStatusOk = providerStatus !== null
     && providerStatus >= 200
     && providerStatus <= 299
-  const providerStatusAcceptable = providerStatus === null || providerStatusOk
+  const providerStatusAcceptable = providerStatusOk
   const scoreValid = effectiveScore !== null
   const thresholdValid = typeof minimumConfidence === 'number'
     && Number.isFinite(minimumConfidence)
@@ -101,6 +102,7 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
   const verified = thresholdValid
     && enrolledTemplatePresent
     && providerStatusAcceptable
+    && enrollmentConfirmed
     && !spoofDetected
     && payload?.low_quality !== true
     && payload?.verified === true
@@ -140,10 +142,10 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     } else if (!thresholdValid) {
       failureCode = 'FACE_INVALID_THRESHOLD'
       failureReason = 'Face verification threshold is invalid'
-    } else if (faceCountMissing && !providerStatusOk) {
+    } else if (!providerStatusOk) {
       failureCode = 'FACE_PROVIDER_STATUS_INVALID'
       failureReason = 'Face provider did not return a successful HTTP 2xx response'
-    } else if (faceCountMissing && !enrollmentConfirmed) {
+    } else if (!enrollmentConfirmed) {
       failureCode = 'FACE_ENROLLMENT_UNCONFIRMED'
       failureReason = 'Provider did not confirm the enrolled face template'
     } else if (!faceMatchVerified || !matched) {
@@ -166,9 +168,6 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     )) {
       failureCode = 'FACE_LOW_CONFIDENCE'
       failureReason = 'Face match score was below the required threshold'
-    } else if (!providerStatusAcceptable) {
-      failureCode = 'FACE_PROVIDER_STATUS_INVALID'
-      failureReason = 'Face provider did not return a successful HTTP 2xx response'
     } else if (!scoreValid) {
       failureCode = 'FACE_INVALID_SCORE'
       failureReason = 'Provider returned an invalid match score'

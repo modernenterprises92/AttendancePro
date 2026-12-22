@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { evaluateFaceVerification } from '../supabase/functions/verify-attendance/verificationPolicy.js'
+import { evaluateFaceVerification as evaluateWebQrFaceVerification } from '../supabase/functions/web-qr-punch/verificationPolicy.js'
 
 const expectedSubjectId = 'enrolled-subject-123'
 const validPayload = {
@@ -11,6 +12,8 @@ const validPayload = {
   liveness_verified: true,
   confidence: 0.9,
   face_count: 1,
+  provider_http_status: 200,
+  enrolled: true,
 }
 
 test('accepts a live face that matches the enrolled subject above threshold', () => {
@@ -48,8 +51,10 @@ test('rejects subject identifiers longer than the enrollment limit', () => {
 
 test('rejects missing liveness and confidence below threshold', () => {
   const noLiveness = evaluateFaceVerification({ ...validPayload, liveness_verified: false }, expectedSubjectId, 0.8)
+  const missingLiveness = evaluateFaceVerification({ ...validPayload, liveness_verified: undefined }, expectedSubjectId, 0.8)
   const lowConfidence = evaluateFaceVerification({ ...validPayload, confidence: 0.79 }, expectedSubjectId, 0.8)
   assert.equal(noLiveness.verified, false)
+  assert.equal(missingLiveness.verified, false)
   assert.match(noLiveness.failureReason, /Liveness/)
   assert.equal(lowConfidence.verified, false)
   assert.match(lowConfidence.failureReason, /below the required threshold/)
@@ -92,6 +97,22 @@ test('allows an unavailable face count only with signed 2xx enrollment, liveness
     ...fallbackPayload,
     normalized_confidence: 0.79,
   }, expectedSubjectId, 0.8).failureCode, 'FACE_LOW_CONFIDENCE')
+  assert.equal(evaluateFaceVerification({
+    ...fallbackPayload,
+    face_count: undefined,
+  }, expectedSubjectId, 0.8).verified, false)
+})
+
+test('requires enrollment and successful provider status even when exactly one face is counted', () => {
+  assert.equal(evaluateFaceVerification({
+    ...validPayload,
+    enrolled: false,
+    enrollment_confirmed: false,
+  }, expectedSubjectId, 0.8).failureCode, 'FACE_ENROLLMENT_UNCONFIRMED')
+  assert.equal(evaluateFaceVerification({
+    ...validPayload,
+    provider_http_status: undefined,
+  }, expectedSubjectId, 0.8).failureCode, 'FACE_PROVIDER_STATUS_INVALID')
 })
 
 test('rejects low similarity even when confidence is above threshold', () => {
@@ -111,4 +132,20 @@ test('rejects invalid provider status and threshold', () => {
   assert.match(badStatus.failureReason, /HTTP 2xx/)
   assert.equal(badThreshold.verified, false)
   assert.match(badThreshold.failureReason, /threshold is invalid/)
+})
+
+test('keeps zero-login and authenticated face verification policies aligned', () => {
+  const payloads = [
+    validPayload,
+    { ...validPayload, face_count: 0 },
+    { ...validPayload, face_count: null, normalized_confidence: 0.9, enrollment_confirmed: true },
+    { ...validPayload, face_count: null, normalized_confidence: 0.9, enrollment_confirmed: true, data: { face_count: 0 } },
+    { ...validPayload, provider_http_status: 503 },
+  ]
+  for (const payload of payloads) {
+    assert.deepEqual(
+      evaluateWebQrFaceVerification(payload, expectedSubjectId, 0.8),
+      evaluateFaceVerification(payload, expectedSubjectId, 0.8),
+    )
+  }
 })

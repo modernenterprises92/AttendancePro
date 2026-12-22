@@ -276,6 +276,26 @@ function decodeJpeg(value: unknown) {
 
 function normalizeWebQrError(message: string) {
   const normalized = message.toLowerCase()
+  if (normalized.includes('verified face evidence') || normalized.includes('verification evidence')) {
+    return 'FACE_INVALID_EVIDENCE'
+  }
+  if (normalized.includes('no face') || normalized.includes('face_count is zero')) return 'FACE_NO_FACE'
+  if (normalized.includes('multiple faces') || normalized.includes('exactly one face')) return 'FACE_MULTIPLE_FACES'
+  if (normalized.includes('spoof') || normalized.includes('photo or replay')) return 'FACE_SPOOF_DETECTED'
+  if (normalized.includes('confidence') || normalized.includes('below the required threshold')) {
+    return 'FACE_LOW_CONFIDENCE'
+  }
+  if (normalized.includes('liveness') || normalized.includes('live face')) return 'FACE_LIVENESS_FAILED'
+  if (normalized.includes('biometric enrollment') || normalized.includes('face enrollment')) {
+    return 'FACE_ENROLLMENT_REQUIRED'
+  }
+  if (normalized.includes('face identity') || normalized.includes('face verification')) {
+    return 'FACE_VERIFICATION_FAILED'
+  }
+  if (normalized.includes('duplicate check-in') || normalized.includes('duplicate check-out')
+    || normalized.includes('already finalized') || normalized.includes('already processed')) {
+    return 'DUPLICATE_REQUEST'
+  }
   if (normalized.includes('revok')) return 'REVOKED'
   if (normalized.includes('expired') || normalized.includes('no longer valid')) return 'EXPIRED'
   if (normalized.includes('usage limit') || normalized.includes('maximum use')) return 'USAGE_LIMIT_EXCEEDED'
@@ -522,8 +542,13 @@ Deno.serve(async (request) => {
         const finalizeMessage = finalized.data?.error
           || finalized.error?.message
           || 'The attendance punch could not be finalized.'
+        const code = finalized.error?.code === 'P0001'
+          ? normalizeWebQrError(finalizeMessage)
+          : 'ATTENDANCE_POLICY_REJECTED'
         return jsonResponse({
-          error: mode === 'web_pin' ? normalizeWebQrError(finalizeMessage) : finalizeMessage,
+          error: mode === 'web_pin' ? code : 'ATTENDANCE_POLICY_REJECTED',
+          code,
+          request_id: correlationId,
         }, 409, corsHeaders)
       }
       return jsonResponse(finalized.data, 200, corsHeaders)
@@ -546,6 +571,65 @@ Deno.serve(async (request) => {
       if (attempt.expires_at <= new Date().toISOString()) {
         return jsonResponse({ error: 'Attendance attempt has expired' }, 410, corsHeaders)
       }
+      const hasBoundLiveFaceEvidence = async () => {
+        const [currentAttemptResult, verificationResult] = await Promise.all([
+          admin
+            .from('attendance_attempts')
+            .select('id,company_id,employee_id,event_type,state,expires_at')
+            .eq('id', attempt.id)
+            .eq('company_id', attempt.company_id)
+            .eq('employee_id', attempt.employee_id)
+            .maybeSingle(),
+          admin
+            .from('attendance_verifications')
+            .select('id,company_id,employee_id,attendance_attempt_id,photo_id,provider_payload,verification_status')
+            .eq('attendance_attempt_id', attempt.id)
+            .eq('company_id', attempt.company_id)
+            .eq('employee_id', attempt.employee_id)
+            .eq('verification_status', 'VERIFIED')
+            .maybeSingle(),
+        ])
+        if (currentAttemptResult.error) throw currentAttemptResult.error
+        if (verificationResult.error) throw verificationResult.error
+        const currentAttempt = currentAttemptResult.data
+        const verification = verificationResult.data
+        if (
+          !currentAttempt
+          || currentAttempt.event_type !== attempt.event_type
+          || !['CHECK_IN', 'CHECK_OUT'].includes(currentAttempt.event_type)
+          || currentAttempt.state !== 'VERIFIED'
+          || Date.parse(currentAttempt.expires_at) <= Date.now()
+          || !verification
+          || verification.company_id !== currentAttempt.company_id
+          || verification.employee_id !== currentAttempt.employee_id
+          || verification.attendance_attempt_id !== currentAttempt.id
+          || verification.provider_payload?.attempt_id !== currentAttempt.id
+          || verification.provider_payload?.company_id !== currentAttempt.company_id
+          || verification.provider_payload?.employee_id !== currentAttempt.employee_id
+          || verification.provider_payload?.event_type !== currentAttempt.event_type
+          || verification.verification_status !== 'VERIFIED'
+          || !verification.photo_id
+        ) return false
+
+        const { data: photo, error: photoError } = await admin
+          .from('attendance_photos')
+          .select('id,company_id,employee_id,attendance_attempt_id,retained_until')
+          .eq('id', verification.photo_id)
+          .eq('company_id', currentAttempt.company_id)
+          .eq('employee_id', currentAttempt.employee_id)
+          .eq('attendance_attempt_id', currentAttempt.id)
+          .maybeSingle()
+        if (photoError) throw photoError
+        return Boolean(
+          photo
+          && photo.id === verification.photo_id
+          && photo.company_id === currentAttempt.company_id
+          && photo.employee_id === currentAttempt.employee_id
+          && photo.attendance_attempt_id === currentAttempt.id
+          && typeof photo.retained_until === 'string'
+          && Date.parse(photo.retained_until) > Date.now(),
+        )
+      }
       if (attempt.source === 'supervisor_kiosk') {
         const actor = await getAuthenticatedUser(request, supabaseUrl, anonKey)
         if (!actor || actor.id !== attempt.actor_user_id) {
@@ -554,6 +638,13 @@ Deno.serve(async (request) => {
       }
 
       if (attempt.state === 'VERIFIED') {
+        if (!await hasBoundLiveFaceEvidence()) {
+          return jsonResponse({
+            error: 'FACE_INVALID_EVIDENCE',
+            code: 'FACE_INVALID_EVIDENCE',
+            request_id: correlationId,
+          }, 409, corsHeaders)
+        }
         const finalized = await admin.rpc('finalize_zero_login_attendance_attempt', {
           p_attempt_id: attempt.id,
           p_company_id: attempt.company_id,
@@ -738,6 +829,10 @@ Deno.serve(async (request) => {
             normalized_confidence: result.normalizedConfidence,
             request_id: requestId,
             model: providerModel,
+            attempt_id: attempt.id,
+            company_id: attempt.company_id,
+            employee_id: attempt.employee_id,
+            event_type: attempt.event_type,
             challenge_id: providerPayload.challenge_id,
             issued_at: providerPayload.issued_at,
             face_count: result.faceCount,
@@ -768,6 +863,14 @@ Deno.serve(async (request) => {
         }, 422, corsHeaders)
       }
 
+      if (!await hasBoundLiveFaceEvidence()) {
+        return jsonResponse({
+          error: 'FACE_INVALID_EVIDENCE',
+          code: 'FACE_INVALID_EVIDENCE',
+          request_id: correlationId,
+        }, 409, corsHeaders)
+      }
+
       const { data: finalized, error: finalizeError } = await admin.rpc(
         'finalize_zero_login_attendance_attempt',
         {
@@ -778,8 +881,11 @@ Deno.serve(async (request) => {
       )
       if (finalizeError) throw finalizeError
       if (!finalized?.ok) {
+        const code = 'ATTENDANCE_POLICY_REJECTED'
         return jsonResponse({
-          error: finalized?.error || 'The attendance punch could not be finalized.',
+          error: code,
+          code,
+          request_id: correlationId,
         }, 409, corsHeaders)
       }
       return jsonResponse(finalized as Record<string, unknown>, 200, corsHeaders)

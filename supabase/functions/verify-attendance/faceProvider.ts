@@ -6,11 +6,13 @@ export type FaceProviderConfig = {
 
 export class FaceProviderError extends Error {
   status: number
+  code: string
 
-  constructor(message: string, status = 502) {
+  constructor(message: string, status = 502, code = 'FACE_PROVIDER_ERROR') {
     super(message)
     this.name = 'FaceProviderError'
     this.status = status
+    this.code = code
   }
 }
 

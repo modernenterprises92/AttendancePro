@@ -1,3 +1,5 @@
+import { parseConfidenceThreshold } from './confidenceThreshold.js'
+
 export type FaceProviderConfig = {
   url: string
   secret: string
@@ -20,8 +22,10 @@ export function getFaceProviderConfig(): FaceProviderConfig | null {
   const url = Deno.env.get('FACE_VERIFICATION_URL')
   const secret = Deno.env.get('FACE_VERIFICATION_SECRET')
   const thresholdValue = Deno.env.get('FACE_VERIFICATION_MIN_CONFIDENCE')?.trim()
-  if (!thresholdValue) return null
-  const minimumConfidence = Number(thresholdValue)
+  const minimumConfidence = parseConfidenceThreshold(thresholdValue)
+  if (thresholdValue && !Number.isFinite(Number(thresholdValue))) {
+    console.warn('Invalid FACE_VERIFICATION_MIN_CONFIDENCE; using the 0.8 fallback')
+  }
 
   if (!url || !secret || secret.length < 32 || !Number.isFinite(minimumConfidence) || minimumConfidence < 0 || minimumConfidence > 1) {
     return null

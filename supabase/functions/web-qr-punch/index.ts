@@ -21,8 +21,7 @@ function getFaceProviderConfig(): FaceProviderConfig | null {
   const url = Deno.env.get('FACE_VERIFICATION_URL')
   const secret = Deno.env.get('FACE_VERIFICATION_SECRET')
   const thresholdValue = Deno.env.get('FACE_VERIFICATION_MIN_CONFIDENCE')?.trim()
-  if (!thresholdValue) return null
-  const minimumConfidence = Number(thresholdValue)
+  const minimumConfidence = thresholdValue ? Number(thresholdValue) : 0.8
 
   if (!url || !secret || secret.length < 32 || !Number.isFinite(minimumConfidence) || minimumConfidence < 0 || minimumConfidence > 1) {
     return null

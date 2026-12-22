@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { evaluateFaceVerification } from '../supabase/functions/verify-attendance/verificationPolicy.js'
 import { evaluateFaceVerification as evaluateWebQrFaceVerification } from '../supabase/functions/web-qr-punch/verificationPolicy.js'
+import { parseConfidenceThreshold } from '../supabase/functions/manage-biometric-enrollment/confidenceThreshold.js'
 
 const expectedSubjectId = 'enrolled-subject-123'
 const validPayload = {
@@ -99,6 +100,14 @@ test('allows an unavailable face count only with signed 2xx enrollment, liveness
   }, expectedSubjectId, 0.8).failureCode, 'FACE_LOW_CONFIDENCE')
   assert.equal(evaluateFaceVerification({
     ...fallbackPayload,
+    normalized_confidence: 96,
+  }, expectedSubjectId, 0.8).verified, true)
+  assert.equal(evaluateFaceVerification({
+    ...fallbackPayload,
+    normalized_confidence: undefined,
+  }, expectedSubjectId, 0.8).verified, false)
+  assert.equal(evaluateFaceVerification({
+    ...fallbackPayload,
     face_count: undefined,
   }, expectedSubjectId, 0.8).verified, false)
 })
@@ -123,6 +132,30 @@ test('rejects low similarity even when confidence is above threshold', () => {
   }, expectedSubjectId, 0.8)
   assert.equal(result.verified, false)
   assert.match(result.failureReason, /below the required threshold/)
+})
+
+test('normalizes 0-to-100 confidence values to the configured 0-to-1 scale', () => {
+  const explicitCount = evaluateFaceVerification({
+    ...validPayload,
+    confidence: 96,
+  }, expectedSubjectId, 0.8)
+  const missingCount = evaluateFaceVerification({
+    ...validPayload,
+    face_count: null,
+    normalized_confidence: 96,
+    enrollment_confirmed: true,
+  }, expectedSubjectId, 0.8)
+  assert.equal(explicitCount.verified, true)
+  assert.equal(explicitCount.confidence, 0.96)
+  assert.equal(missingCount.verified, true)
+  assert.equal(missingCount.normalizedConfidence, 0.96)
+})
+
+test('uses the fail-closed default confidence threshold for missing or NaN configuration', () => {
+  assert.equal(parseConfidenceThreshold(undefined), 0.8)
+  assert.equal(parseConfidenceThreshold(''), 0.8)
+  assert.equal(parseConfidenceThreshold('NaN'), 0.8)
+  assert.equal(parseConfidenceThreshold('0.75'), 0.75)
 })
 
 test('rejects invalid provider status and threshold', () => {

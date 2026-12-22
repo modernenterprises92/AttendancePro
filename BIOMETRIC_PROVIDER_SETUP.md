@@ -14,7 +14,7 @@ In secrets ko sirf Supabase Edge Function secrets mein configure karein:
 |---|---|
 | `FACE_VERIFICATION_URL` | HTTPS endpoint jo `enroll`, `verify`, aur `delete` actions implement karta ho. |
 | `FACE_VERIFICATION_SECRET` | Lamba aur mushkil se guess hone wala shared secret; request bearer authentication aur response HMAC verification ke liye. |
-| `FACE_VERIFICATION_MIN_CONFIDENCE` | Ikhtiyari decimal value `0` se `1` tak; default `0.8` hai. Tasdeeq karein ke provider bhi yehi scale use karta ho. |
+| `FACE_VERIFICATION_MIN_CONFIDENCE` | Ikhtiyari decimal value `0` se `1` tak; default `0.8` hai (missing ya non-numeric value par bhi `0.8` fallback hota hai; finite out-of-range value config ko reject karti hai). Provider ke `confidence` scores `0`–`1` ya `0`–`100` ho sakte hain; application unhein `0`–`1` scale par normalize karti hai. `face_count: null` ke liye `normalized_confidence` dena lazmi hai. |
 | `ALLOWED_APP_ORIGINS` | Comma se alag kiye gaye exact, trusted browser origins. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase Edge Functions ka server-side key; function `SERVICE_ROLE_KEY` ko fallback ke taur par bhi padh sakta hai. |
 
@@ -26,10 +26,12 @@ In values ko `VITE_` variables mein na rakhein. Supabase service-role key ya pro
 |---|---|---|
 | `FACE_VERIFICATION_URL` | Yeh Supabase se nahi milta. Aapko ek face-provider bridge/API banana ya provider se lena hoga, phir usay Vercel, Render, Railway, ya apne HTTPS server par host karna hoga. Is project ko ek endpoint chahiye jo request ke `action` ke mutabiq `enroll`, `verify`, aur `delete` teenon kaam sambhale. | `https://face-api.example.com/adapter` |
 | `FACE_VERIFICATION_SECRET` | Yeh aap khud randomly generate karein. Wahi secret Supabase Edge Function aur apne bridge/API ke server-side secret settings dono mein set karein. Isay password ki tarah private rakhein. | PowerShell se banayi hui 64-character hexadecimal value; har environment ke liye alag value banana behtar hai. |
-| `FACE_VERIFICATION_MIN_CONFIDENCE` | Yeh aapki verification policy ka threshold hai. `0` se `1` ke darmiyan decimal dein. `0.8` ka matlab provider ke score scale par kam-se-kam 0.8 score chahiye; yeh zaroori nahi ke har provider isay bilkul “80 percent” ke taur par define kare. | `0.8` |
+| `FACE_VERIFICATION_MIN_CONFIDENCE` | Yeh aapki verification policy ka threshold hai. `0` se `1` ke darmiyan decimal dein; missing/non-numeric value par `0.8` secure fallback use hota hai aur finite out-of-range value configuration reject karti hai. Provider ke `confidence` score `0`–`1` ya `0`–`100` mein ho sakte hain; `face_count: null` ke saath `normalized_confidence` bhi dena hoga. | `0.8` |
 | `ALLOWED_APP_ORIGINS` | Apni deployed Attendance Pro website ka exact origin browser ke address bar se copy karein. Local Vite development ke liye `http://localhost:5173` shamil kar sakte hain. Multiple origins ko comma se alag karein; URL ke aakhir mein path, `/`, ya spaces na dein. | `https://attendance-pro-liard.vercel.app,http://localhost:5173` |
 
 `FACE_VERIFICATION_URL` ke liye `example.com` sirf misaal hai, chalne wala provider nahi. Agar aapke paas bridge/API nahi hai to yeh URL abhi maujood nahi hoga aur face verification configure nahi ho sakti. Sirf kisi provider ka aam `/verify` endpoint dena kaafi nahi hoga jab tak woh isi endpoint par `enroll`, `verify`, aur `delete` actions ka contract poora na kare.
+
+**Current `modern-face-adapter.vercel.app` endpoint ko production face verification ke liye use na karein.** Iska deployed adapter real face matching/liveness provider call nahi karta: enrollment aur verification success ko hard-code karta hai, `face_count` evidence return nahi karta, aur deletion ko confirm kar deta hai bina template delete kiye. `face_count` ko response mein bas `1` jodna is security issue ko fix nahi karta; isse unverified selfies ko enrolled/verified dikhaya ja sakta hai. Pehle real biometric provider integrate karein aur upar ka complete contract implement/test karein. Tab tak face verification fail-closed rehni chahiye.
 
 256-bit random secret banane ke liye PowerShell mein yeh command chala sakte hain:
 
@@ -46,7 +48,7 @@ Is command se nikli value ko sirf apne password manager ya private server settin
 
 Values Supabase Dashboard ke **Project Settings → Edge Functions → Secrets** mein add karein. `ALLOWED_APP_ORIGINS` mein production domain bilkul wahi hona chahiye jo employee browser mein kholte hain; Vercel preview ka alag domain ho to use bhi alag se add karein.
 
-Is deployment ke liye `FACE_VERIFICATION_URL` ko `https://modern-face-adapter.vercel.app/api/face` par aur production `ALLOWED_APP_ORIGINS` mein `https://attendance-pro-liard.vercel.app` par set karein. Local development ya preview domains sirf tab add karein jab un par bharosa ho.
+Production mein `FACE_VERIFICATION_URL` ko sirf apne audited, real biometric provider adapter par set karein. Local development ya preview origins sirf tab add karein jab un par bharosa ho.
 
 Deploy karne ke commands:
 

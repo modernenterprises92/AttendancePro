@@ -25,7 +25,9 @@ supabase/.temp/
 supabase/.branches/
 # Ignore local service secret files, but keep the safe *.env.example templates trackable.
 supabase/Secrets/*.env
+!supabase/Secrets/*.env.example
 dev-dist/
+
 
 # Local database backups and archives
 *.zip

@@ -25,6 +25,15 @@ test('rejects a face without explicit enrolled-template match', () => {
   assert.match(result.failureReason, /enrolled face template/)
 })
 
+test('rejects an explicit no-match and photo or replay presentation', () => {
+  const explicitNoMatch = evaluateFaceVerification({ ...validPayload, matched: false }, expectedSubjectId, 0.8)
+  const spoof = evaluateFaceVerification({ ...validPayload, wall_photo_detected: true }, expectedSubjectId, 0.8)
+  assert.equal(explicitNoMatch.verified, false)
+  assert.equal(explicitNoMatch.failureCode, 'FACE_MATCH_FAILED')
+  assert.equal(spoof.verified, false)
+  assert.equal(spoof.failureCode, 'FACE_SPOOF_DETECTED')
+})
+
 test('rejects a match for a different subject', () => {
   const result = evaluateFaceVerification({ ...validPayload, subject_id: 'different-subject' }, expectedSubjectId, 0.8)
   assert.equal(result.verified, false)
@@ -48,11 +57,41 @@ test('rejects missing liveness and confidence below threshold', () => {
 
 test('rejects zero or multiple detected faces', () => {
   const noFace = evaluateFaceVerification({ ...validPayload, face_count: 0 }, expectedSubjectId, 0.8)
+  const negativeFaceCount = evaluateFaceVerification({ ...validPayload, face_count: -1 }, expectedSubjectId, 0.8)
   const multipleFaces = evaluateFaceVerification({ ...validPayload, face_count: 2 }, expectedSubjectId, 0.8)
   assert.equal(noFace.verified, false)
   assert.equal(noFace.failureReason, 'NO_FACE_DETECTED')
+  assert.equal(negativeFaceCount.verified, false)
   assert.equal(multipleFaces.verified, false)
   assert.match(multipleFaces.failureReason, /exactly one face/)
+})
+
+test('allows an unavailable face count only with signed 2xx enrollment, liveness, quality, and normalized confidence evidence', () => {
+  const fallbackPayload = {
+    ...validPayload,
+    face_count: null,
+    provider_http_status: 200,
+    enrollment_confirmed: true,
+    normalized_confidence: 0.9,
+  }
+  assert.equal(evaluateFaceVerification(fallbackPayload, expectedSubjectId, 0.8).verified, true)
+  assert.equal(evaluateFaceVerification({
+    ...fallbackPayload,
+    provider_http_status: 500,
+  }, expectedSubjectId, 0.8).verified, false)
+  assert.equal(evaluateFaceVerification({
+    ...fallbackPayload,
+    enrollment_confirmed: false,
+    enrolled: false,
+  }, expectedSubjectId, 0.8).verified, false)
+  assert.equal(evaluateFaceVerification({
+    ...fallbackPayload,
+    low_quality: true,
+  }, expectedSubjectId, 0.8).failureCode, 'FACE_LOW_QUALITY')
+  assert.equal(evaluateFaceVerification({
+    ...fallbackPayload,
+    normalized_confidence: 0.79,
+  }, expectedSubjectId, 0.8).failureCode, 'FACE_LOW_CONFIDENCE')
 })
 
 test('rejects low similarity even when confidence is above threshold', () => {

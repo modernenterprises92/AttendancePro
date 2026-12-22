@@ -34,7 +34,7 @@ function getCurrentLocation() {
   })
 }
 
-function getPunchErrorMessage(message) {
+function getPunchErrorMessage(message, code) {
   const messages = {
     OFFLINE_REQUIRED: 'Internet connection is required. Web QR attendance cannot be recorded offline.',
     INVALID_QR: 'This QR code is invalid. Ask your Company Admin for the current QR.',
@@ -52,11 +52,28 @@ function getPunchErrorMessage(message) {
     ATTENDANCE_NOT_AUTHORIZED: 'This punch is not authorized. Ask your Company Admin to check the company or attendance settings.',
     FACE_VERIFICATION_FAILED: 'Face verification could not confirm this punch. Try again or contact your Company Admin.',
     FACE_VERIFICATION_UNAVAILABLE: 'Face verification is temporarily unavailable. Please try again later.',
+    FACE_NO_FACE: 'No face was detected. Center your face in the preview and try again.',
+    FACE_MULTIPLE_FACES: 'Only one face can be in the camera frame. Try again with the area clear.',
+    FACE_LOW_QUALITY: 'The face image quality was too low. Improve the lighting and try again.',
+    FACE_SPOOF_DETECTED: 'A photo or replay could not be used for face verification. Use a live face and try again.',
+    FACE_ENROLLMENT_REQUIRED: 'Active face enrollment is required. Contact your Company Admin.',
+    FACE_ENROLLMENT_UNCONFIRMED: 'The enrolled face could not be confirmed. Contact your Company Admin.',
+    FACE_WRONG_SUBJECT: 'The face did not match the enrolled employee. Try again or contact your Company Admin.',
+    FACE_MATCH_FAILED: 'The face did not match the enrolled employee. Try again.',
+    FACE_IDENTITY_FAILED: 'The face identity could not be verified. Try again.',
+    FACE_LIVENESS_FAILED: 'A live face could not be confirmed. Try again.',
+    FACE_LOW_CONFIDENCE: 'The face match confidence was too low. Improve the lighting and try again.',
+    FACE_PROVIDER_REJECTED: 'Face identity or liveness could not be verified. No attendance punch was recorded.',
+    FACE_INVALID_EVIDENCE: 'The face verification evidence was invalid. Try again or contact your Company Admin.',
     EVIDENCE_STORAGE_FAILED: 'The verification photo could not be saved securely. Please try again.',
     DUPLICATE_REQUEST: 'This attendance request was already processed. Refresh the page and check your attendance record.',
     ATTENDANCE_SETUP_REQUIRED: 'Attendance is temporarily unavailable due to a system configuration issue. Contact your Company Admin.',
     ATTENDANCE_POLICY_REJECTED: 'This punch was not approved. Check the QR, GPS, site and attendance rules, then try again.',
     ATTENDANCE_TEMPORARY_FAILURE: 'Attendance is temporarily unavailable. Check your connection and try again.',
+  }
+  if (typeof code === 'string' && messages[code]) return messages[code]
+  if (/^(unknownerror|functionsfetcherror|functionsinvokeerror)$/i.test(message || '')) {
+    return 'Attendance could not be verified. Check your connection and try again.'
   }
   return messages[message] || message || 'Attendance request failed.'
 }
@@ -70,7 +87,7 @@ async function invokePunch(body) {
     try {
       const details = await error.context?.json()
       if (typeof details?.error === 'string') {
-        message = getPunchErrorMessage(details.error)
+        message = getPunchErrorMessage(details.error, details.code)
         if (
           typeof details?.request_id === 'string'
           && ['ATTENDANCE_SETUP_REQUIRED', 'ATTENDANCE_TEMPORARY_FAILURE', 'EVIDENCE_STORAGE_FAILED', 'FACE_VERIFICATION_UNAVAILABLE'].includes(details.code)
@@ -83,7 +100,7 @@ async function invokePunch(body) {
     }
     throw new Error(message)
   }
-  if (data?.error) throw new Error(getPunchErrorMessage(data.error))
+  if (data?.error) throw new Error(getPunchErrorMessage(data.error, data.code))
   return data
 }
 

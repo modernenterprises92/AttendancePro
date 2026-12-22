@@ -386,10 +386,53 @@ Deno.serve(async (request) => {
           challengeId,
         )
         const subjectId = typeof providerResult.subject_id === 'string' ? providerResult.subject_id.trim() : ''
-        const confidence = providerResult.confidence
+        const faceCount = providerResult.face_count
+        const normalizedConfidence = providerResult.normalized_confidence
+        const confidence = typeof normalizedConfidence === 'number'
+          ? normalizedConfidence
+          : providerResult.confidence
+        const enrollmentConfirmed = providerResult.enrolled === true
+          || providerResult.enrollment_confirmed === true
+        const spoofDetected = providerResult.spoof_detected === true
+          || providerResult.presentation_attack_detected === true
+          || providerResult.wall_photo_detected === true
+          || providerResult.printed_photo_detected === true
+          || providerResult.screen_replay_detected === true
+        const responseStatus = providerResult.provider_http_status
+        const faceCountMissing = faceCount === null || faceCount === undefined
+        const responseStatusOk = typeof responseStatus === 'number'
+          && Number.isInteger(responseStatus)
+          && responseStatus >= 200
+          && responseStatus <= 299
+        const nullFaceCountAllowed = faceCountMissing
+          && responseStatusOk
+          && enrollmentConfirmed
+          && providerResult.liveness_verified === true
+          && !spoofDetected
+          && providerResult.low_quality !== true
+          && typeof normalizedConfidence === 'number'
+          && Number.isFinite(normalizedConfidence)
+          && normalizedConfidence >= providerConfig.minimumConfidence
+          && normalizedConfidence <= 1
+        const faceCountValid = faceCountMissing
+          ? nullFaceCountAllowed
+          : Number.isInteger(faceCount) && faceCount === 1
+        let enrollmentRejectionCode = 'FACE_ENROLLMENT_REJECTED'
+        if (typeof faceCount === 'number' && faceCount <= 0) enrollmentRejectionCode = 'FACE_NO_FACE'
+        else if (typeof faceCount === 'number' && faceCount > 1) enrollmentRejectionCode = 'FACE_MULTIPLE_FACES'
+        else if (spoofDetected) enrollmentRejectionCode = 'FACE_SPOOF_DETECTED'
+        else if (providerResult.low_quality === true) enrollmentRejectionCode = 'FACE_LOW_QUALITY'
+        else if (!enrollmentConfirmed) enrollmentRejectionCode = 'FACE_ENROLLMENT_UNCONFIRMED'
+        else if (providerResult.liveness_verified !== true) enrollmentRejectionCode = 'FACE_LIVENESS_FAILED'
+        else if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < providerConfig.minimumConfidence) {
+          enrollmentRejectionCode = 'FACE_LOW_CONFIDENCE'
+        }
         if (
-          providerResult.enrolled !== true ||
+          !enrollmentConfirmed ||
           providerResult.liveness_verified !== true ||
+          spoofDetected ||
+          providerResult.low_quality === true ||
+          !faceCountValid ||
           !subjectId ||
           subjectId.length > 255 ||
           typeof confidence !== 'number' ||
@@ -397,7 +440,11 @@ Deno.serve(async (request) => {
           confidence < providerConfig.minimumConfidence ||
           confidence > 1
         ) {
-          throw new FaceProviderError('Provider did not verify live enrollment above the configured confidence threshold')
+          throw new FaceProviderError(
+            'Provider did not verify live enrollment above the configured confidence threshold',
+            422,
+            enrollmentRejectionCode,
+          )
         }
         if (employee.biometric_subject_id && subjectId !== employee.biometric_subject_id) {
           const deleteChallengeId = crypto.randomUUID()
@@ -486,11 +533,13 @@ Deno.serve(async (request) => {
       }
       if (enrollmentError) {
         const message = safeErrorMessage(enrollmentError)
+        const code = enrollmentError instanceof FaceProviderError ? enrollmentError.code : 'BIOMETRIC_ENROLLMENT_FAILED'
+        console.warn('Biometric enrollment rejected', { rejection_code: code })
         return jsonResponse({
           error: cleanupError
             ? `${message} Temporary selfie cleanup also failed; contact an administrator.`
             : message,
-          code: enrollmentError instanceof FaceProviderError ? 'FACE_PROVIDER_ERROR' : 'BIOMETRIC_ENROLLMENT_FAILED',
+          code,
           ...(enrollmentResult ? { enrollment_status: 'ACTIVE' } : {}),
         }, enrollmentError instanceof FaceProviderError ? enrollmentError.status : 500, corsHeaders)
       }

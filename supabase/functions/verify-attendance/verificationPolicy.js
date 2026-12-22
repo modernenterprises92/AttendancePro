@@ -1,9 +1,17 @@
 export function evaluateFaceVerification(payload, expectedSubjectId, minimumConfidence) {
   const faceMatchVerified = payload?.face_match_verified === true
   const identityVerified = payload?.identity_verified === true && faceMatchVerified
-  const matched = payload?.matched === true
+  const explicitNoMatch = payload?.matched === false || payload?.match === false
+  const matched = !explicitNoMatch && (
+    payload?.matched === true
     || payload?.match === true
     || faceMatchVerified
+  )
+  const spoofDetected = payload?.spoof_detected === true
+    || payload?.presentation_attack_detected === true
+    || payload?.wall_photo_detected === true
+    || payload?.printed_photo_detected === true
+    || payload?.screen_replay_detected === true
   const dataPayload = payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data) ? payload.data : {}
   const resultPayload = payload?.result && typeof payload.result === 'object' && !Array.isArray(payload.result) ? payload.result : {}
   const detections = [payload?.detections, dataPayload.detections, resultPayload.detections].find((value) => Array.isArray(value))
@@ -22,12 +30,12 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     ?? (Array.isArray(detections) ? detections.length : undefined)
   const faceCount = typeof faceCountValue === 'number'
     && Number.isInteger(faceCountValue)
-    && faceCountValue >= 0
       ? faceCountValue
       : typeof faceCountValue === 'string' && /^\d+$/.test(faceCountValue.trim())
         ? Number(faceCountValue)
         : null
-  const oneFacePresent = faceCount === 1
+  const faceCountMissing = faceCountValue === undefined || faceCountValue === null
+  const faceCountInvalid = !faceCountMissing && faceCount === null
   const subjectId = typeof payload?.subject_id === 'string'
     && payload.subject_id.trim().length > 0
     && payload.subject_id.trim().length <= 255
@@ -45,6 +53,10 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     ?? payload?.confidence
     ?? dataPayload.normalized_confidence
     ?? dataPayload.confidence
+  )
+  const normalizedConfidence = normalizeMetric(
+    payload?.normalized_confidence
+    ?? dataPayload.normalized_confidence
   )
   const rawScore = typeof payload?.score === 'number' && Number.isFinite(payload.score)
     ? payload.score
@@ -76,14 +88,27 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     : ''
   const enrolledTemplatePresent = normalizedExpectedSubjectId.length > 0
     && normalizedExpectedSubjectId.length <= 255
+  const enrollmentConfirmed = payload?.enrolled === true || payload?.enrollment_confirmed === true
+  const faceCountFallbackAllowed = faceCountMissing
+    && providerStatusOk
+    && enrollmentConfirmed
+    && livenessVerified
+    && !spoofDetected
+    && payload?.low_quality !== true
+    && normalizedConfidence !== null
+    && thresholdValid
+    && normalizedConfidence >= minimumConfidence
   const verified = thresholdValid
     && enrolledTemplatePresent
     && providerStatusAcceptable
+    && !spoofDetected
+    && payload?.low_quality !== true
     && payload?.verified === true
     && matched
     && faceMatchVerified
     && identityVerified
-    && (faceCount === null || oneFacePresent)
+    && !faceCountInvalid
+    && (faceCountMissing ? faceCountFallbackAllowed : faceCount === 1)
     && subjectId === normalizedExpectedSubjectId
     && livenessVerified
     && confidence !== null
@@ -92,27 +117,75 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     && confidence >= minimumConfidence
 
   let failureReason
+  let failureCode
   if (!verified) {
-    if (!enrolledTemplatePresent) failureReason = 'Active enrolled face template is required'
-    else if (!providerStatusAcceptable) failureReason = 'Face provider did not return a successful HTTP 2xx response'
-    else if (faceCount === 0) failureReason = 'NO_FACE_DETECTED'
-    else if (faceCount !== null && faceCount !== 1) failureReason = 'Ambiguous image: exactly one face is required'
-    else if (!faceMatchVerified) failureReason = 'Provider did not confirm a match against the enrolled face template'
-    else if (!matched) failureReason = 'Provider returned a missing or ambiguous face match'
-    else if (!identityVerified) failureReason = 'Provider did not verify the enrolled identity'
-    else if (subjectId !== normalizedExpectedSubjectId) failureReason = 'Provider returned a different enrolled face template'
-    else if (!livenessVerified) failureReason = 'Liveness check failed'
-    else if (confidence === null) failureReason = 'Provider returned an invalid confidence score'
-    else if (!thresholdValid) failureReason = 'Face verification threshold is invalid'
-    else if (!scoreValid) failureReason = 'Provider returned an invalid match score'
-    else if (confidence < minimumConfidence || effectiveScore < minimumConfidence) failureReason = 'Face match score was below the required threshold'
-    else failureReason = 'Provider did not confirm the face match'
+    if (!enrolledTemplatePresent) {
+      failureCode = 'FACE_ENROLLMENT_REQUIRED'
+      failureReason = 'Active enrolled face template is required'
+    } else if (faceCount === 0 || (faceCount !== null && faceCount < 0)) {
+      failureCode = 'FACE_NO_FACE'
+      failureReason = 'NO_FACE_DETECTED'
+    } else if (faceCountInvalid) {
+      failureCode = 'FACE_INVALID_EVIDENCE'
+      failureReason = 'Provider returned an invalid face count'
+    } else if (faceCount !== null && faceCount !== 1) {
+      failureCode = 'FACE_MULTIPLE_FACES'
+      failureReason = 'Ambiguous image: exactly one face is required'
+    } else if (spoofDetected) {
+      failureCode = 'FACE_SPOOF_DETECTED'
+      failureReason = 'Provider detected a photo or replay presentation'
+    } else if (payload?.low_quality === true) {
+      failureCode = 'FACE_LOW_QUALITY'
+      failureReason = 'Provider rejected the image quality'
+    } else if (!thresholdValid) {
+      failureCode = 'FACE_INVALID_THRESHOLD'
+      failureReason = 'Face verification threshold is invalid'
+    } else if (faceCountMissing && !providerStatusOk) {
+      failureCode = 'FACE_PROVIDER_STATUS_INVALID'
+      failureReason = 'Face provider did not return a successful HTTP 2xx response'
+    } else if (faceCountMissing && !enrollmentConfirmed) {
+      failureCode = 'FACE_ENROLLMENT_UNCONFIRMED'
+      failureReason = 'Provider did not confirm the enrolled face template'
+    } else if (!faceMatchVerified || !matched) {
+      failureCode = 'FACE_MATCH_FAILED'
+      failureReason = 'Provider did not confirm a match against the enrolled face template'
+    } else if (!identityVerified) {
+      failureCode = 'FACE_IDENTITY_FAILED'
+      failureReason = 'Provider did not verify the enrolled identity'
+    } else if (subjectId !== normalizedExpectedSubjectId) {
+      failureCode = 'FACE_WRONG_SUBJECT'
+      failureReason = 'Provider returned a different enrolled face template'
+    } else if (!livenessVerified) {
+      failureCode = 'FACE_LIVENESS_FAILED'
+      failureReason = 'Liveness check failed'
+    } else if (confidence === null) {
+      failureCode = 'FACE_INVALID_CONFIDENCE'
+      failureReason = 'Provider returned an invalid confidence score'
+    } else if (faceCountMissing && (
+      normalizedConfidence === null || normalizedConfidence < minimumConfidence
+    )) {
+      failureCode = 'FACE_LOW_CONFIDENCE'
+      failureReason = 'Face match score was below the required threshold'
+    } else if (!providerStatusAcceptable) {
+      failureCode = 'FACE_PROVIDER_STATUS_INVALID'
+      failureReason = 'Face provider did not return a successful HTTP 2xx response'
+    } else if (!scoreValid) {
+      failureCode = 'FACE_INVALID_SCORE'
+      failureReason = 'Provider returned an invalid match score'
+    } else if (confidence < minimumConfidence || effectiveScore < minimumConfidence) {
+      failureCode = 'FACE_LOW_CONFIDENCE'
+      failureReason = 'Face match score was below the required threshold'
+    } else {
+      failureCode = 'FACE_MATCH_FAILED'
+      failureReason = 'Provider did not confirm the face match'
+    }
   }
 
   return {
     faceMatchVerified,
     matched,
     faceCount,
+    normalizedConfidence,
     score: effectiveScore,
     rawScore,
     distance,
@@ -122,5 +195,6 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     confidence,
     verified,
     failureReason,
+    failureCode,
   }
 }

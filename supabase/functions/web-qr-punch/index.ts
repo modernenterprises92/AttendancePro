@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { evaluateFaceVerification } from './verificationPolicy.js'
 
 type FaceProviderConfig = {
   url: string
@@ -172,59 +173,6 @@ async function callFaceProvider(
   }
 
   return result
-}
-
-function evaluateFaceVerification(
-  payload: Record<string, unknown>,
-  expectedSubjectId: string,
-  minimumConfidence: number,
-) {
-  const faceMatchVerified = payload.face_match_verified === true
-  const identityVerified = payload.identity_verified === true && faceMatchVerified
-  const subjectId = typeof payload.subject_id === 'string'
-    && payload.subject_id.trim()
-    && payload.subject_id.trim().length <= 255
-    ? payload.subject_id.trim()
-    : null
-  const livenessVerified = payload.liveness_verified === true
-  const confidence = typeof payload.confidence === 'number'
-    && Number.isFinite(payload.confidence)
-    && payload.confidence >= 0
-    && payload.confidence <= 1
-    ? payload.confidence
-    : null
-  const verified = payload.verified === true
-    && faceMatchVerified
-    && identityVerified
-    && subjectId === expectedSubjectId
-    && livenessVerified
-    && confidence !== null
-    && confidence >= minimumConfidence
-  const failureReason = verified
-    ? undefined
-    : !faceMatchVerified
-      ? 'Provider did not confirm a match against the enrolled face template'
-      : !identityVerified
-        ? 'Provider did not verify the enrolled identity'
-        : subjectId !== expectedSubjectId
-          ? 'Provider returned a different enrolled face template'
-          : !livenessVerified
-            ? 'Liveness check failed'
-            : confidence === null
-              ? 'Provider returned an invalid confidence score'
-              : confidence < minimumConfidence
-                ? 'Face match score was below the required threshold'
-                : 'Provider did not confirm the face match'
-
-  return {
-    faceMatchVerified,
-    identityVerified,
-    subjectId,
-    livenessVerified,
-    confidence,
-    verified,
-    failureReason,
-  }
 }
 
 class RequestBodyError extends Error {
@@ -407,7 +355,7 @@ function logAttendanceFailure(error: unknown, action: string, requestId: string,
     action,
     failure_code: failureCode,
     upstream_code: getErrorField(error, 'code') || null,
-    error_name: getErrorField(error, 'name') || 'UnknownError',
+    error_name: getErrorField(error, 'name') || 'UnclassifiedError',
   })
 }
 
@@ -556,8 +504,19 @@ Deno.serve(async (request) => {
           site_name: result.site_name,
         }, 200, corsHeaders)
       }
+      const { data: attemptBinding, error: bindingError } = await admin
+        .from('attendance_attempts')
+        .select('id,company_id,employee_id')
+        .eq('id', result.attempt_id)
+        .maybeSingle()
+      if (bindingError) throw bindingError
+      if (!attemptBinding) {
+        return jsonResponse({ error: 'Attendance attempt could not be bound to its employee and company' }, 409, corsHeaders)
+      }
       const finalized = await admin.rpc('finalize_zero_login_attendance_attempt', {
-        p_attempt_id: result.attempt_id,
+        p_attempt_id: attemptBinding.id,
+        p_company_id: attemptBinding.company_id,
+        p_employee_id: attemptBinding.employee_id,
       })
       if (finalized.error || !finalized.data?.ok) {
         const finalizeMessage = finalized.data?.error
@@ -597,6 +556,8 @@ Deno.serve(async (request) => {
       if (attempt.state === 'VERIFIED') {
         const finalized = await admin.rpc('finalize_zero_login_attendance_attempt', {
           p_attempt_id: attempt.id,
+          p_company_id: attempt.company_id,
+          p_employee_id: attempt.employee_id,
         })
         if (finalized.error) throw finalized.error
         return jsonResponse(finalized.data as Record<string, unknown>, 200, corsHeaders)
@@ -720,6 +681,8 @@ Deno.serve(async (request) => {
         const unavailable = providerError instanceof FaceProviderError && providerError.status >= 500
         const { error: completionError } = await admin.rpc('complete_zero_login_face_verification', {
           p_attempt_id: attempt.id,
+          p_company_id: attempt.company_id,
+          p_employee_id: attempt.employee_id,
           p_verification_id: verification.id,
           p_status: unavailable ? 'UNAVAILABLE' : 'FAILED',
           p_identity_verified: false,
@@ -738,6 +701,7 @@ Deno.serve(async (request) => {
           error: unavailable
             ? 'Face verification is temporarily unavailable. No attendance punch was recorded.'
             : 'Face identity or liveness could not be verified. No attendance punch was recorded.',
+          code: unavailable ? 'FACE_VERIFICATION_UNAVAILABLE' : 'FACE_PROVIDER_REJECTED',
         }, unavailable ? 503 : 422, corsHeaders)
       }
 
@@ -752,6 +716,8 @@ Deno.serve(async (request) => {
         'complete_zero_login_face_verification',
         {
           p_attempt_id: attempt.id,
+          p_company_id: attempt.company_id,
+          p_employee_id: attempt.employee_id,
           p_verification_id: verification.id,
           p_status: result.verified ? 'VERIFIED' : 'FAILED',
           p_identity_verified: result.identityVerified,
@@ -769,24 +735,46 @@ Deno.serve(async (request) => {
             subject_id: result.subjectId,
             liveness_verified: result.livenessVerified,
             confidence: result.confidence,
+            normalized_confidence: result.normalizedConfidence,
             request_id: requestId,
             model: providerModel,
             challenge_id: providerPayload.challenge_id,
             issued_at: providerPayload.issued_at,
+            face_count: result.faceCount,
+            matched: result.matched,
+            enrolled: providerPayload.enrolled === true,
+            enrollment_confirmed: providerPayload.enrollment_confirmed === true,
+            low_quality: providerPayload.low_quality === true,
+            spoof_detected: providerPayload.spoof_detected === true
+              || providerPayload.presentation_attack_detected === true
+              || providerPayload.wall_photo_detected === true
+              || providerPayload.printed_photo_detected === true
+              || providerPayload.screen_replay_detected === true,
+            provider_http_status: providerPayload.provider_http_status,
+            failure_code: result.verified ? null : result.failureCode,
           },
           p_failure_reason: result.failureReason ?? null,
         },
       )
       if (completionError) throw completionError
       if (completionStatus !== 'VERIFIED') {
+        console.warn('Zero-login face verification rejected', {
+          rejection_code: result.failureCode,
+          request_id: requestId,
+        })
         return jsonResponse({
           error: 'Face identity or liveness could not be verified. No attendance punch was recorded.',
+          code: result.failureCode,
         }, 422, corsHeaders)
       }
 
       const { data: finalized, error: finalizeError } = await admin.rpc(
         'finalize_zero_login_attendance_attempt',
-        { p_attempt_id: attempt.id },
+        {
+          p_attempt_id: attempt.id,
+          p_company_id: attempt.company_id,
+          p_employee_id: attempt.employee_id,
+        },
       )
       if (finalizeError) throw finalizeError
       if (!finalized?.ok) {

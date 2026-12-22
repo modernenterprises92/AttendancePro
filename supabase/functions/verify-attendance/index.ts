@@ -428,8 +428,6 @@ Deno.serve(async (request) => {
     ) => {
       const { data, error: completionError } = await admin.rpc('complete_attendance_attempt_verification', {
         p_attempt_id: attempt.id,
-        p_company_id: companyId,
-        p_employee_id: employee.id,
         p_verification_id: verification.id,
         p_status: status,
         p_identity_verified: fields.identityVerified ?? false,
@@ -508,10 +506,8 @@ Deno.serve(async (request) => {
       subjectId,
       livenessVerified,
       confidence,
-      normalizedConfidence,
       verified,
       failureReason,
-      failureCode,
     } = faceVerificationResult
     const providerModel = typeof providerPayload.model === 'string' ? providerPayload.model.slice(0, 100) : null
     const requestId = typeof providerPayload.request_id === 'string' ? providerPayload.request_id : null
@@ -530,37 +526,13 @@ Deno.serve(async (request) => {
         subject_id: subjectId,
         liveness_verified: livenessVerified,
         confidence,
-        normalized_confidence: normalizedConfidence,
         request_id: requestId,
         model: providerModel,
-        attempt_id: attempt.id,
-        company_id: companyId,
-        employee_id: employee.id,
-        event_type: attempt.event_type,
         challenge_id: providerPayload.challenge_id,
         issued_at: providerPayload.issued_at,
-        face_count: faceVerificationResult.faceCount,
-        matched: faceVerificationResult.matched,
-        enrolled: providerPayload.enrolled === true,
-        enrollment_confirmed: providerPayload.enrollment_confirmed === true,
-        low_quality: providerPayload.low_quality === true,
-        spoof_detected: providerPayload.spoof_detected === true
-          || providerPayload.presentation_attack_detected === true
-          || providerPayload.wall_photo_detected === true
-          || providerPayload.printed_photo_detected === true
-          || providerPayload.screen_replay_detected === true,
-        provider_http_status: providerPayload.provider_http_status,
-        failure_code: verified ? null : failureCode,
       },
       failureReason,
     })
-
-    if (!verified) {
-      console.warn('Attendance face verification rejected', {
-        rejection_code: failureCode,
-        request_id: requestId,
-      })
-    }
 
     return jsonResponse({
       verification_id: verification.id,
@@ -571,7 +543,6 @@ Deno.serve(async (request) => {
       minimum_confidence_used: providerConfig.minimumConfidence,
       request_id: requestId,
       failure_reason: verified ? null : failureReason,
-      code: verified ? null : failureCode,
     }, 200, corsHeaders)
   } catch (error) {
     const message = safeErrorMessage(error)

@@ -4,6 +4,8 @@
 * **Allowed App Origin:** `https://attendance-pro-liard.vercel.app`
 * **Shell:** PowerShell
 
+> **Current face-provider status:** `FACE_VERIFICATION_URL` is intentionally unset in production. Face enrollment will return “provider unavailable” until a real, verified adapter is available. Do not point it at the current `modern-face-adapter` stub; it does not perform actual face matching or liveness checks.
+
 ---
 
 ## 1. Supabase CLI Login
@@ -48,7 +50,7 @@ $fns = @(
 
 foreach ($fn in $fns) {
   Write-Host "Deploying $fn ..." -ForegroundColor Cyan
-  npx supabase functions deploy $fn --project-ref digjmgbhlqfnenkplgoo
+  npx supabase functions deploy $fn --use-api --remote=digjmgbhlqfnenkplgoo
   if ($LASTEXITCODE -ne 0) { throw "Failed deploying $fn" }
 }
 ```
@@ -62,21 +64,24 @@ foreach ($fn in $fns) {
 ### A. Direct CLI se set karna
 ```powershell
 npx supabase secrets set `
-  FACE_VERIFICATION_MIN_CONFIDENCE="0.80" `
   ALLOWED_APP_ORIGINS="https://attendance-pro-liard.vercel.app" `
-  --project-ref digjmgbhlqfnenkplgoo
+  --remote=digjmgbhlqfnenkplgoo
 ```
 
-### B. Repo ke `.env` file se push karna
+`FACE_VERIFICATION_URL` tab tak set na karein jab tak real provider/adapter verify na ho. Threshold ko sirf policy ke mutabiq badlein.
+
+### B. Private env file se push karna
+
 ```powershell
-npx supabase secrets set --env-file supabase/Secrets/.env.example --project-ref digjmgbhlqfnenkplgoo
+npx supabase secrets set --env-file .\supabase\Secrets\secrets.env --remote=digjmgbhlqfnenkplgoo
 ```
+
+`secrets.env` private local file hai: ismein sirf real values rakhein, ise Git/chat/screenshots mein share na karein. `.env.example` sirf placeholders ka template hai—use kabhi deploy na karein.
 
 ### C. Custom path se push karna
-*(Note: path mein `destop` likha hai — agar folder ka naam `Desktop` hai to use update kar lein.)*
 
 ```powershell
-npx supabase secrets set --env-file "F:\destop\Attendance Pro Enterprise\supabase\Secrets\.env.example" --project-ref digjmgbhlqfnenkplgoo
+npx supabase secrets set --env-file "F:\destop\Attendance Pro Enterprise\supabase\Secrets\secrets.env" --remote=digjmgbhlqfnenkplgoo
 ```
 
 ---
@@ -86,5 +91,5 @@ npx supabase secrets set --env-file "F:\destop\Attendance Pro Enterprise\supabas
 Values security ke liye hidden rehti hain, sirf key names check honge:
 
 ```powershell
-npx supabase secrets list --project-ref digjmgbhlqfnenkplgoo
+npx supabase secrets list --remote=digjmgbhlqfnenkplgoo
 ```

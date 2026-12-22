@@ -373,137 +373,31 @@ Deno.serve(async (request) => {
         if (signed.error || !signed.data?.signedUrl) throw new Error('Unable to prepare private enrollment image')
 
         const challengeId = crypto.randomUUID()
-        let providerResult: Record<string, unknown>
-        try {
-          providerResult = await callFaceProvider(
-            providerConfig,
-            {
-              action: 'enroll',
-              challenge_id: challengeId,
-              image_url: signed.data.signedUrl,
-              employee_id: employee.id,
-              company_id: companyId,
-              existing_subject_id: employee.biometric_subject_id,
-            },
-            challengeId,
-          )
-        } catch (providerError) {
-          console.warn('face-enrollment-provider-result', {
-            request_id: null,
-            provider_status: null,
-            face_count: 'UNAVAILABLE',
-            liveness_verified: 'UNAVAILABLE',
-            enrolled: 'UNAVAILABLE',
-            enrollment_confirmed: 'UNAVAILABLE',
-            confidence_raw: null,
-            normalized_confidence_raw: null,
-            normalized_confidence: null,
-            minConfidence: providerConfig.minimumConfidence,
-            rejection_code: providerError instanceof FaceProviderError
-              ? providerError.code
-              : 'FACE_PROVIDER_ERROR',
-          })
-          throw providerError
-        }
-        const subjectId = typeof providerResult.subject_id === 'string' ? providerResult.subject_id.trim() : ''
-        const faceCount = providerResult.face_count
-        const normalizeConfidence = (value: unknown) => {
-          if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
-          if (value <= 1) return value
-          if (value <= 100) return value / 100
-          return null
-        }
-        const normalizedConfidence = normalizeConfidence(providerResult.normalized_confidence)
-        const confidence = normalizeConfidence(
-          providerResult.normalized_confidence ?? providerResult.confidence,
+        const providerResult = await callFaceProvider(
+          providerConfig,
+          {
+            action: 'enroll',
+            challenge_id: challengeId,
+            image_url: signed.data.signedUrl,
+            employee_id: employee.id,
+            company_id: companyId,
+            existing_subject_id: employee.biometric_subject_id,
+          },
+          challengeId,
         )
-        const enrollmentConfirmed = providerResult.enrolled === true
-          || providerResult.enrollment_confirmed === true
-        const spoofDetected = providerResult.spoof_detected === true
-          || providerResult.presentation_attack_detected === true
-          || providerResult.wall_photo_detected === true
-          || providerResult.printed_photo_detected === true
-          || providerResult.screen_replay_detected === true
-        const responseStatus = providerResult.provider_http_status
-        const faceCountMissing = faceCount === null
-        const responseStatusOk = typeof responseStatus === 'number'
-          && Number.isInteger(responseStatus)
-          && responseStatus >= 200
-          && responseStatus <= 299
-        const normalizedConfidenceValid = normalizedConfidence !== null
-          && normalizedConfidence >= providerConfig.minimumConfidence
-          && normalizedConfidence <= 1
-        const nullFaceCountAllowed = faceCountMissing
-          && responseStatusOk
-          && enrollmentConfirmed
-          && providerResult.liveness_verified === true
-          && !spoofDetected
-          && providerResult.low_quality !== true
-          && normalizedConfidenceValid
-        const faceCountValid = faceCountMissing
-          ? nullFaceCountAllowed
-          : typeof faceCount === 'number' && Number.isInteger(faceCount) && faceCount === 1
-        let enrollmentRejectionCode = 'FACE_ENROLLMENT_REJECTED'
-        if (typeof faceCount === 'number' && faceCount <= 0) enrollmentRejectionCode = 'FACE_NO_FACE'
-        else if (typeof faceCount === 'number' && faceCount > 1) enrollmentRejectionCode = 'FACE_MULTIPLE_FACES'
-        else if (faceCount === undefined || (faceCount !== null && !faceCountValid)) {
-          enrollmentRejectionCode = 'FACE_INVALID_EVIDENCE'
-        } else if (spoofDetected) enrollmentRejectionCode = 'FACE_SPOOF_DETECTED'
-        else if (providerResult.low_quality === true) enrollmentRejectionCode = 'FACE_LOW_QUALITY'
-        else if (!responseStatusOk) enrollmentRejectionCode = 'FACE_PROVIDER_STATUS_INVALID'
-        else if (!enrollmentConfirmed) enrollmentRejectionCode = 'FACE_ENROLLMENT_UNCONFIRMED'
-        else if (providerResult.liveness_verified !== true) enrollmentRejectionCode = 'FACE_LIVENESS_FAILED'
-        else if (confidence === null || confidence < providerConfig.minimumConfidence) {
-          enrollmentRejectionCode = 'FACE_LOW_CONFIDENCE'
-        } else if (faceCountMissing && !normalizedConfidenceValid) {
-          enrollmentRejectionCode = normalizedConfidence === null
-            ? 'FACE_INVALID_CONFIDENCE'
-            : 'FACE_LOW_CONFIDENCE'
-        }
-        const enrollmentEvidenceValid = responseStatusOk
-          && enrollmentConfirmed
-          && providerResult.liveness_verified === true
-          && !spoofDetected
-          && providerResult.low_quality !== true
-          && faceCountValid
-          && Boolean(subjectId)
-          && subjectId.length <= 255
-          && confidence !== null
-          && confidence >= providerConfig.minimumConfidence
-          && confidence <= 1
-        const logMetric = (value: unknown) => {
-          if (typeof value === 'number' && Number.isFinite(value)) return value
-          if (typeof value === 'string') return value.slice(0, 32)
-          return null
-        }
-        console.info('face-enrollment-provider-result', {
-          request_id: providerResult.request_id,
-          provider_status: responseStatus,
-          face_count: typeof faceCount === 'number' || faceCount === null ? faceCount : 'MISSING_OR_INVALID',
-          liveness_verified: typeof providerResult.liveness_verified === 'boolean'
-            ? providerResult.liveness_verified
-            : 'MISSING_OR_INVALID',
-          enrolled: typeof providerResult.enrolled === 'boolean'
-            ? providerResult.enrolled
-            : 'MISSING_OR_INVALID',
-          enrollment_confirmed: typeof providerResult.enrollment_confirmed === 'boolean'
-            ? providerResult.enrollment_confirmed
-            : 'MISSING_OR_INVALID',
-          confidence_raw: logMetric(providerResult.confidence),
-          normalized_confidence_raw: logMetric(providerResult.normalized_confidence),
-          confidence,
-          normalized_confidence: normalizedConfidence,
-          minConfidence: providerConfig.minimumConfidence,
-          low_quality: providerResult.low_quality === true,
-          spoof_detected: spoofDetected,
-          rejection_code: enrollmentEvidenceValid ? null : enrollmentRejectionCode,
-        })
-        if (!enrollmentEvidenceValid) {
-          throw new FaceProviderError(
-            'Provider did not verify live enrollment above the configured confidence threshold',
-            422,
-            enrollmentRejectionCode,
-          )
+        const subjectId = typeof providerResult.subject_id === 'string' ? providerResult.subject_id.trim() : ''
+        const confidence = providerResult.confidence
+        if (
+          providerResult.enrolled !== true ||
+          providerResult.liveness_verified !== true ||
+          !subjectId ||
+          subjectId.length > 255 ||
+          typeof confidence !== 'number' ||
+          !Number.isFinite(confidence) ||
+          confidence < providerConfig.minimumConfidence ||
+          confidence > 1
+        ) {
+          throw new FaceProviderError('Provider did not verify live enrollment above the configured confidence threshold')
         }
         if (employee.biometric_subject_id && subjectId !== employee.biometric_subject_id) {
           const deleteChallengeId = crypto.randomUUID()
@@ -592,13 +486,11 @@ Deno.serve(async (request) => {
       }
       if (enrollmentError) {
         const message = safeErrorMessage(enrollmentError)
-        const code = enrollmentError instanceof FaceProviderError ? enrollmentError.code : 'BIOMETRIC_ENROLLMENT_FAILED'
-        console.warn('Biometric enrollment rejected', { rejection_code: code })
         return jsonResponse({
           error: cleanupError
             ? `${message} Temporary selfie cleanup also failed; contact an administrator.`
             : message,
-          code,
+          code: enrollmentError instanceof FaceProviderError ? 'FACE_PROVIDER_ERROR' : 'BIOMETRIC_ENROLLMENT_FAILED',
           ...(enrollmentResult ? { enrollment_status: 'ACTIVE' } : {}),
         }, enrollmentError instanceof FaceProviderError ? enrollmentError.status : 500, corsHeaders)
       }

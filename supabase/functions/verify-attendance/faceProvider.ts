@@ -6,13 +6,11 @@ export type FaceProviderConfig = {
 
 export class FaceProviderError extends Error {
   status: number
-  code: string
 
-  constructor(message: string, status = 502, code = 'FACE_PROVIDER_ERROR') {
+  constructor(message: string, status = 502) {
     super(message)
     this.name = 'FaceProviderError'
     this.status = status
-    this.code = code
   }
 }
 
@@ -170,6 +168,5 @@ export async function callFaceProvider(
     throw new FaceProviderError('Face provider response is missing a valid request ID')
   }
 
-  result.provider_http_status = response.status
   return result
 }

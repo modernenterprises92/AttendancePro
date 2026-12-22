@@ -1,5 +1,3 @@
-import { parseConfidenceThreshold } from './confidenceThreshold.js'
-
 export type FaceProviderConfig = {
   url: string
   secret: string
@@ -8,13 +6,11 @@ export type FaceProviderConfig = {
 
 export class FaceProviderError extends Error {
   status: number
-  code: string
 
-  constructor(message: string, status = 502, code = 'FACE_PROVIDER_ERROR') {
+  constructor(message: string, status = 502) {
     super(message)
     this.name = 'FaceProviderError'
     this.status = status
-    this.code = code
   }
 }
 
@@ -22,10 +18,7 @@ export function getFaceProviderConfig(): FaceProviderConfig | null {
   const url = Deno.env.get('FACE_VERIFICATION_URL')
   const secret = Deno.env.get('FACE_VERIFICATION_SECRET')
   const thresholdValue = Deno.env.get('FACE_VERIFICATION_MIN_CONFIDENCE')?.trim()
-  const minimumConfidence = parseConfidenceThreshold(thresholdValue)
-  if (thresholdValue && !Number.isFinite(Number(thresholdValue))) {
-    console.warn('Invalid FACE_VERIFICATION_MIN_CONFIDENCE; using the 0.8 fallback')
-  }
+  const minimumConfidence = thresholdValue ? Number(thresholdValue) : 0.8
 
   if (!url || !secret || secret.length < 32 || !Number.isFinite(minimumConfidence) || minimumConfidence < 0 || minimumConfidence > 1) {
     return null
@@ -175,6 +168,5 @@ export async function callFaceProvider(
     throw new FaceProviderError('Face provider response is missing a valid request ID')
   }
 
-  result.provider_http_status = response.status
   return result
 }

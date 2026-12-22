@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+
 type FaceProviderConfig = {
   url: string
   secret: string
@@ -33,131 +34,6 @@ function getFaceProviderConfig(): FaceProviderConfig | null {
   }
 
   return { url, secret, minimumConfidence }
-}
-
-function evaluateFaceVerification(
-  payload: Record<string, unknown>,
-  expectedSubjectId: string,
-  minimumConfidence: number,
-) {
-  const faceMatchVerified = payload.face_match_verified === true
-  const identityVerified = payload.identity_verified === true && faceMatchVerified
-  const matched = payload.matched === true
-    || payload.match === true
-    || faceMatchVerified
-  const dataPayload = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
-    ? payload.data as Record<string, unknown>
-    : {}
-  const resultPayload = payload.result && typeof payload.result === 'object' && !Array.isArray(payload.result)
-    ? payload.result as Record<string, unknown>
-    : {}
-  const detections = [payload.detections, dataPayload.detections, resultPayload.detections]
-    .find((value) => Array.isArray(value))
-  const faceCountValue = payload.face_count
-    ?? payload.faceCount
-    ?? payload.detected_faces
-    ?? payload.faces_detected
-    ?? payload.faces_count
-    ?? (Array.isArray(payload.faces) ? payload.faces.length : undefined)
-    ?? dataPayload.face_count
-    ?? dataPayload.faceCount
-    ?? dataPayload.faces_detected
-    ?? resultPayload.face_count
-    ?? resultPayload.faceCount
-    ?? resultPayload.faces_detected
-    ?? (Array.isArray(detections) ? detections.length : undefined)
-  const faceCount = typeof faceCountValue === 'number'
-    && Number.isInteger(faceCountValue)
-    && faceCountValue >= 0
-    ? faceCountValue
-    : typeof faceCountValue === 'string' && /^\d+$/.test(faceCountValue.trim())
-      ? Number(faceCountValue)
-      : null
-  const subjectId = typeof payload.subject_id === 'string'
-    && payload.subject_id.trim().length > 0
-    && payload.subject_id.trim().length <= 255
-    ? payload.subject_id.trim()
-    : null
-  const livenessVerified = payload.liveness_verified === true
-  const normalizeMetric = (value: unknown) => {
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
-    if (value <= 1) return value
-    if (value <= 100) return value / 100
-    return null
-  }
-  const confidence = normalizeMetric(
-    payload.normalized_confidence
-    ?? payload.confidence
-    ?? dataPayload.normalized_confidence
-    ?? dataPayload.confidence,
-  )
-  const rawScore = typeof payload.score === 'number' && Number.isFinite(payload.score)
-    ? payload.score
-    : typeof payload.similarity === 'number' && Number.isFinite(payload.similarity)
-      ? payload.similarity
-      : null
-  const effectiveScore = normalizeMetric(rawScore) ?? confidence
-  const providerStatus = typeof payload.provider_http_status === 'number'
-    && Number.isInteger(payload.provider_http_status)
-    ? payload.provider_http_status
-    : null
-  const providerStatusOk = providerStatus !== null
-    && providerStatus >= 200
-    && providerStatus <= 299
-  const providerStatusAcceptable = providerStatus === null || providerStatusOk
-  const thresholdValid = typeof minimumConfidence === 'number'
-    && Number.isFinite(minimumConfidence)
-    && minimumConfidence >= 0
-    && minimumConfidence <= 1
-  const enrolledTemplatePresent = typeof expectedSubjectId === 'string'
-    && expectedSubjectId.trim().length > 0
-    && expectedSubjectId.trim().length <= 255
-  const verified = thresholdValid
-    && enrolledTemplatePresent
-    && providerStatusAcceptable
-    && payload.verified === true
-    && matched
-    && faceMatchVerified
-    && identityVerified
-    && (faceCount === null || faceCount === 1)
-    && subjectId === expectedSubjectId
-    && livenessVerified
-    && confidence !== null
-    && effectiveScore !== null
-    && effectiveScore >= minimumConfidence
-    && confidence >= minimumConfidence
-
-  let failureReason: string | undefined
-  if (!verified) {
-    if (!enrolledTemplatePresent) failureReason = 'Active enrolled face template is required'
-    else if (!providerStatusAcceptable) failureReason = 'Face provider did not return a successful HTTP 2xx response'
-    else if (faceCount === 0) failureReason = 'NO_FACE_DETECTED'
-    else if (faceCount !== null && faceCount !== 1) failureReason = 'Ambiguous image: exactly one face is required'
-    else if (!faceMatchVerified) failureReason = 'Provider did not confirm a match against the enrolled face template'
-    else if (!matched) failureReason = 'Provider returned a missing or ambiguous face match'
-    else if (!identityVerified) failureReason = 'Provider did not verify the enrolled identity'
-    else if (subjectId !== expectedSubjectId) failureReason = 'Provider returned a different enrolled face template'
-    else if (!livenessVerified) failureReason = 'Liveness check failed'
-    else if (confidence === null) failureReason = 'Provider returned an invalid confidence score'
-    else if (!thresholdValid) failureReason = 'Face verification threshold is invalid'
-    else if (effectiveScore === null) failureReason = 'Provider returned an invalid match score'
-    else if (confidence < minimumConfidence || effectiveScore < minimumConfidence) failureReason = 'Face match score was below the required threshold'
-    else failureReason = 'Provider did not confirm the face match'
-  }
-
-  return {
-    faceMatchVerified,
-    matched,
-    faceCount,
-    score: effectiveScore,
-    rawScore,
-    identityVerified,
-    subjectId,
-    livenessVerified,
-    confidence,
-    verified,
-    failureReason,
-  }
 }
 
 function toHex(bytes: Uint8Array) {
@@ -298,6 +174,59 @@ async function callFaceProvider(
   return result
 }
 
+function evaluateFaceVerification(
+  payload: Record<string, unknown>,
+  expectedSubjectId: string,
+  minimumConfidence: number,
+) {
+  const faceMatchVerified = payload.face_match_verified === true
+  const identityVerified = payload.identity_verified === true && faceMatchVerified
+  const subjectId = typeof payload.subject_id === 'string'
+    && payload.subject_id.trim()
+    && payload.subject_id.trim().length <= 255
+    ? payload.subject_id.trim()
+    : null
+  const livenessVerified = payload.liveness_verified === true
+  const confidence = typeof payload.confidence === 'number'
+    && Number.isFinite(payload.confidence)
+    && payload.confidence >= 0
+    && payload.confidence <= 1
+    ? payload.confidence
+    : null
+  const verified = payload.verified === true
+    && faceMatchVerified
+    && identityVerified
+    && subjectId === expectedSubjectId
+    && livenessVerified
+    && confidence !== null
+    && confidence >= minimumConfidence
+  const failureReason = verified
+    ? undefined
+    : !faceMatchVerified
+      ? 'Provider did not confirm a match against the enrolled face template'
+      : !identityVerified
+        ? 'Provider did not verify the enrolled identity'
+        : subjectId !== expectedSubjectId
+          ? 'Provider returned a different enrolled face template'
+          : !livenessVerified
+            ? 'Liveness check failed'
+            : confidence === null
+              ? 'Provider returned an invalid confidence score'
+              : confidence < minimumConfidence
+                ? 'Face match score was below the required threshold'
+                : 'Provider did not confirm the face match'
+
+  return {
+    faceMatchVerified,
+    identityVerified,
+    subjectId,
+    livenessVerified,
+    confidence,
+    verified,
+    failureReason,
+  }
+}
+
 class RequestBodyError extends Error {
   status: number
 
@@ -399,27 +328,6 @@ function decodeJpeg(value: unknown) {
 
 function normalizeWebQrError(message: string) {
   const normalized = message.toLowerCase()
-  if (normalized.includes('trusted verification service') || normalized.includes('trusted attendance service')) return 'ATTENDANCE_SETUP_REQUIRED'
-  if (normalized.includes('attempt is not awaiting verification') || normalized.includes('attendance attempt cannot be finalized')) return 'ATTENDANCE_ATTEMPT_INVALID'
-  if (normalized.includes('attempt expired') || normalized.includes('attendance attempt expired')) return 'ATTENDANCE_ATTEMPT_EXPIRED'
-  if (normalized.includes('verification does not belong') || normalized.includes('does not match this record') || normalized.includes('does not match this attempt')) return 'ATTENDANCE_ATTEMPT_SCOPE_MISMATCH'
-  if (normalized.includes('attendance employee no longer exists') || normalized.includes('active employee') || normalized.includes('employee access is disabled')) return 'EMPLOYEE_INACTIVE'
-  if (normalized.includes('invalid verification result')) return 'FACE_VERIFICATION_FAILED'
-  if (normalized.includes('verified face evidence') || normalized.includes('verified face identity') || normalized.includes('photo is missing') || normalized.includes('biometric')) return 'FACE_VERIFICATION_FAILED'
-  if (normalized.includes('evidence record') || normalized.includes('evidence attempt') || normalized.includes('verification photo') || normalized.includes('image was not uploaded') || normalized.includes('registered verification evidence')) return 'EVIDENCE_STORAGE_FAILED'
-  if (normalized.includes('outside') && normalized.includes('gps')) return 'OUTSIDE_GEOFENCE'
-  if (normalized.includes('geofence')) return 'OUTSIDE_GEOFENCE'
-  if (normalized.includes('gps location') || normalized.includes('current gps') || normalized.includes('gps is required')) return 'GPS_REQUIRED'
-  if (normalized.includes('branch qr') || normalized.includes('branch does not match') || normalized.includes('authorized for this branch') || normalized.includes('not authorized')) return 'SITE_MISMATCH'
-  if (normalized.includes('qr is no longer valid') || normalized.includes('qr location') || normalized.includes('site is no longer active') || normalized.includes('selected site')) return 'SITE_MISMATCH'
-  if (normalized.includes('attendance method was disabled') || normalized.includes('gps attendance was disabled') || normalized.includes('face verification was disabled')) return 'ATTENDANCE_METHOD_DISABLED'
-  if (normalized.includes('disabled before punch finalization')) return 'ATTENDANCE_METHOD_DISABLED'
-  if (normalized.includes('duplicate check-in')) return 'DUPLICATE_CHECK_IN'
-  if (normalized.includes('duplicate check-out')) return 'DUPLICATE_CHECK_OUT'
-  if (normalized.includes('preceding check-in')) return 'CHECK_OUT_WITHOUT_CHECK_IN'
-  if (normalized.includes('check-out must occur after check-in')) return 'INVALID_PUNCH_ORDER'
-  if (normalized.includes('break is active')) return 'ACTIVE_BREAK'
-  if (normalized.includes('duplicate') || normalized.includes('already used')) return 'DUPLICATE_REQUEST'
   if (normalized.includes('revok')) return 'REVOKED'
   if (normalized.includes('expired') || normalized.includes('no longer valid')) return 'EXPIRED'
   if (normalized.includes('usage limit') || normalized.includes('maximum use')) return 'USAGE_LIMIT_EXCEEDED'
@@ -484,8 +392,8 @@ function classifyAttendanceFailure(error: unknown) {
     return { code: 'EVIDENCE_STORAGE_FAILED', status: 503, message: 'EVIDENCE_STORAGE_FAILED' }
   }
   if (upstreamCode === 'P0001') {
-    const code = normalizeWebQrError(errorMessage)
-    return { code, status: 409, message: code }
+    const message = normalizeWebQrError(errorMessage)
+    return { code: message, status: 409, message }
   }
   if (/network|fetch|timeout|temporarily unavailable/.test(errorMessage) || upstreamCode.startsWith('08')) {
     return { code: 'ATTENDANCE_TEMPORARY_FAILURE', status: 503, message: 'ATTENDANCE_TEMPORARY_FAILURE' }
@@ -493,29 +401,13 @@ function classifyAttendanceFailure(error: unknown) {
   return { code: 'ATTENDANCE_TEMPORARY_FAILURE', status: 500, message: 'ATTENDANCE_TEMPORARY_FAILURE' }
 }
 
-function safePostgresError(error: unknown) {
-  return {
-    code: getErrorField(error, 'code') || null,
-    message: getErrorField(error, 'message') || null,
-    details: getErrorField(error, 'details') || null,
-    hint: getErrorField(error, 'hint') || null,
-  }
-}
-
-function logAttendanceFailure(
-  error: unknown,
-  action: string,
-  requestId: string,
-  failureCode: string,
-  rpcName: string,
-) {
-  const postgres = safePostgresError(error)
+function logAttendanceFailure(error: unknown, action: string, requestId: string, failureCode: string) {
   console.error('Zero-login attendance request failed', {
     request_id: requestId,
     action,
-    rpc_name: rpcName || null,
     failure_code: failureCode,
-    ...postgres,
+    upstream_code: getErrorField(error, 'code') || null,
+    error_name: getErrorField(error, 'name') || 'UnknownError',
   })
 }
 
@@ -534,7 +426,6 @@ Deno.serve(async (request) => {
   const corsHeaders = getCorsHeaders(request, allowedOrigins)
   const correlationId = crypto.randomUUID()
   let action = 'unknown'
-  let rpcName = ''
   const origin = request.headers.get('Origin')
   if (request.method === 'OPTIONS') {
     if (!origin || !allowedOrigins.includes(origin)) {
@@ -571,7 +462,6 @@ Deno.serve(async (request) => {
       if (typeof body.qr_token !== 'string') {
         return jsonResponse({ available: false }, 400, corsHeaders)
       }
-      rpcName = 'get_public_attendance_qr_info'
       const { data, error } = await admin.rpc('get_public_attendance_qr_info', {
         p_qr_token: body.qr_token,
       })
@@ -590,7 +480,6 @@ Deno.serve(async (request) => {
       }
       let employeeCode = typeof body.employee_code === 'string' ? body.employee_code.trim() : null
       if (mode === 'web_pin') {
-        rpcName = 'get_public_attendance_qr_info'
         const { data: qrInfo, error: qrInfoError } = await admin.rpc('get_public_attendance_qr_info', {
           p_qr_token: typeof body.qr_token === 'string' ? body.qr_token.trim() : '',
         })
@@ -598,7 +487,6 @@ Deno.serve(async (request) => {
         if (!qrInfo?.available) {
           return jsonResponse({ error: qrInfo?.error || 'INVALID_QR' }, 400, corsHeaders)
         }
-        rpcName = 'resolve_web_qr_punch_employee_code'
         const { data: resolvedEmployeeCode, error: employeeLookupError } = await admin.rpc(
           'resolve_web_qr_punch_employee_code',
           {
@@ -620,7 +508,6 @@ Deno.serve(async (request) => {
         && /^[0-9a-f-]{36}$/i.test(body.request_id)
         ? body.request_id
         : crypto.randomUUID()
-      rpcName = 'begin_zero_login_attendance_attempt'
       const { data, error } = await admin.rpc('begin_zero_login_attendance_attempt', {
         p_mode: mode,
         p_qr_token: typeof body.qr_token === 'string' ? body.qr_token.trim() : null,
@@ -635,7 +522,7 @@ Deno.serve(async (request) => {
       })
       if (error) {
         const failure = classifyAttendanceFailure(error)
-        logAttendanceFailure(error, action, correlationId, failure.code, rpcName)
+        logAttendanceFailure(error, action, correlationId, failure.code)
         return jsonResponse({
           error: failure.message,
           code: failure.code,
@@ -669,7 +556,6 @@ Deno.serve(async (request) => {
           site_name: result.site_name,
         }, 200, corsHeaders)
       }
-      rpcName = 'finalize_zero_login_attendance_attempt'
       const finalized = await admin.rpc('finalize_zero_login_attendance_attempt', {
         p_attempt_id: result.attempt_id,
       })
@@ -709,7 +595,6 @@ Deno.serve(async (request) => {
       }
 
       if (attempt.state === 'VERIFIED') {
-        rpcName = 'finalize_zero_login_attendance_attempt'
         const finalized = await admin.rpc('finalize_zero_login_attendance_attempt', {
           p_attempt_id: attempt.id,
         })
@@ -758,13 +643,11 @@ Deno.serve(async (request) => {
         .maybeSingle()
       if (settingsError) throw settingsError
       const retentionDays = Math.min(Math.max(settings?.biometric_retention_days ?? 30, 1), 365)
-      rpcName = 'storage.upload'
       const { error: uploadError } = await admin.storage
         .from('attendance-verifications')
         .upload(storagePath, imageBytes, { contentType: 'image/jpeg', upsert: false })
       if (uploadError) throw uploadError
 
-      rpcName = 'attendance_photos.insert'
       const { data: photo, error: photoError } = await admin
         .from('attendance_photos')
         .insert({
@@ -782,7 +665,6 @@ Deno.serve(async (request) => {
         throw photoError
       }
 
-      rpcName = 'attendance_verifications.insert'
       const { data: verification, error: verificationError } = await admin
         .from('attendance_verifications')
         .insert({
@@ -836,7 +718,6 @@ Deno.serve(async (request) => {
         )
       } catch (providerError) {
         const unavailable = providerError instanceof FaceProviderError && providerError.status >= 500
-        rpcName = 'complete_zero_login_face_verification'
         const { error: completionError } = await admin.rpc('complete_zero_login_face_verification', {
           p_attempt_id: attempt.id,
           p_verification_id: verification.id,
@@ -867,7 +748,6 @@ Deno.serve(async (request) => {
       )
       const providerModel = typeof providerPayload.model === 'string' ? providerPayload.model.slice(0, 100) : null
       const requestId = typeof providerPayload.request_id === 'string' ? providerPayload.request_id : null
-      rpcName = 'complete_zero_login_face_verification'
       const { data: completionStatus, error: completionError } = await admin.rpc(
         'complete_zero_login_face_verification',
         {
@@ -888,15 +768,11 @@ Deno.serve(async (request) => {
             identity_verified: result.identityVerified,
             subject_id: result.subjectId,
             liveness_verified: result.livenessVerified,
-            face_count: result.faceCount,
-            matched: result.matched,
-            score: result.score,
             confidence: result.confidence,
             request_id: requestId,
             model: providerModel,
             challenge_id: providerPayload.challenge_id,
             issued_at: providerPayload.issued_at,
-            provider_http_status: 200,
           },
           p_failure_reason: result.failureReason ?? null,
         },
@@ -905,23 +781,17 @@ Deno.serve(async (request) => {
       if (completionStatus !== 'VERIFIED') {
         return jsonResponse({
           error: 'Face identity or liveness could not be verified. No attendance punch was recorded.',
-          code: 'FACE_VERIFICATION_FAILED',
-          failure_reason: result.failureReason || 'Face identity or liveness could not be verified',
         }, 422, corsHeaders)
       }
 
-      rpcName = 'finalize_zero_login_attendance_attempt'
       const { data: finalized, error: finalizeError } = await admin.rpc(
         'finalize_zero_login_attendance_attempt',
         { p_attempt_id: attempt.id },
       )
       if (finalizeError) throw finalizeError
       if (!finalized?.ok) {
-        const finalizeCode = normalizeWebQrError(String(finalized?.error || 'The attendance punch could not be finalized'))
         return jsonResponse({
-          error: finalizeCode,
-          code: finalizeCode,
-          request_id: correlationId,
+          error: finalized?.error || 'The attendance punch could not be finalized.',
         }, 409, corsHeaders)
       }
       return jsonResponse(finalized as Record<string, unknown>, 200, corsHeaders)
@@ -930,7 +800,7 @@ Deno.serve(async (request) => {
     return jsonResponse({ error: 'Unsupported attendance request' }, 400, corsHeaders)
   } catch (error) {
     const failure = classifyAttendanceFailure(error)
-    logAttendanceFailure(error, action, correlationId, failure.code, rpcName)
+    logAttendanceFailure(error, action, correlationId, failure.code)
     return jsonResponse({
       error: failure.message,
       code: failure.code,

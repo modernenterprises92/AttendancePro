@@ -1196,32 +1196,18 @@ export default function AttendancePage() {
       setSelfieCameraError('Camera image quality is too low. Select a higher-resolution camera and try again.')
       return
     }
-    const cropSize = Math.min(video.videoWidth, video.videoHeight)
-    const sourceX = Math.round((video.videoWidth - cropSize) / 2)
-    const sourceY = Math.round((video.videoHeight - cropSize) / 2)
-    const outputSize = Math.min(1280, cropSize)
+
+    const scale = Math.min(1, 1280 / video.videoWidth)
     const canvas = document.createElement('canvas')
-    canvas.width = outputSize
-    canvas.height = outputSize
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
     const context = canvas.getContext('2d')
     if (!context) {
       setSelfieCameraError('Unable to prepare the selfie image.')
       return
     }
 
-    context.translate(outputSize, 0)
-    context.scale(-1, 1)
-    context.drawImage(
-      video,
-      sourceX,
-      sourceY,
-      cropSize,
-      cropSize,
-      0,
-      0,
-      outputSize,
-      outputSize,
-    )
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
     let quality = 0.82
     let blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
     while (blob && blob.size > 1_500_000 && quality > 0.58) {
@@ -1996,23 +1982,14 @@ export default function AttendancePage() {
           )}
           {selfiePreview && <img src={selfiePreview} alt="Captured selfie preview" className="mt-4 h-48 w-full rounded-lg object-contain bg-slate-950" />}
           {selfieCameraOpen && (
-            <div className="relative mt-4 max-h-80 w-full overflow-hidden rounded-lg bg-black">
-              <video
-                ref={selfieVideoRef}
-                autoPlay
-                muted
-                playsInline
-                onLoadedMetadata={() => setSelfieCameraReady(true)}
-                className="max-h-80 w-full scale-x-[-1] object-contain"
-              />
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="relative aspect-square h-[82%] rounded-full border-4 border-cyan-300 shadow-[0_0_0_9999px_rgba(0,0,0,0.38)]">
-                  <p className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-950/90 px-3 py-1 text-xs font-semibold text-cyan-200">
-                    Face circle ke andar rakhein
-                  </p>
-                </div>
-              </div>
-            </div>
+            <video
+              ref={selfieVideoRef}
+              autoPlay
+              muted
+              playsInline
+              onLoadedMetadata={() => setSelfieCameraReady(true)}
+              className="mt-4 max-h-80 w-full rounded-lg bg-black object-contain"
+            />
           )}
           <div className="mt-4 flex flex-wrap gap-3">
             {selfieCameraOpen ? (

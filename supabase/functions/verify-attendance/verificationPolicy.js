@@ -71,9 +71,11 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     && Number.isFinite(minimumConfidence)
     && minimumConfidence >= 0
     && minimumConfidence <= 1
-  const enrolledTemplatePresent = typeof expectedSubjectId === 'string'
-    && expectedSubjectId.trim().length > 0
-    && expectedSubjectId.trim().length <= 255
+  const normalizedExpectedSubjectId = typeof expectedSubjectId === 'string'
+    ? expectedSubjectId.trim()
+    : ''
+  const enrolledTemplatePresent = normalizedExpectedSubjectId.length > 0
+    && normalizedExpectedSubjectId.length <= 255
   const verified = thresholdValid
     && enrolledTemplatePresent
     && providerStatusAcceptable
@@ -82,7 +84,7 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     && faceMatchVerified
     && identityVerified
     && (faceCount === null || oneFacePresent)
-    && subjectId === expectedSubjectId
+    && subjectId === normalizedExpectedSubjectId
     && livenessVerified
     && confidence !== null
     && scoreValid
@@ -98,7 +100,7 @@ export function evaluateFaceVerification(payload, expectedSubjectId, minimumConf
     else if (!faceMatchVerified) failureReason = 'Provider did not confirm a match against the enrolled face template'
     else if (!matched) failureReason = 'Provider returned a missing or ambiguous face match'
     else if (!identityVerified) failureReason = 'Provider did not verify the enrolled identity'
-    else if (subjectId !== expectedSubjectId) failureReason = 'Provider returned a different enrolled face template'
+    else if (subjectId !== normalizedExpectedSubjectId) failureReason = 'Provider returned a different enrolled face template'
     else if (!livenessVerified) failureReason = 'Liveness check failed'
     else if (confidence === null) failureReason = 'Provider returned an invalid confidence score'
     else if (!thresholdValid) failureReason = 'Face verification threshold is invalid'

@@ -1,8 +1,7 @@
--- Yeh ek baar chalane wali script hai; execution se pehle neeche diye instructions padhein:
--- 1. Supabase Auth mein intended administrator account banayein aur email verify karein.
--- 2. Neeche REPLACE_WITH_SUPER_ADMIN_VERIFIED_EMAIL ko usi verified email se badlein.
--- 3. Script ko SQL Editor mein sirf ek baar chalayein.
--- 4. Actual email ko Git mein commit na karein; execution ke baad is copy ko Git se hatayein ya outside version control rakhein.
+-- Before running this one-time script:
+-- 1. Create and verify the intended administrator email in Supabase Auth.
+-- 2. Replace REPLACE_WITH_SUPER_ADMIN_VERIFIED_EMAIL below with that exact email.
+-- 3. Run the script once, and remove or keep this copy only outside version control.
 
 do $$
 declare
@@ -14,7 +13,7 @@ begin
   where lower(email) = lower('REPLACE_WITH_SUPER_ADMIN_VERIFIED_EMAIL');
 
   if admin_user_id is null then
-    raise exception 'Configured administrator email ke liye koi Supabase Auth user nahi mila';
+    raise exception 'No Supabase Auth user found for the configured administrator email';
   end if;
 
   insert into public.platform_roles (user_id, role)

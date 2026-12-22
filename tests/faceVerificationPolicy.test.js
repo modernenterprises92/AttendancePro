@@ -1,1 +1,75 @@
-import a0_0x180966 from'node:test';import a0_0x438fb4 from'node:assert/strict';import{evaluateFaceVerification}from'../supabase/functions/verify-attendance/verificationPolicy.js';const expectedSubjectId='enrolled-subject-123',validPayload={'verified':!![],'face_match_verified':!![],'identity_verified':!![],'subject_id':expectedSubjectId,'liveness_verified':!![],'confidence':0.9};a0_0x180966('accepts\x20a\x20live\x20face\x20only\x20when\x20it\x20matches\x20the\x20enrolled\x20subject\x20above\x20threshold',()=>{const _0x4c7aa7=evaluateFaceVerification(validPayload,expectedSubjectId,0.8);a0_0x438fb4['equal'](_0x4c7aa7['verified'],!![]),a0_0x438fb4['equal'](_0x4c7aa7['failureReason'],undefined);}),a0_0x180966('rejects\x20a\x20face\x20when\x20the\x20provider\x20does\x20not\x20explicitly\x20confirm\x20an\x20enrolled-template\x20match',()=>{const _0x12a793=evaluateFaceVerification({...validPayload,'face_match_verified':![]},expectedSubjectId,0.8);a0_0x438fb4['equal'](_0x12a793['verified'],![]),a0_0x438fb4['match'](_0x12a793['failureReason'],/enrolled face template/);}),a0_0x180966('rejects\x20a\x20provider\x20match\x20for\x20a\x20different\x20subject',()=>{const _0x5cf18e=evaluateFaceVerification({...validPayload,'subject_id':'different-subject'},expectedSubjectId,0.8);a0_0x438fb4['equal'](_0x5cf18e['verified'],![]),a0_0x438fb4['match'](_0x5cf18e['failureReason'],/different enrolled face template/);}),a0_0x180966('rejects\x20provider\x20subject\x20identifiers\x20longer\x20than\x20the\x20enrollment\x20limit',()=>{const _0x3f4d6b=evaluateFaceVerification({...validPayload,'subject_id':'x'['repeat'](0x100)},expectedSubjectId,0.8);a0_0x438fb4['equal'](_0x3f4d6b['verified'],![]),a0_0x438fb4['equal'](_0x3f4d6b['subjectId'],null);}),a0_0x180966('rejects\x20missing\x20liveness\x20and\x20confidence\x20below\x20threshold',()=>{const _0x22fe43=evaluateFaceVerification({...validPayload,'liveness_verified':![]},expectedSubjectId,0.8),_0x35a1c6=evaluateFaceVerification({...validPayload,'confidence':0.79},expectedSubjectId,0.8);a0_0x438fb4['equal'](_0x22fe43['verified'],![]),a0_0x438fb4['match'](_0x22fe43['failureReason'],/Liveness/),a0_0x438fb4['equal'](_0x35a1c6['verified'],![]),a0_0x438fb4['match'](_0x35a1c6['failureReason'],/below the required threshold/);});
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { evaluateFaceVerification } from '../supabase/functions/verify-attendance/verificationPolicy.js'
+
+const expectedSubjectId = 'enrolled-subject-123'
+const validPayload = {
+  verified: true,
+  face_match_verified: true,
+  identity_verified: true,
+  subject_id: expectedSubjectId,
+  liveness_verified: true,
+  confidence: 0.9,
+  face_count: 1,
+}
+
+test('accepts a live face that matches the enrolled subject above threshold', () => {
+  const result = evaluateFaceVerification(validPayload, expectedSubjectId, 0.8)
+  assert.equal(result.verified, true)
+  assert.equal(result.failureReason, undefined)
+})
+
+test('rejects a face without explicit enrolled-template match', () => {
+  const result = evaluateFaceVerification({ ...validPayload, face_match_verified: false }, expectedSubjectId, 0.8)
+  assert.equal(result.verified, false)
+  assert.match(result.failureReason, /enrolled face template/)
+})
+
+test('rejects a match for a different subject', () => {
+  const result = evaluateFaceVerification({ ...validPayload, subject_id: 'different-subject' }, expectedSubjectId, 0.8)
+  assert.equal(result.verified, false)
+  assert.match(result.failureReason, /different enrolled face template/)
+})
+
+test('rejects subject identifiers longer than the enrollment limit', () => {
+  const result = evaluateFaceVerification({ ...validPayload, subject_id: 'x'.repeat(256) }, expectedSubjectId, 0.8)
+  assert.equal(result.verified, false)
+  assert.equal(result.subjectId, null)
+})
+
+test('rejects missing liveness and confidence below threshold', () => {
+  const noLiveness = evaluateFaceVerification({ ...validPayload, liveness_verified: false }, expectedSubjectId, 0.8)
+  const lowConfidence = evaluateFaceVerification({ ...validPayload, confidence: 0.79 }, expectedSubjectId, 0.8)
+  assert.equal(noLiveness.verified, false)
+  assert.match(noLiveness.failureReason, /Liveness/)
+  assert.equal(lowConfidence.verified, false)
+  assert.match(lowConfidence.failureReason, /below the required threshold/)
+})
+
+test('rejects zero or multiple detected faces', () => {
+  const noFace = evaluateFaceVerification({ ...validPayload, face_count: 0 }, expectedSubjectId, 0.8)
+  const multipleFaces = evaluateFaceVerification({ ...validPayload, face_count: 2 }, expectedSubjectId, 0.8)
+  assert.equal(noFace.verified, false)
+  assert.equal(noFace.failureReason, 'NO_FACE_DETECTED')
+  assert.equal(multipleFaces.verified, false)
+  assert.match(multipleFaces.failureReason, /exactly one face/)
+})
+
+test('rejects low similarity even when confidence is above threshold', () => {
+  const result = evaluateFaceVerification({
+    ...validPayload,
+    confidence: 95,
+    similarity: 40,
+  }, expectedSubjectId, 0.8)
+  assert.equal(result.verified, false)
+  assert.match(result.failureReason, /below the required threshold/)
+})
+
+test('rejects invalid provider status and threshold', () => {
+  const badStatus = evaluateFaceVerification({ ...validPayload, provider_http_status: 500 }, expectedSubjectId, 0.8)
+  const badThreshold = evaluateFaceVerification(validPayload, expectedSubjectId, 1.1)
+  assert.equal(badStatus.verified, false)
+  assert.match(badStatus.failureReason, /HTTP 2xx/)
+  assert.equal(badThreshold.verified, false)
+  assert.match(badThreshold.failureReason, /threshold is invalid/)
+})

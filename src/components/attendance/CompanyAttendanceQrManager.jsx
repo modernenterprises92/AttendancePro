@@ -594,6 +594,14 @@ export default function CompanyAttendanceQrManager() {
     popup.print()
   }
 
+  function reprintQr(record) {
+    if (generatedQr?.id !== record.id || !generatedQr?.token || !qrCanvasRef.current) {
+      setError('The raw QR token is no longer available. Rotate token to create a printable replacement QR.')
+      return
+    }
+    printGeneratedQr()
+  }
+
   async function shareGeneratedQr() {
     if (!navigator.share || !qrCanvasRef.current) return
     const blob = await new Promise((resolve) => qrCanvasRef.current.toBlob(resolve, 'image/png'))
@@ -812,6 +820,17 @@ export default function CompanyAttendanceQrManager() {
           </div>
         </div>
       )}
+      {!selectedQrPreview && generatedQr?.token && (
+        <div aria-hidden="true" style={{ position: 'fixed', left: '-10000px', top: 0 }}>
+          <QRCodeCanvas
+            ref={qrCanvasRef}
+            value={getQrPunchUrl(generatedQr.token)}
+            size={220}
+            level="M"
+            includeMargin
+          />
+        </div>
+      )}
 
       <div className="mt-7 border-t border-slate-800 pt-5">
         <h3 className="text-lg font-semibold">QR management</h3>
@@ -882,6 +901,11 @@ export default function CompanyAttendanceQrManager() {
                   {status === 'ACTIVE' && generatedQr?.id === record.id && generatedQr?.token && (
                     <button type="button" onClick={() => openDownloadPrintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">
                       Download / Print QR
+                    </button>
+                  )}
+                  {status === 'ACTIVE' && generatedQr?.id === record.id && generatedQr?.token && (
+                    <button type="button" onClick={() => reprintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">
+                      Reprint QR
                     </button>
                   )}
                   <button type="button" disabled={busy === `RENEW_${record.id}`} onClick={() => renewQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm text-cyan-300 disabled:opacity-50">{busy === `RENEW_${record.id}` ? 'Renewing...' : 'Renew in place'}</button>

@@ -1954,7 +1954,7 @@ export default function AttendancePage() {
           {biometricDeletionPending && <p role="status" className="mt-3 text-sm text-amber-300">The provider has not yet confirmed template deletion. Use the retry action below when the provider is available.</p>}
           <label className="mt-4 flex items-start gap-3 text-sm text-slate-300">
             <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-1" />
-            <span>I explicitly consent to processing this selfie for attendance verification. It may be deleted according to the company retention policy.</span>
+            <span><strong>Attendance selfie consent:</strong> I agree that my live selfie may be captured and processed by the company’s configured face-verification provider to verify my identity and liveness for this punch. I can withdraw consent; retention and deletion follow the company biometric policy.</span>
           </label>
           {selfieProviderConfigured === false && (
             <p role="status" className="mt-3 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">
@@ -1982,14 +1982,19 @@ export default function AttendancePage() {
           )}
           {selfiePreview && <img src={selfiePreview} alt="Captured selfie preview" className="mt-4 h-48 w-full rounded-lg object-contain bg-slate-950" />}
           {selfieCameraOpen && (
-            <video
-              ref={selfieVideoRef}
-              autoPlay
-              muted
-              playsInline
-              onLoadedMetadata={() => setSelfieCameraReady(true)}
-              className="mt-4 max-h-80 w-full rounded-lg bg-black object-contain"
-            />
+            <div className="relative mx-auto mt-4 aspect-[4/3] w-full max-w-md overflow-hidden rounded-xl border border-slate-700 bg-black" aria-label="Live face camera preview">
+              <video
+                ref={selfieVideoRef}
+                autoPlay
+                muted
+                playsInline
+                onLoadedMetadata={() => setSelfieCameraReady(true)}
+                onCanPlay={() => setSelfieCameraReady(true)}
+                className="h-full w-full object-contain"
+              />
+              <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-[78%] w-[54%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] border-2 border-dashed border-cyan-300/90 shadow-[0_0_0_999px_rgba(2,6,23,0.16)]" />
+              <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/75 px-3 py-1 text-xs text-white">Align face inside oval</span>
+            </div>
           )}
           <div className="mt-4 flex flex-wrap gap-3">
             {selfieCameraOpen ? (

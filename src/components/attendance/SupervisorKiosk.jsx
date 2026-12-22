@@ -419,10 +419,14 @@ export default function SupervisorKiosk({ companyId }) {
           {pendingAttempt && (
             <div className="rounded-xl border border-amber-800 bg-amber-950/20 p-4">
               <p className="text-sm text-amber-100">{pendingAttempt.employee_name}: verified face identity and liveness are required for this punch.</p>
-              <video ref={selfieVideoRef} playsInline muted className="mt-3 aspect-square max-h-[50vh] w-full rounded-lg bg-black object-cover" />
-              <label className="mt-3 flex items-start gap-2 text-xs text-slate-300">
-                <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-                The employee confirms consent to capture and verify this attendance selfie.
+              <div className="relative mt-3 aspect-[4/3] w-full overflow-hidden rounded-xl border border-slate-700 bg-black" aria-label="Live employee face verification preview">
+                <video ref={selfieVideoRef} playsInline muted onCanPlay={() => setCameraReady(true)} className="h-full w-full object-contain" />
+                <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-[78%] w-[54%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] border-2 border-dashed border-cyan-300/90 shadow-[0_0_0_999px_rgba(2,6,23,0.16)]" />
+                <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/75 px-3 py-1 text-xs text-white">Align one face inside oval</span>
+              </div>
+              <label className="mt-3 flex items-start gap-2 rounded-lg border border-slate-700 bg-slate-900/70 p-3 text-xs leading-relaxed text-slate-200">
+                <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5" />
+                <span><strong>Employee face verification consent:</strong> The employee agrees to capture and process this selfie with the configured provider to verify identity and liveness for this attendance punch, under the company biometric policy.</span>
               </label>
               <button type="button" disabled={busy || !cameraReady || !consent} onClick={verifyAndPunch} className="mt-3 min-h-11 w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:opacity-50">
                 {busy ? 'Verifying...' : cameraReady ? 'Verify and punch' : 'Starting camera...'}

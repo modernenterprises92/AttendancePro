@@ -329,10 +329,14 @@ export default function PublicQrPunchPage() {
                 <p className="text-sm text-slate-300">
                   {pendingAttempt.employee_name}: {pendingAttempt.event_type?.replace('_', ' ')} requires face identity and liveness verification.
                 </p>
-                <video ref={videoRef} playsInline muted className="mx-auto mt-3 aspect-[4/3] max-h-[35vh] w-full max-w-sm rounded-xl bg-black object-cover sm:mt-4" />
-                <label className="mt-4 flex items-start gap-2 text-xs text-slate-300">
-                  <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-                  I agree to capture and verify a selfie for this attendance punch under my company biometric policy.
+                <div className="relative mx-auto mt-3 aspect-[4/3] w-full max-w-sm overflow-hidden rounded-xl border border-slate-700 bg-black sm:mt-4" aria-label="Live face verification preview">
+                  <video ref={videoRef} playsInline muted onCanPlay={() => setCameraReady(true)} className="h-full w-full object-contain" />
+                  <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-[78%] w-[54%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] border-2 border-dashed border-cyan-300/90 shadow-[0_0_0_999px_rgba(2,6,23,0.16)]" />
+                  <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/75 px-3 py-1 text-xs text-white">Align face inside oval</span>
+                </div>
+                <label className="mt-4 flex items-start gap-2 rounded-lg border border-slate-700 bg-slate-900/70 p-3 text-xs leading-relaxed text-slate-200">
+                  <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5" />
+                  <span><strong>Face verification consent:</strong> I agree to capture and process my selfie with the company’s configured provider to verify my identity and liveness for this attendance punch, under the company biometric policy.</span>
                 </label>
                 <button type="button" disabled={busy || !cameraReady || !consent} onClick={captureAndComplete} className="mt-4 min-h-12 w-full rounded-lg bg-cyan-500 px-4 py-3 font-semibold text-slate-950 disabled:opacity-50">
                   {busy ? 'Verifying...' : cameraReady ? 'Verify face and punch' : 'Starting camera...'}

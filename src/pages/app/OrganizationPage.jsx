@@ -1783,14 +1783,19 @@ export default function OrganizationPage() {
               <button type="button" aria-label="Close face enrollment" onClick={closeEnrollmentModal} disabled={enrollmentBusy} className="shrink-0 rounded-md border border-slate-700 px-3 py-2 text-sm">✕</button>
             </div>
             {enrollmentCameraOpen && (
-              <video
-                ref={enrollmentVideoRef}
-                autoPlay
-                muted
-                playsInline
-                onLoadedMetadata={() => setEnrollmentCameraReady(true)}
-                className="mt-4 max-h-80 w-full rounded-lg bg-black object-contain"
-              />
+              <div className="relative mx-auto mt-4 aspect-[4/3] w-full max-w-md overflow-hidden rounded-xl border border-slate-700 bg-black" aria-label="Live employee face enrollment preview">
+                <video
+                  ref={enrollmentVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  onLoadedMetadata={() => setEnrollmentCameraReady(true)}
+                  onCanPlay={() => setEnrollmentCameraReady(true)}
+                  className="h-full w-full object-contain"
+                />
+                <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-[78%] w-[54%] -translate-x-1/2 -translate-y-1/2 rounded-[50%] border-2 border-dashed border-cyan-300/90 shadow-[0_0_0_999px_rgba(2,6,23,0.16)]" />
+                <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/75 px-3 py-1 text-xs text-white">Keep one face inside the oval</span>
+              </div>
             )}
             {enrollmentPreview && <img src={enrollmentPreview} alt="Face enrollment preview" className="mt-4 max-h-80 w-full rounded-lg bg-slate-950 object-contain" />}
             <div className="mt-4 flex flex-wrap gap-3">
@@ -1808,7 +1813,7 @@ export default function OrganizationPage() {
             </div>
             <label className="mt-4 flex items-start gap-3 text-sm text-slate-300">
               <input type="checkbox" checked={enrollmentConsent} onChange={(event) => setEnrollmentConsent(event.target.checked)} disabled={enrollmentBusy} className="mt-1" />
-              <span>I confirm that the employee has explicitly consented to secure face enrollment and provider processing.</span>
+              <span><strong>Employee enrollment consent:</strong> I confirm that the employee was informed and explicitly agreed to capture and process their face image with the configured provider to create a biometric identity template for attendance verification. Consent can be withdrawn and template deletion requested under the company biometric policy.</span>
             </label>
             <button type="button" onClick={saveAdminFaceEnrollment} disabled={enrollmentBusy || !enrollmentBlob || !enrollmentConsent} className="mt-5 w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:opacity-50">
               {enrollmentBusy ? 'Saving Face Enrollment...' : 'Save Face Enrollment'}

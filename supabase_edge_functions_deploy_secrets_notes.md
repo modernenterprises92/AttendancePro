@@ -81,7 +81,8 @@ npx supabase secrets set --env-file .\supabase\Secrets\secrets.env --remote=digj
 ### C. Custom path se push karna
 
 ```powershell
-npx supabase secrets set --env-file "F:\destop\Attendance Pro Enterprise\supabase\Secrets\secrets.env" --remote=digjmgbhlqfnenkplgoo
+npx supabase secrets set --env-file "F:\destop\Attendance Pro Enterprise\supabase\Secrets\.env.example" --remote=digjmgbhlqfnenkplgoo
+
 ```
 
 ---

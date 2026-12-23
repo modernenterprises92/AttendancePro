@@ -38,16 +38,6 @@ function getServiceRoleKey() {
   return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SERVICE_ROLE_KEY')
 }
 
-function haversineMeters(latitudeA: number, longitudeA: number, latitudeB: number, longitudeB: number) {
-  const radians = (value: number) => value * Math.PI / 180
-  const latDelta = radians(latitudeB - latitudeA)
-  const lngDelta = radians(longitudeB - longitudeA)
-  const a = Math.sin(latDelta / 2) ** 2
-    + Math.cos(radians(latitudeA)) * Math.cos(radians(latitudeB))
-    * Math.sin(lngDelta / 2) ** 2
-  return 6371000 * 2 * Math.asin(Math.sqrt(a))
-}
-
 function safeErrorMessage(error: unknown) {
   let message = error instanceof Error ? error.message : 'The request could not be completed'
   for (const secret of [
@@ -206,110 +196,13 @@ Deno.serve(async (request) => {
 
     const { data: attempt, error: attemptError } = await admin
       .from('attendance_attempts')
-      .select('id,company_id,employee_id,user_id,event_type,idempotency_key,state,expires_at,qr_token_id,site_id,site_name,latitude,longitude')
+      .select('id,company_id,employee_id,user_id,event_type,idempotency_key,state,expires_at')
       .eq('id', attemptId)
       .eq('company_id', companyId)
       .maybeSingle()
     if (attemptError) throw attemptError
     if (!attempt || attempt.user_id !== userData.user.id) {
       return jsonResponse({ error: 'Attendance attempt not found for this user' }, 404, corsHeaders)
-    }
-    let activeSiteId = typeof attempt.site_id === 'string' ? attempt.site_id : null
-    if (attempt.qr_token_id) {
-      // QR lifecycle is authoritative in qr_tokens.status/revoked_at.
-      // qr_metadata history is never used to validate a punch.
-      const { data: qrToken, error: qrError } = await admin
-        .from('qr_tokens')
-        .select('id,branch_id,location_name,location_lat,location_lng,name,status,revoked_at,valid_from,expires_at,use_count,max_uses,attendance_mode')
-        .eq('id', attempt.qr_token_id)
-        .eq('company_id', companyId)
-        .maybeSingle()
-      if (qrError) throw qrError
-      if (
-        !qrToken ||
-        qrToken.status !== 'ACTIVE' ||
-        qrToken.revoked_at !== null ||
-        qrToken.valid_from > new Date().toISOString() ||
-        qrToken.expires_at <= new Date().toISOString() ||
-        (qrToken.max_uses !== null && qrToken.use_count >= qrToken.max_uses) ||
-        (qrToken.attendance_mode !== 'BOTH' && qrToken.attendance_mode !== attempt.event_type) ||
-        (activeSiteId !== null && qrToken.branch_id !== null && activeSiteId !== qrToken.branch_id)
-      ) {
-        return jsonResponse({ error: 'Attendance QR site is no longer active' }, 409, corsHeaders)
-      }
-      activeSiteId = qrToken.branch_id
-      if (qrToken.branch_id && activeSiteId !== qrToken.branch_id) {
-        return jsonResponse({ error: 'You are not authorized for this branch QR' }, 403, corsHeaders)
-      }
-      if (qrToken.branch_id) {
-        const { data: employee, error: employeeError } = await admin
-          .from('employees')
-          .select('id,branch_id,assigned_geofence_id,assigned_geofence_ids')
-          .eq('id', attempt.employee_id)
-          .eq('company_id', companyId)
-          .maybeSingle()
-        if (employeeError) throw employeeError
-        if (!employee) {
-          return jsonResponse({ error: 'Employee is not authorized for this branch QR' }, 403, corsHeaders)
-        }
-        const { data: branchFences, error: fencesError } = await admin
-          .from('geofences')
-          .select('id,latitude,longitude,radius_meters,branch_id')
-          .eq('company_id', companyId)
-          .eq('branch_id', qrToken.branch_id)
-          .eq('is_active', true)
-        if (fencesError) throw fencesError
-        const assignedIds = Array.isArray(employee.assigned_geofence_ids)
-          ? employee.assigned_geofence_ids
-          : (employee.assigned_geofence_id ? [employee.assigned_geofence_id] : [])
-        const authorizedByBranch = employee.branch_id === qrToken.branch_id
-          && assignedIds.length === 0
-        const authorizedByFence = (branchFences ?? []).some((fence) => assignedIds.includes(fence.id))
-        if (!authorizedByBranch && !authorizedByFence) {
-          return jsonResponse({ error: 'You are not authorized for this branch QR' }, 403, corsHeaders)
-        }
-        if (typeof attempt.latitude === 'number' && typeof attempt.longitude === 'number') {
-          const fences = branchFences ?? []
-          const insideBranchFence = fences.some((fence) =>
-            haversineMeters(attempt.latitude, attempt.longitude, fence.latitude, fence.longitude)
-            <= fence.radius_meters)
-          if (fences.length > 0 && !insideBranchFence) {
-            return jsonResponse({ error: 'Live GPS is outside the scanned branch geofence' }, 403, corsHeaders)
-          }
-          if (fences.length === 0
-            && typeof qrToken.location_lat === 'number'
-            && typeof qrToken.location_lng === 'number'
-            && haversineMeters(attempt.latitude, attempt.longitude, qrToken.location_lat, qrToken.location_lng) > 100) {
-            return jsonResponse({ error: 'Live GPS is outside the scanned branch QR location' }, 403, corsHeaders)
-          }
-        } else {
-          return jsonResponse({ error: 'A current GPS location is required' }, 400, corsHeaders)
-        }
-      }
-      const qrFloorLabel = typeof qrToken.location_name === 'string' && qrToken.location_name.trim()
-        ? qrToken.location_name.trim()
-        : (typeof qrToken.name === 'string' && qrToken.name.trim() ? qrToken.name.trim() : null)
-      if (qrFloorLabel && qrFloorLabel !== attempt.site_name) {
-        const { error: labelError } = await admin
-          .from('attendance_attempts')
-          .update({ site_name: qrFloorLabel })
-          .eq('id', attempt.id)
-          .eq('company_id', companyId)
-        if (labelError) throw labelError
-      }
-    }
-    if (activeSiteId) {
-      const { data: activeSite, error: siteError } = await admin
-        .from('company_branches')
-        .select('id')
-        .eq('id', activeSiteId)
-        .eq('company_id', companyId)
-        .eq('is_active', true)
-        .maybeSingle()
-      if (siteError) throw siteError
-      if (!activeSite) {
-        return jsonResponse({ error: 'Attendance site is no longer active' }, 409, corsHeaders)
-      }
     }
     if (attempt.expires_at <= new Date().toISOString()) {
       return jsonResponse({ error: 'Attendance attempt has expired' }, 410, corsHeaders)

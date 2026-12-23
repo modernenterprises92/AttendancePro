@@ -331,83 +331,12 @@ function normalizeWebQrError(message: string) {
   if (normalized.includes('expired') || normalized.includes('no longer valid')) return 'EXPIRED'
   if (normalized.includes('usage limit') || normalized.includes('maximum use')) return 'USAGE_LIMIT_EXCEEDED'
   if (normalized.includes('could not be verified')) return 'INVALID_CODE_OR_PIN'
-  if (normalized.includes('not authorized for this branch qr')) return 'SITE_MISMATCH'
-  if (/inside.*geofence|outside.*geofence|geofence.*outside/.test(normalized)) return 'OUTSIDE_GEOFENCE'
+  if (normalized.includes('inside an allowed active geofence')) return 'OUTSIDE_GEOFENCE'
   if (normalized.includes('gps location is required') || normalized.includes('current gps')) return 'GPS_REQUIRED'
   if (normalized.includes('does not allow the next punch')) return 'MODE_MISMATCH'
-  if (normalized.includes('gps attendance is disabled') || normalized.includes('face verification is disabled')) {
-    return 'ATTENDANCE_METHOD_DISABLED'
-  }
-  if (
-    normalized.includes('assigned to this qr site')
-    || normalized.includes('selected site')
-    || normalized.includes('not assigned to this site')
-    || normalized.includes('not authorized for this active qr site')
-    || normalized.includes('site is inactive')
-  ) return 'SITE_MISMATCH'
+  if (normalized.includes('assigned to this qr site') || normalized.includes('selected site')) return 'SITE_MISMATCH'
   if (normalized.includes('attendance method') && normalized.includes('disabled')) return 'ATTENDANCE_METHOD_DISABLED'
-  if (normalized.includes('active employee') || normalized.includes('employee access is disabled')) return 'EMPLOYEE_INACTIVE'
-  if (normalized.includes('supervisor') || normalized.includes('company is not active')) return 'ATTENDANCE_NOT_AUTHORIZED'
-  if (normalized.includes('face') || normalized.includes('biometric') || normalized.includes('selfie')) {
-    return normalized.includes('unavailable') || normalized.includes('not configured')
-      ? 'FACE_VERIFICATION_UNAVAILABLE'
-      : 'FACE_VERIFICATION_FAILED'
-  }
-  if (normalized.includes('storage') || normalized.includes('photo') || normalized.includes('upload')) {
-    return 'EVIDENCE_STORAGE_FAILED'
-  }
-  if (normalized.includes('duplicate') || normalized.includes('already used')) return 'DUPLICATE_REQUEST'
-  return 'ATTENDANCE_POLICY_REJECTED'
-}
-
-function getErrorField(error: unknown, field: string) {
-  if (!error || typeof error !== 'object') return ''
-  const value = Reflect.get(error, field)
-  return typeof value === 'string' ? value : ''
-}
-
-function classifyAttendanceFailure(error: unknown) {
-  if (error instanceof RequestBodyError) {
-    return { code: 'INVALID_REQUEST_BODY', status: error.status, message: error.message }
-  }
-
-  const upstreamCode = getErrorField(error, 'code').toUpperCase()
-  const errorName = getErrorField(error, 'name').toLowerCase()
-  const errorMessage = getErrorField(error, 'message').toLowerCase()
-
-  if (error instanceof FaceProviderError) {
-    return { code: 'FACE_VERIFICATION_UNAVAILABLE', status: 503, message: 'FACE_VERIFICATION_UNAVAILABLE' }
-  }
-  if (['PGRST200', 'PGRST201', 'PGRST202', 'PGRST204', '42883', '42P01'].includes(upstreamCode)) {
-    return { code: 'ATTENDANCE_SETUP_REQUIRED', status: 503, message: 'ATTENDANCE_SETUP_REQUIRED' }
-  }
-  if (upstreamCode === '42501') {
-    return { code: 'ATTENDANCE_NOT_AUTHORIZED', status: 403, message: 'ATTENDANCE_NOT_AUTHORIZED' }
-  }
-  if (upstreamCode === '23505') {
-    return { code: 'DUPLICATE_REQUEST', status: 409, message: 'DUPLICATE_REQUEST' }
-  }
-  if (errorName.includes('storage') || errorMessage.includes('storage')) {
-    return { code: 'EVIDENCE_STORAGE_FAILED', status: 503, message: 'EVIDENCE_STORAGE_FAILED' }
-  }
-  if (upstreamCode === 'P0001') {
-    const message = normalizeWebQrError(errorMessage)
-    return { code: message, status: 409, message }
-  }
-  if (/network|fetch|timeout|temporarily unavailable/.test(errorMessage) || upstreamCode.startsWith('08')) {
-    return { code: 'ATTENDANCE_TEMPORARY_FAILURE', status: 503, message: 'ATTENDANCE_TEMPORARY_FAILURE' }
-  }
-  return { code: 'ATTENDANCE_TEMPORARY_FAILURE', status: 500, message: 'ATTENDANCE_TEMPORARY_FAILURE' }
-}
-
-function logAttendanceFailure(error: unknown, action: string, requestId: string, failureCode: string) {
-  console.error('Zero-login attendance request failed', {
-    request_id: requestId,
-    action,
-    failure_code: failureCode,
-    upstream_code: getErrorField(error, 'code') || null,
-    error_name: getErrorField(error, 'name') || 'UnknownError',
-  })
+  return message
 }
 
 async function getAuthenticatedUser(request: Request, supabaseUrl: string, anonKey: string) {
@@ -423,8 +352,6 @@ async function getAuthenticatedUser(request: Request, supabaseUrl: string, anonK
 Deno.serve(async (request) => {
   const allowedOrigins = getAllowedOrigins()
   const corsHeaders = getCorsHeaders(request, allowedOrigins)
-  const correlationId = crypto.randomUUID()
-  let action = 'unknown'
   const origin = request.headers.get('Origin')
   if (request.method === 'OPTIONS') {
     if (!origin || !allowedOrigins.includes(origin)) {
@@ -453,9 +380,6 @@ Deno.serve(async (request) => {
       if (!(error instanceof RequestBodyError)) throw error
       return jsonResponse({ error: error.message }, error.status, corsHeaders)
     }
-    action = ['info', 'prepare', 'complete'].includes(String(body.action))
-      ? String(body.action)
-      : 'unsupported'
 
     if (body.action === 'info') {
       if (typeof body.qr_token !== 'string') {
@@ -520,13 +444,7 @@ Deno.serve(async (request) => {
         p_request_id: requestId,
       })
       if (error) {
-        const failure = classifyAttendanceFailure(error)
-        logAttendanceFailure(error, action, correlationId, failure.code)
-        return jsonResponse({
-          error: failure.message,
-          code: failure.code,
-          request_id: correlationId,
-        }, failure.status, corsHeaders)
+        return jsonResponse({ error: 'Attendance credentials could not be verified' }, 400, corsHeaders)
       }
       const result = data as Record<string, unknown> | null
       if (!result?.ok) {
@@ -798,12 +716,11 @@ Deno.serve(async (request) => {
 
     return jsonResponse({ error: 'Unsupported attendance request' }, 400, corsHeaders)
   } catch (error) {
-    const failure = classifyAttendanceFailure(error)
-    logAttendanceFailure(error, action, correlationId, failure.code)
-    return jsonResponse({
-      error: failure.message,
-      code: failure.code,
-      request_id: correlationId,
-    }, failure.status, corsHeaders)
+    const message = error instanceof RequestBodyError
+      ? error.message
+      : 'The attendance request could not be completed'
+    if (error instanceof RequestBodyError) return jsonResponse({ error: message }, error.status, corsHeaders)
+    console.error('Zero-login attendance request failed')
+    return jsonResponse({ error: message }, 500, corsHeaders)
   }
 })

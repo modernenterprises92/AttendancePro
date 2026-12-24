@@ -76,13 +76,54 @@ Deno.serve(async (request) => {
       return response({ error: 'A JSON object is required' }, 400, cors)
     }
     const companyId = body.company_id
-    const employeeId = body.employee_id
     const action = body.action
     if (
       typeof companyId !== 'string' || !/^[0-9a-f-]{36}$/i.test(companyId) ||
-      typeof employeeId !== 'string' || !/^[0-9a-f-]{36}$/i.test(employeeId) ||
       typeof action !== 'string'
     ) {
+      return response({ error: 'Invalid credential request' }, 400, cors)
+    }
+
+    if (action === 'rotate_attendance_qr') {
+      const qrId = body.qr_id
+      if (typeof qrId !== 'string' || !/^[0-9a-f-]{36}$/i.test(qrId)) {
+        return response({ error: 'Invalid attendance QR request' }, 400, cors)
+      }
+
+      const { data: qrRecord, error: qrLookupError } = await userClient
+        .from('qr_tokens')
+        .select('id,status,revoked_at')
+        .eq('id', qrId)
+        .eq('company_id', companyId)
+        .maybeSingle()
+      if (qrLookupError) return response({ error: qrLookupError.message }, 400, cors)
+      if (!qrRecord) return response({ error: 'QR not found in the selected company' }, 404, cors)
+      if (qrRecord.status !== 'ACTIVE' || qrRecord.revoked_at) {
+        return response({ error: 'Only an unrevoked active QR can be rotated for printing' }, 409, cors)
+      }
+
+      const { data, error } = await userClient.rpc('rotate_enterprise_attendance_qr', {
+        p_qr_id: qrId,
+        p_reset_use_count: true,
+      })
+      if (error) {
+        const status = error.message.includes('Company admin permission') ? 403 : 400
+        return response({
+          error: error.message.includes('Company admin permission')
+            ? 'Company Admin permission is required.'
+            : error.message,
+        }, status, cors)
+      }
+
+      const rotated = Array.isArray(data) ? data[0] : data
+      if (!rotated?.qr_id || !rotated?.token || !rotated?.valid_from || !rotated?.expires_at) {
+        return response({ error: 'QR rotation did not return printable credentials' }, 500, cors)
+      }
+      return response(rotated, 200, cors)
+    }
+
+    const employeeId = body.employee_id
+    if (typeof employeeId !== 'string' || !/^[0-9a-f-]{36}$/i.test(employeeId)) {
       return response({ error: 'Invalid credential request' }, 400, cors)
     }
 

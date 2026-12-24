@@ -5,7 +5,7 @@ const metadataLabels = {
   qrName: 'QR name',
   qrId: 'QR ID',
   status: 'Status',
-  scope: 'Applies to',
+  scope: 'Scope',
   location: 'Location / mode',
   gps: 'GPS',
   validFrom: 'Valid from',
@@ -41,6 +41,10 @@ export function HelpManualDrawer({ isOpen, contextKey, metadata, onClose, onSele
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [isOpen, onClose])
+
+  useEffect(() => {
+    if (isOpen) setQuery('')
+  }, [contextKey, isOpen])
 
   if (!isOpen) return null
 

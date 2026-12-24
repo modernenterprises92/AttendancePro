@@ -100,6 +100,14 @@ export default function OrganizationPage() {
   const managedEmployee = rows.find((row) => row.id === manageEmployeeId)
   const hasCredentialOrEnrollmentDialog = Boolean(credentialResult || enrollmentTarget)
 
+  useEffect(() => {
+    setActiveContext(sectionTab === 'attendance'
+      ? 'qr-policies'
+      : sectionTab === 'locations'
+        ? 'branches-geofences'
+        : 'employees')
+  }, [sectionTab, tab, setActiveContext])
+
   const reportSchemaError = useCallback((errorValue) => {
     if (!isZeroLoginQrSchemaError(errorValue)) return false
     setSchemaNotice(ZERO_LOGIN_QR_MIGRATION_NOTICE)
@@ -1079,11 +1087,6 @@ export default function OrganizationPage() {
               onClick={() => {
                 setSectionTab(section.id)
                 setTab(section.id === 'employees' ? 'employees' : section.id === 'attendance' ? 'features' : 'branches')
-                setActiveContext(section.id === 'attendance'
-                  ? 'qr-policies'
-                  : section.id === 'locations'
-                    ? 'branches-geofences'
-                    : 'employees')
                 setQuery('')
                 setEmployeeFilter('ALL')
                 setEditingRow(null)

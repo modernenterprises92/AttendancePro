@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { HelpManualDrawer } from './HelpManualDrawer'
 
@@ -26,31 +26,25 @@ function sanitizeMetadata(metadata) {
 
 export function HelpManualProvider({ children }) {
   const location = useLocation()
-  const [manualState, setManualState] = useState(null)
+  const [contextKey, setContextKey] = useState(() => routeContext(location.pathname))
+  const [metadata, setMetadata] = useState(null)
   const [isOpen, setIsOpen] = useState(false)
-  const contextKey = manualState?.pathname === location.pathname
-    ? manualState.contextKey
-    : routeContext(location.pathname)
-  const metadata = manualState?.pathname === location.pathname
-    ? manualState.metadata
-    : null
 
-  const setActiveContext = useCallback((nextContextKey, nextMetadata = null) => {
-    setManualState({
-      pathname: location.pathname,
-      contextKey: nextContextKey,
-      metadata: sanitizeMetadata(nextMetadata),
-    })
+  useEffect(() => {
+    setContextKey(routeContext(location.pathname))
+    setMetadata(null)
   }, [location.pathname])
 
+  const setActiveContext = useCallback((nextContextKey, nextMetadata = null) => {
+    setContextKey(nextContextKey)
+    setMetadata(sanitizeMetadata(nextMetadata))
+  }, [])
+
   const openManual = useCallback((nextContextKey = contextKey, nextMetadata = null) => {
-    setManualState({
-      pathname: location.pathname,
-      contextKey: nextContextKey,
-      metadata: sanitizeMetadata(nextMetadata),
-    })
+    setContextKey(nextContextKey)
+    setMetadata(sanitizeMetadata(nextMetadata))
     setIsOpen(true)
-  }, [contextKey, location.pathname])
+  }, [contextKey])
 
   const closeManual = useCallback(() => setIsOpen(false), [])
 
@@ -71,7 +65,7 @@ export function HelpManualProvider({ children }) {
         className="print-hidden fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[60] inline-flex items-center gap-2 rounded-full border border-cyan-700 bg-slate-950 px-4 py-2.5 text-sm font-semibold text-cyan-200 shadow-xl transition hover:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-cyan-400"
       >
         <span aria-hidden="true" className="flex h-5 w-5 items-center justify-center rounded-full border border-cyan-400 font-bold">?</span>
-        Manual
+        Help
       </button>
       <HelpManualDrawer
         isOpen={isOpen}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { QRCodeCanvas } from 'qrcode.react'
+import { QRCodeCanvas, QRCodeSVG } from 'qrcode.react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
 import { getSupabaseFunctionErrorMessage } from '../../lib/functionError'
@@ -170,7 +170,6 @@ export default function CompanyAttendanceQrManager() {
   const [editGpsSyncGeofence, setEditGpsSyncGeofence] = useState(false)
   const [editGpsBusy, setEditGpsBusy] = useState(false)
   const qrCanvasRef = useRef(null)
-  const qrPrintCanvasRef = useRef(null)
   const qrPreviewRef = useRef(null)
   const printableQrByIdRef = useRef(new Map())
   const autoPrintQrIdRef = useRef('')
@@ -182,7 +181,7 @@ export default function CompanyAttendanceQrManager() {
   }, [])
 
   useEffect(() => {
-    if (!qrPrintSheet?.autoPrint || !qrPrintSheet.qr?.token || !qrPrintCanvasRef.current) return undefined
+    if (!qrPrintSheet?.autoPrint || !qrPrintSheet.printableUrl) return undefined
     const qrId = qrPrintSheet.qr.id
     const frame = window.requestAnimationFrame(() => {
       if (autoPrintQrIdRef.current !== qrId) return
@@ -210,8 +209,13 @@ export default function CompanyAttendanceQrManager() {
   }
 
   function rememberSessionPrintableQr(qr) {
-    if (!companyId || !qr?.id || !qr?.token) return
-    printableQrByIdRef.current.set(`${companyId}:${qr.id}`, qr)
+    if (!companyId || !qr?.id || typeof qr.token !== 'string' || !qr.token.trim()) return null
+    const printableQr = {
+      ...qr,
+      printableUrl: getQrPunchUrl(qr.token),
+    }
+    printableQrByIdRef.current.set(`${companyId}:${qr.id}`, printableQr)
+    return printableQr
   }
 
   const loadQrManagement = useCallback(async () => {
@@ -368,10 +372,10 @@ export default function CompanyAttendanceQrManager() {
     if (createError) {
       reportSchemaError(createError)
       setError(createError.message)
-    } else if (!tokenRecord?.token || !tokenRecord?.expires_at) {
+    } else if (!tokenRecord?.qr_id || !tokenRecord?.token || !tokenRecord?.expires_at) {
       setError('The QR token could not be created. Apply the latest Supabase migration and try again.')
     } else {
-      const nextQr = {
+      const nextQr = rememberSessionPrintableQr({
         id: tokenRecord.qr_id,
         token: tokenRecord.token,
         expiresAt: tokenRecord.expires_at,
@@ -381,8 +385,7 @@ export default function CompanyAttendanceQrManager() {
         scope: qrScope,
         branchId: qrScope === 'SITE' ? selectedQrBranch : null,
         timezone: companyTimezone,
-      }
-      rememberSessionPrintableQr(nextQr)
+      })
       setGeneratedQr(nextQr)
       setSelectedQrId(tokenRecord.qr_id)
       showToast('New QR generated and selected.')
@@ -513,10 +516,10 @@ export default function CompanyAttendanceQrManager() {
     if (rotateError) {
       reportSchemaError(rotateError)
       setError(rotateError.message)
-    } else if (!rotated?.token || !rotated?.expires_at) {
+    } else if (!rotated?.qr_id || rotated.qr_id !== record.id || !rotated?.token || !rotated?.expires_at) {
       setError('The QR could not be rotated. The server did not return a new secure token.')
     } else {
-      const nextQr = {
+      const nextQr = rememberSessionPrintableQr({
         id: rotated.qr_id,
         token: rotated.token,
         expiresAt: rotated.expires_at,
@@ -526,8 +529,7 @@ export default function CompanyAttendanceQrManager() {
         scope: record.branch_id ? 'SITE' : 'COMPANY',
         branchId: record.branch_id,
         timezone: companyTimezone,
-      }
-      rememberSessionPrintableQr(nextQr)
+      })
       setGeneratedQr(nextQr)
       setSelectedQrId(rotated.qr_id)
       setSuccess('QR rotated successfully. Print or share the replacement QR.')
@@ -619,10 +621,12 @@ export default function CompanyAttendanceQrManager() {
 
   function reprintQr(record) {
     const revoked = record.status === 'REVOKED' || Boolean(record.revoked_at)
+    const printableQr = record.status === 'ACTIVE' && !revoked ? getSessionPrintableQr(record.id) : null
     setError('')
     setQrPrintSheet({
       record,
-      qr: record.status !== 'ACTIVE' || revoked ? null : getSessionPrintableQr(record.id),
+      qr: printableQr,
+      printableUrl: printableQr?.printableUrl || '',
       autoPrint: false,
     })
   }
@@ -663,7 +667,7 @@ export default function CompanyAttendanceQrManager() {
         return
       }
 
-      const nextQr = {
+      const nextQr = rememberSessionPrintableQr({
         id: rotated.qr_id,
         token: rotated.token,
         expiresAt: rotated.expires_at,
@@ -673,7 +677,7 @@ export default function CompanyAttendanceQrManager() {
         scope: record.branch_id ? 'SITE' : 'COMPANY',
         branchId: record.branch_id,
         timezone: record.qr_metadata?.timezone || companyTimezone,
-      }
+      })
       const printableRecord = {
         ...record,
         valid_from: rotated.valid_from,
@@ -682,11 +686,10 @@ export default function CompanyAttendanceQrManager() {
         status: 'ACTIVE',
         revoked_at: null,
       }
-      rememberSessionPrintableQr(nextQr)
       autoPrintQrIdRef.current = nextQr.id
       setGeneratedQr(nextQr)
       setSelectedQrId(rotated.qr_id)
-      setQrPrintSheet({ record: printableRecord, qr: nextQr, autoPrint: true })
+      setQrPrintSheet({ record: printableRecord, qr: nextQr, printableUrl: nextQr.printableUrl, autoPrint: true })
       setSuccess('QR rotated. The A4 print sheet is ready.')
       void loadQrManagement()
     } catch (rotatePrintError) {
@@ -1058,15 +1061,21 @@ export default function CompanyAttendanceQrManager() {
               .qr-print-overlay { position: static !important; display: block !important; overflow: visible !important; padding: 0 !important; background: #fff !important; }
               #attendance-qr-print-sheet { position: absolute !important; inset: 0 auto auto 0 !important; width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; color: #111 !important; background: #fff !important; }
               #attendance-qr-print-sheet * { color: #111 !important; border-color: #bbb !important; }
+              #attendance-qr-print-sheet .qr-print-code,
+              #attendance-qr-print-sheet .qr-print-code svg,
+              #attendance-qr-print-sheet .qr-print-code canvas { display: block !important; visibility: visible !important; opacity: 1 !important; }
+              #attendance-qr-print-sheet .qr-print-code svg,
+              #attendance-qr-print-sheet .qr-print-code canvas { width: 240px !important; height: 240px !important; max-width: 100% !important; background: #fff !important; }
+              #attendance-qr-print-sheet .qr-print-code { break-inside: avoid !important; page-break-inside: avoid !important; }
               .qr-print-controls { display: none !important; }
             }
           `}</style>
           <div id="attendance-qr-print-sheet" className="w-full max-w-3xl rounded-xl border border-slate-700 bg-white p-5 text-slate-900 shadow-2xl sm:p-8">
             <div className="qr-print-controls mb-5 flex items-center justify-between gap-3">
-              <p className="text-sm text-slate-300">Print preview · A4</p>
+              <p className="text-sm text-slate-600">Print preview · A4</p>
               <div className="flex gap-2">
                 <button type="button" onClick={() => window.print()} className="min-h-[42px] rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950">Print</button>
-                <button type="button" onClick={() => { autoPrintQrIdRef.current = ''; setQrPrintSheet(null) }} className="min-h-[42px] rounded-lg border border-slate-600 px-4 py-2 text-sm font-semibold text-slate-200">Close</button>
+                <button type="button" onClick={() => { autoPrintQrIdRef.current = ''; setQrPrintSheet(null) }} className="min-h-[42px] rounded-lg border border-slate-400 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-200">Close</button>
               </div>
             </div>
 
@@ -1098,10 +1107,10 @@ export default function CompanyAttendanceQrManager() {
                     ? 'Unlimited remaining'
                     : `${Math.max(0, qrPrintSheet.record.max_uses - (qrPrintSheet.record.use_count ?? 0))} remaining`}
                 </p>
-                {qrPrintSheet.qr?.token ? (
+                {qrPrintSheet.printableUrl ? (
                   <div className="mt-4 rounded-lg border border-slate-300 p-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Session-cached printable QR</p>
-                    <p className="mt-2 break-all text-xs">{getQrPunchUrl(qrPrintSheet.qr.token)}</p>
+                    <p className="mt-2 break-all text-xs">{qrPrintSheet.printableUrl}</p>
                   </div>
                 ) : (
                   <div className="mt-4 rounded-lg border border-amber-500 bg-amber-50 p-4">
@@ -1119,17 +1128,20 @@ export default function CompanyAttendanceQrManager() {
                         {busy === `ROTATE_PRINT_${qrPrintSheet.record.id}` ? 'Rotating…' : 'Rotate & Print'}
                       </button>
                     ) : (
-                      <p className="mt-3 text-sm font-semibold">This QR is revoked; rotation is unavailable.</p>
+                      <p className="mt-3 text-sm font-semibold">
+                        {qrPrintSheet.record.status === 'REVOKED' || qrPrintSheet.record.revoked_at
+                          ? 'This QR is revoked; rotation is unavailable.'
+                          : 'This QR is not active; rotation is unavailable.'}
+                      </p>
                     )}
                   </div>
                 )}
               </div>
 
-              {qrPrintSheet.qr?.token ? (
-                <div className="justify-self-center rounded-lg border border-slate-200 bg-white p-3">
-                  <QRCodeCanvas
-                    ref={qrPrintCanvasRef}
-                    value={getQrPunchUrl(qrPrintSheet.qr.token)}
+              {qrPrintSheet.printableUrl ? (
+                <div className="qr-print-code justify-self-center rounded-lg border border-slate-200 bg-white p-3">
+                  <QRCodeSVG
+                    value={qrPrintSheet.printableUrl}
                     size={240}
                     level="M"
                     includeMargin

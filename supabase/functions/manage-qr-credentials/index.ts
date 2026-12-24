@@ -90,13 +90,15 @@ Deno.serve(async (request) => {
       const latitude = body.location_lat
       const longitude = body.location_lng
       const radiusMeters = body.location_radius_meters
+      const syncBranchGeofence = body.sync_branch_geofence
       if (
         typeof qrId !== 'string' || !/^[0-9a-f-]{36}$/i.test(qrId) ||
         (locationName !== null && locationName !== undefined && typeof locationName !== 'string') ||
         typeof latitude !== 'number' || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
         typeof longitude !== 'number' || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
         (radiusMeters !== null && radiusMeters !== undefined &&
-          (!Number.isInteger(radiusMeters) || radiusMeters < 1 || radiusMeters > 100_000))
+          (!Number.isInteger(radiusMeters) || radiusMeters < 1 || radiusMeters > 100_000)) ||
+        (syncBranchGeofence !== undefined && typeof syncBranchGeofence !== 'boolean')
       ) {
         return response({ error: 'Invalid QR GPS update request' }, 400, cors)
       }
@@ -117,7 +119,7 @@ Deno.serve(async (request) => {
         p_location_lat: latitude,
         p_location_lng: longitude,
         p_location_radius_meters: radiusMeters ?? null,
-        p_sync_branch_geofence: Boolean(qrRecord.branch_id),
+        p_sync_branch_geofence: syncBranchGeofence === true,
       })
       if (updateError) {
         const status = updateError.message.includes('Company admin permission')

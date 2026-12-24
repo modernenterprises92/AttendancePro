@@ -503,6 +503,11 @@ begin
     'site_name', v_site_name,
     'site_gps_lat', v_site_latitude,
     'site_gps_lng', v_site_longitude,
+    'site_gps_radius_meters', case
+      when v_qr.location_lat is not null and v_qr.location_lng is not null
+        then coalesce(v_qr.location_radius_meters, 100)
+      else null
+    end,
     'attendance_mode', v_qr.attendance_mode
   );
 end;

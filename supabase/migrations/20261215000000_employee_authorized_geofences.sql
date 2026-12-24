@@ -589,6 +589,12 @@ begin
     );
 
   if v_requires_geofence
+     and not (
+       p_qr_token_id is not null
+       and v_qr.branch_id is not null
+       and v_qr.location_lat is not null
+       and v_qr.location_lng is not null
+     )
      and public.match_employee_attendance_geofence(
        p_company_id,
        p_employee_id,
@@ -600,38 +606,50 @@ begin
 
   if p_qr_token_id is not null
      and v_settings.geofencing_enabled
-     and not v_on_duty
-     and not exists (
-       select 1
-       from public.geofences fence
-       where fence.company_id = p_company_id
-         and fence.is_active
-         and (
-           v_qr.branch_id is null
-           or fence.branch_id is null
-           or fence.branch_id = v_qr.branch_id
-         )
-         and (
-           cardinality(coalesce(v_employee.assigned_geofence_ids, '{}'::uuid[])) = 0
-           or fence.id = any(v_employee.assigned_geofence_ids)
-         )
-         and (
-           fence.branch_id is null
-           or exists (
-             select 1
-             from public.company_branches branch
-             where branch.id = fence.branch_id
-               and branch.company_id = p_company_id
-               and branch.is_active
-           )
-         )
-         and 6371000 * 2 * asin(sqrt(
-           sin(radians(p_latitude - fence.latitude) / 2)^2 +
-           cos(radians(fence.latitude)) * cos(radians(p_latitude)) *
-           sin(radians(p_longitude - fence.longitude) / 2)^2
-         )) <= fence.radius_meters
-     ) then
-    raise exception 'QR attendance requires GPS inside an authorized active QR site geofence.';
+     and not v_on_duty then
+    if v_qr.branch_id is not null
+       and v_qr.location_lat is not null
+       and v_qr.location_lng is not null then
+      if p_latitude is null or p_longitude is null
+         or 6371000 * 2 * asin(sqrt(
+           sin(radians(p_latitude - v_qr.location_lat) / 2)^2 +
+           cos(radians(v_qr.location_lat)) * cos(radians(p_latitude)) *
+           sin(radians(p_longitude - v_qr.location_lng) / 2)^2
+         )) > coalesce(v_qr.location_radius_meters, 100) then
+        raise exception 'QR attendance requires GPS inside the current Site QR radius.';
+      end if;
+    elsif not exists (
+      select 1
+      from public.geofences fence
+      where fence.company_id = p_company_id
+        and fence.is_active
+        and (
+          v_qr.branch_id is null
+          or fence.branch_id is null
+          or fence.branch_id = v_qr.branch_id
+        )
+        and (
+          cardinality(coalesce(v_employee.assigned_geofence_ids, '{}'::uuid[])) = 0
+          or fence.id = any(v_employee.assigned_geofence_ids)
+        )
+        and (
+          fence.branch_id is null
+          or exists (
+            select 1
+            from public.company_branches branch
+            where branch.id = fence.branch_id
+              and branch.company_id = p_company_id
+              and branch.is_active
+          )
+        )
+        and 6371000 * 2 * asin(sqrt(
+          sin(radians(p_latitude - fence.latitude) / 2)^2 +
+          cos(radians(fence.latitude)) * cos(radians(p_latitude)) *
+          sin(radians(p_longitude - fence.longitude) / 2)^2
+        )) <= fence.radius_meters
+    ) then
+      raise exception 'QR attendance requires GPS inside an authorized active QR site geofence.';
+    end if;
   end if;
 end;
 $$;

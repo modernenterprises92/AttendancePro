@@ -6,6 +6,7 @@ alter table public.qr_tokens
   add column if not exists location_name text,
   add column if not exists location_lat double precision,
   add column if not exists location_lng double precision,
+  add column if not exists location_radius_meters integer,
   add column if not exists revoked_at timestamptz,
   add column if not exists revoked_by uuid references auth.users(id),
   add column if not exists validity_days integer not null default 0,
@@ -42,6 +43,7 @@ alter table public.qr_tokens
   drop constraint if exists qr_tokens_status_check,
   drop constraint if exists qr_tokens_attendance_mode_check,
   drop constraint if exists qr_tokens_location_coordinates_check,
+  drop constraint if exists qr_tokens_location_radius_meters_check,
   drop constraint if exists qr_tokens_validity_check;
 
 alter table public.qr_tokens
@@ -54,6 +56,8 @@ alter table public.qr_tokens
       (location_lat is null and location_lng is null)
       or (location_lat between -90 and 90 and location_lng between -180 and 180)
     ),
+  add constraint qr_tokens_location_radius_meters_check
+    check (location_radius_meters is null or location_radius_meters between 1 and 100000),
   add constraint qr_tokens_validity_check
     check (
       validity_days >= 0

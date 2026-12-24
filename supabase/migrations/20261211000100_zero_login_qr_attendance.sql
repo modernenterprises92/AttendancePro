@@ -1,21 +1,3 @@
-alter table public.qr_tokens
-  add column if not exists location_radius_meters integer;
-
-do $$
-begin
-  if not exists (
-    select 1
-    from pg_constraint
-    where conname = 'qr_tokens_location_radius_meters_check'
-      and conrelid = 'public.qr_tokens'::regclass
-  ) then
-    alter table public.qr_tokens
-      add constraint qr_tokens_location_radius_meters_check
-      check (location_radius_meters is null or location_radius_meters between 1 and 100000);
-  end if;
-end;
-$$;
-
 alter table public.company_settings
   add column if not exists allow_web_qr_pin_punch boolean not null default false,
   add column if not exists allow_supervisor_kiosk_mode boolean not null default false;
@@ -622,7 +604,15 @@ begin
     );
   if v_geofence_required then
     if p_mode = 'web_pin' and v_qr.branch_id is not null then
-      if exists (
+      if v_qr.location_lat is not null and v_qr.location_lng is not null then
+        if 6371000 * 2 * asin(sqrt(
+          sin(radians(p_latitude - v_qr.location_lat) / 2)^2 +
+          cos(radians(v_qr.location_lat)) * cos(radians(p_latitude)) *
+          sin(radians(p_longitude - v_qr.location_lng) / 2)^2
+        )) > coalesce(v_qr.location_radius_meters, 100) then
+          return jsonb_build_object('ok', false, 'error', 'OUTSIDE_GEOFENCE');
+        end if;
+      elsif exists (
         select 1
         from public.geofences fence
         where fence.company_id = v_company_id
@@ -643,12 +633,7 @@ begin
         ) then
           return jsonb_build_object('ok', false, 'error', 'OUTSIDE_GEOFENCE');
         end if;
-      elsif v_qr.location_lat is null or v_qr.location_lng is null
-         or 6371000 * 2 * asin(sqrt(
-          sin(radians(p_latitude - v_qr.location_lat) / 2)^2 +
-          cos(radians(v_qr.location_lat)) * cos(radians(p_latitude)) *
-          sin(radians(p_longitude - v_qr.location_lng) / 2)^2
-        )) > coalesce(v_qr.location_radius_meters, 100) then
+      else
         return jsonb_build_object('ok', false, 'error', 'OUTSIDE_GEOFENCE');
       end if;
     elsif not exists (
@@ -1070,7 +1055,15 @@ begin
     );
   if v_geofence_required then
     if v_attempt.source = 'web_qr_pin' and v_attempt.site_id is not null then
-      if exists (
+      if v_qr.location_lat is not null and v_qr.location_lng is not null then
+        if 6371000 * 2 * asin(sqrt(
+          sin(radians(v_attempt.latitude - v_qr.location_lat) / 2)^2 +
+          cos(radians(v_qr.location_lat)) * cos(radians(v_attempt.latitude)) *
+          sin(radians(v_attempt.longitude - v_qr.location_lng) / 2)^2
+        )) > coalesce(v_qr.location_radius_meters, 100) then
+          raise exception 'Live GPS is outside the current Site QR radius';
+        end if;
+      elsif exists (
         select 1
         from public.geofences fence
         where fence.company_id = v_attempt.company_id
@@ -1091,13 +1084,8 @@ begin
         ) then
           raise exception 'Live GPS is outside the scanned branch geofence';
         end if;
-      elsif v_qr.location_lat is null or v_qr.location_lng is null
-         or 6371000 * 2 * asin(sqrt(
-          sin(radians(v_attempt.latitude - v_qr.location_lat) / 2)^2 +
-          cos(radians(v_qr.location_lat)) * cos(radians(v_attempt.latitude)) *
-          sin(radians(v_attempt.longitude - v_qr.location_lng) / 2)^2
-        )) > coalesce(v_qr.location_radius_meters, 100) then
-        raise exception 'Live GPS is outside the scanned branch QR location';
+      else
+        raise exception 'The scanned Site QR has no GPS coordinates or active geofence';
       end if;
     elsif not exists (
       select 1

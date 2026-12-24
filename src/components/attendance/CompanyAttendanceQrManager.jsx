@@ -168,6 +168,7 @@ export default function CompanyAttendanceQrManager() {
   const [editGpsLng, setEditGpsLng] = useState('')
   const [editGpsRadius, setEditGpsRadius] = useState('')
   const [editGpsAccuracy, setEditGpsAccuracy] = useState(null)
+  const [editGpsSyncGeofence, setEditGpsSyncGeofence] = useState(false)
   const [editGpsBusy, setEditGpsBusy] = useState(false)
   const qrCanvasRef = useRef(null)
   const qrPreviewRef = useRef(null)
@@ -414,6 +415,7 @@ export default function CompanyAttendanceQrManager() {
     setEditGpsLng(record.location_lng == null ? '' : String(record.location_lng))
     setEditGpsRadius(record.location_radius_meters == null ? '' : String(record.location_radius_meters))
     setEditGpsAccuracy(null)
+    setEditGpsSyncGeofence(false)
     setError('')
   }
 
@@ -462,6 +464,7 @@ export default function CompanyAttendanceQrManager() {
         location_lat: lat,
         location_lng: lng,
         location_radius_meters: radius,
+        sync_branch_geofence: editGpsSyncGeofence,
       },
     })
     if (updateError) {
@@ -476,9 +479,7 @@ export default function CompanyAttendanceQrManager() {
       setQrRecords((records) => records.map((record) =>
         record.id === updateData.qr.id ? updateData.qr : record))
       setEditingGpsQr(null)
-      setSuccess(editingGpsQr.branch_id
-        ? 'Site QR GPS updated. Active branch geofences were synchronized where configured; attendance checks use the updated location and radius.'
-        : 'QR GPS updated in place. The existing printed QR sticker and token remain unchanged.')
+      setSuccess('QR GPS and radius updated in place. The existing printed QR sticker and token remain unchanged.')
       await loadQrManagement()
     }
     setEditGpsBusy(false)
@@ -1251,24 +1252,30 @@ export default function CompanyAttendanceQrManager() {
               </label>
 
               {editingGpsQr.branch_id && (
-                <>
-                  <label className="text-sm sm:col-span-2">
-                    GPS radius (meters, optional)
-                    <input
-                      type="number"
-                      step="1"
-                      min="1"
-                      max="100000"
-                      value={editGpsRadius}
-                      onChange={(event) => setEditGpsRadius(event.target.value)}
-                      placeholder="Leave blank to keep the current radius"
-                      className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
-                    />
-                  </label>
-                  <p className="text-xs text-slate-400 sm:col-span-2">
-                    Saving a Site QR synchronizes active branch geofences. If none are configured, web QR checks use this QR location. Leaving the radius blank preserves the existing radius (100 m for the QR-only fallback).
-                  </p>
-                </>
+                <label className="text-sm sm:col-span-2">
+                  GPS radius (meters, optional)
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    max="100000"
+                    value={editGpsRadius}
+                    onChange={(event) => setEditGpsRadius(event.target.value)}
+                    placeholder="Leave blank to keep the current radius (100 m if unset)"
+                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
+                  />
+                </label>
+              )}
+
+              {editingGpsQr.branch_id && (
+                <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={editGpsSyncGeofence}
+                    onChange={(event) => setEditGpsSyncGeofence(event.target.checked)}
+                  />
+                  Also update branch geofence coordinates
+                </label>
               )}
             </div>
 

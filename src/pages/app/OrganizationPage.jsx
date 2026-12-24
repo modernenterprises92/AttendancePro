@@ -8,6 +8,7 @@ import LocationPicker from '../../components/LocationPicker'
 import { isValidCoordinates } from '../../lib/locationCoordinates'
 import { QRCodeCanvas } from 'qrcode.react'
 import { isZeroLoginQrSchemaError, ZERO_LOGIN_QR_MIGRATION_NOTICE } from '../../lib/zeroLoginQrSchema'
+import { useHelpManual } from '../../components/HelpManualContext'
 
 const tabs = [
   { id: 'branches', label: 'Branches' },
@@ -37,6 +38,7 @@ function getEmployeeAssignedGeofenceIds(employee) {
 
 export default function OrganizationPage() {
   const { activeMembership, activeCompany, activeCompanyId, isSuperAdmin } = useAuth()
+  const { setActiveContext } = useHelpManual()
   const companyId = activeCompanyId
   const isCompanyAdmin = ['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(activeMembership?.role)
   const canManageCompany = isCompanyAdmin || isSuperAdmin
@@ -1077,6 +1079,11 @@ export default function OrganizationPage() {
               onClick={() => {
                 setSectionTab(section.id)
                 setTab(section.id === 'employees' ? 'employees' : section.id === 'attendance' ? 'features' : 'branches')
+                setActiveContext(section.id === 'attendance'
+                  ? 'qr-policies'
+                  : section.id === 'locations'
+                    ? 'branches-geofences'
+                    : 'employees')
                 setQuery('')
                 setEmployeeFilter('ALL')
                 setEditingRow(null)

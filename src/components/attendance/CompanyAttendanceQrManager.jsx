@@ -6,6 +6,7 @@ import { getSupabaseFunctionErrorMessage } from '../../lib/functionError'
 import LocationPicker from '../LocationPicker'
 import CenteredMessageDialog from '../CenteredMessageDialog'
 import { isValidCoordinates } from '../../lib/locationCoordinates'
+import { ManualHelpButton, useHelpManual } from '../HelpManualContext'
 import { isZeroLoginQrSchemaError, ZERO_LOGIN_QR_MIGRATION_NOTICE } from '../../lib/zeroLoginQrSchema'
 
 function dateTimePartsInZone(date, timeZone) {
@@ -227,6 +228,7 @@ function openQrPrintPreview(printWindow, {
 
 export default function CompanyAttendanceQrManager() {
   const { activeMembership, activeCompanyId, isSuperAdmin, memberships, selectCompany } = useAuth()
+  const { setActiveContext } = useHelpManual()
   const companyId = activeCompanyId
   const isCompanyAdmin = isSuperAdmin || ['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(activeMembership?.role)
   const [qrRecords, setQrRecords] = useState([])
@@ -902,10 +904,24 @@ export default function CompanyAttendanceQrManager() {
   function selectQr(value) {
     setSelectedQrId(value)
     if (value === 'NEW') {
+      setActiveContext('qr-policies')
       window.setTimeout(() => document.getElementById('qr-generator-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
       return
     }
     const selectedRecord = qrRecords.find((record) => record.id === value)
+    setActiveContext('qr-card', selectedRecord ? {
+      qrName: selectedRecord.name,
+      qrId: getQrIdSuffix(selectedRecord.id),
+      status: getQrStatus(selectedRecord),
+      scope: selectedRecord.branch_id ? 'Site' : 'Company',
+      location: `${selectedRecord.location_name || 'No location name'} · ${selectedRecord.attendance_mode}`,
+      gps: selectedRecord.location_lat != null && selectedRecord.location_lng != null
+        ? `${Number(selectedRecord.location_lat).toFixed(6)}, ${Number(selectedRecord.location_lng).toFixed(6)}`
+        : 'Not set',
+      validFrom: selectedRecord.valid_from ? new Date(selectedRecord.valid_from).toLocaleString() : '—',
+      validUntil: selectedRecord.expires_at ? new Date(selectedRecord.expires_at).toLocaleString() : '—',
+      usage: `${selectedRecord.use_count}/${selectedRecord.max_uses ?? 'Unlimited'} · ${selectedRecord.max_uses === null ? 'Unlimited remaining' : `${Math.max(0, selectedRecord.max_uses - selectedRecord.use_count)} remaining`}`,
+    } : null)
     const hasToken = generatedQr?.id === value
     showToast(hasToken
       ? `${selectedRecord?.name || generatedQr.name} selected.`
@@ -927,9 +943,12 @@ export default function CompanyAttendanceQrManager() {
   return (
     <section className="mt-4 rounded-xl border border-slate-700 bg-slate-900 p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold">Company attendance QR</h2>
-          <p className="mt-1 text-sm text-slate-400">Create, download, print, revoke and regenerate authorized Company/Site QR codes.</p>
+        <div className="flex min-w-0 items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">Company attendance QR</h2>
+            <p className="mt-1 text-sm text-slate-400">Create, download, print, revoke and regenerate authorized Company/Site QR codes.</p>
+          </div>
+          <ManualHelpButton contextKey="qr-policies" />
         </div>
         {!isSuperAdmin && memberships.filter((membership) => membership.role === 'COMPANY_ADMIN').length > 1 && (
           <label className="text-sm">Company
@@ -1182,6 +1201,22 @@ export default function CompanyAttendanceQrManager() {
                     <p className="font-semibold">{record.name}</p>
                     <span className={`rounded-full px-2 py-1 text-xs ${status === 'ACTIVE' ? 'bg-emerald-950 text-emerald-300' : status === 'REVOKED' ? 'bg-red-950 text-red-300' : 'bg-slate-800 text-slate-300'}`}>{status}</span>
                     <span className="rounded border border-slate-700 px-2 py-1 font-mono text-[11px] text-slate-300">QR ID · {qrIdSuffix}</span>
+                    <ManualHelpButton
+                      contextKey="qr-card"
+                      metadata={{
+                        qrName: record.name,
+                        qrId: qrIdSuffix,
+                        status,
+                        scope: record.branch_id ? `Site · ${branch?.name || 'Site'}` : 'Company',
+                        location: `${record.location_name || 'No location name'} · ${record.attendance_mode}`,
+                        gps: record.location_lat != null && record.location_lng != null
+                          ? `${Number(record.location_lat).toFixed(6)}, ${Number(record.location_lng).toFixed(6)}`
+                          : 'Not set',
+                        validFrom: record.valid_from ? new Date(record.valid_from).toLocaleString() : '—',
+                        validUntil: record.expires_at ? new Date(record.expires_at).toLocaleString() : '—',
+                        usage: `${record.use_count}/${record.max_uses ?? 'Unlimited'} · ${record.max_uses === null ? 'Unlimited remaining' : `${Math.max(0, record.max_uses - record.use_count)} remaining`}`,
+                      }}
+                    />
                   </div>
                   <p className="mt-1 text-xs text-cyan-300">{record.branch_id ? `SITE QR · ${branch?.name || 'Site'}` : 'COMPANY QR · All authorized sites'}</p>
                   <p className="mt-1 text-xs text-slate-400">Location: {record.location_name || 'No location name'} · {record.attendance_mode}</p>

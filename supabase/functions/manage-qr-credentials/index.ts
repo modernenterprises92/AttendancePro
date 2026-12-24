@@ -84,6 +84,61 @@ Deno.serve(async (request) => {
       return response({ error: 'Invalid credential request' }, 400, cors)
     }
 
+    if (action === 'update_attendance_qr_gps') {
+      const qrId = body.qr_id
+      const locationName = body.location_name
+      const latitude = body.location_lat
+      const longitude = body.location_lng
+      const radiusMeters = body.location_radius_meters
+      if (
+        typeof qrId !== 'string' || !/^[0-9a-f-]{36}$/i.test(qrId) ||
+        (locationName !== null && locationName !== undefined && typeof locationName !== 'string') ||
+        typeof latitude !== 'number' || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        typeof longitude !== 'number' || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+        (radiusMeters !== null && radiusMeters !== undefined &&
+          (!Number.isInteger(radiusMeters) || radiusMeters < 1 || radiusMeters > 100_000))
+      ) {
+        return response({ error: 'Invalid QR GPS update request' }, 400, cors)
+      }
+
+      const { data: qrRecord, error: qrLookupError } = await userClient
+        .from('qr_tokens')
+        .select('id,branch_id')
+        .eq('id', qrId)
+        .eq('company_id', companyId)
+        .maybeSingle()
+      if (qrLookupError) return response({ error: qrLookupError.message }, 400, cors)
+      if (!qrRecord) return response({ error: 'QR not found in the selected company' }, 404, cors)
+
+      const { error: updateError } = await userClient.rpc('update_attendance_qr_gps', {
+        p_company_id: companyId,
+        p_qr_id: qrId,
+        p_location_name: typeof locationName === 'string' ? locationName.trim() || null : null,
+        p_location_lat: latitude,
+        p_location_lng: longitude,
+        p_location_radius_meters: radiusMeters ?? null,
+        p_sync_branch_geofence: Boolean(qrRecord.branch_id),
+      })
+      if (updateError) {
+        const status = updateError.message.includes('Company admin permission')
+          ? 403
+          : updateError.message.includes('QR not found')
+            ? 404
+            : 400
+        return response({ error: updateError.message }, status, cors)
+      }
+
+      const { data: updatedQr, error: refreshError } = await userClient
+        .from('qr_tokens')
+        .select('id,company_id,name,branch_id,valid_from,expires_at,max_uses,use_count,status,attendance_mode,location_name,location_lat,location_lng,location_radius_meters,revoked_at,created_at,validity_days,validity_months,validity_years,qr_metadata')
+        .eq('id', qrId)
+        .eq('company_id', companyId)
+        .maybeSingle()
+      if (refreshError) return response({ error: refreshError.message }, 400, cors)
+      if (!updatedQr) return response({ error: 'Updated QR could not be reloaded for the selected company' }, 404, cors)
+      return response({ qr: updatedQr }, 200, cors)
+    }
+
     if (action === 'rotate_attendance_qr') {
       const qrId = body.qr_id
       if (typeof qrId !== 'string' || !/^[0-9a-f-]{36}$/i.test(qrId)) {

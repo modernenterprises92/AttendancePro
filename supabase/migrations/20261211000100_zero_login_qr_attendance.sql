@@ -1,3 +1,21 @@
+alter table public.qr_tokens
+  add column if not exists location_radius_meters integer;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'qr_tokens_location_radius_meters_check'
+      and conrelid = 'public.qr_tokens'::regclass
+  ) then
+    alter table public.qr_tokens
+      add constraint qr_tokens_location_radius_meters_check
+      check (location_radius_meters is null or location_radius_meters between 1 and 100000);
+  end if;
+end;
+$$;
+
 alter table public.company_settings
   add column if not exists allow_web_qr_pin_punch boolean not null default false,
   add column if not exists allow_supervisor_kiosk_mode boolean not null default false;
@@ -630,7 +648,7 @@ begin
           sin(radians(p_latitude - v_qr.location_lat) / 2)^2 +
           cos(radians(v_qr.location_lat)) * cos(radians(p_latitude)) *
           sin(radians(p_longitude - v_qr.location_lng) / 2)^2
-        )) > 100 then
+        )) > coalesce(v_qr.location_radius_meters, 100) then
         return jsonb_build_object('ok', false, 'error', 'OUTSIDE_GEOFENCE');
       end if;
     elsif not exists (
@@ -1078,7 +1096,7 @@ begin
           sin(radians(v_attempt.latitude - v_qr.location_lat) / 2)^2 +
           cos(radians(v_qr.location_lat)) * cos(radians(v_attempt.latitude)) *
           sin(radians(v_attempt.longitude - v_qr.location_lng) / 2)^2
-        )) > 100 then
+        )) > coalesce(v_qr.location_radius_meters, 100) then
         raise exception 'Live GPS is outside the scanned branch QR location';
       end if;
     elsif not exists (

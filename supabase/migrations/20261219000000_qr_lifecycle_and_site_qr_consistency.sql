@@ -1,5 +1,23 @@
 -- Keep QR lifecycle fields, hashes, and site associations consistent.
 
+alter table public.qr_tokens
+  add column if not exists location_radius_meters integer;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'qr_tokens_location_radius_meters_check'
+      and conrelid = 'public.qr_tokens'::regclass
+  ) then
+    alter table public.qr_tokens
+      add constraint qr_tokens_location_radius_meters_check
+      check (location_radius_meters is null or location_radius_meters between 1 and 100000);
+  end if;
+end;
+$$;
+
 update public.qr_tokens
 set status = case
   when revoked_at is not null then 'REVOKED'
@@ -238,12 +256,17 @@ revoke all on function public.rotate_enterprise_attendance_qr(uuid, boolean)
 grant execute on function public.rotate_enterprise_attendance_qr(uuid, boolean)
   to authenticated;
 
+drop function if exists public.update_attendance_qr_gps(
+  uuid, uuid, text, double precision, double precision, boolean
+);
+
 create or replace function public.update_attendance_qr_gps(
   p_company_id uuid,
   p_qr_id uuid,
   p_location_name text,
   p_location_lat double precision,
   p_location_lng double precision,
+  p_location_radius_meters integer,
   p_sync_branch_geofence boolean default false
 )
 returns boolean
@@ -253,6 +276,7 @@ set search_path = public, pg_temp
 as $$
 declare
   v_qr public.qr_tokens%rowtype;
+  v_updated_rows integer;
 begin
   if auth.uid() is null then
     raise exception 'Authentication required';
@@ -282,13 +306,26 @@ begin
      or p_location_lng is not null and (p_location_lng < -180 or p_location_lng > 180) then
     raise exception 'Invalid attendance location coordinates';
   end if;
+  if p_location_radius_meters is not null
+     and p_location_radius_meters not between 1 and 100000 then
+    raise exception 'GPS radius must be between 1 and 100000 meters';
+  end if;
+  if coalesce(p_sync_branch_geofence, false)
+     and (v_qr.branch_id is null or p_location_lat is null or p_location_lng is null) then
+    raise exception 'A site QR and valid coordinates are required to update its geofence';
+  end if;
 
   update public.qr_tokens
   set location_name = nullif(btrim(coalesce(p_location_name, '')), ''),
       location_lat = p_location_lat,
-      location_lng = p_location_lng
+      location_lng = p_location_lng,
+      location_radius_meters = coalesce(p_location_radius_meters, location_radius_meters)
   where id = p_qr_id
     and company_id = p_company_id;
+  get diagnostics v_updated_rows = row_count;
+  if v_updated_rows <> 1 then
+    raise exception 'QR GPS update did not update exactly one company-scoped row';
+  end if;
 
   if coalesce(p_sync_branch_geofence, false)
      and v_qr.branch_id is not null
@@ -296,9 +333,11 @@ begin
      and p_location_lng is not null then
     update public.geofences
     set latitude = p_location_lat,
-        longitude = p_location_lng
+        longitude = p_location_lng,
+        radius_meters = coalesce(p_location_radius_meters, radius_meters)
     where company_id = p_company_id
-      and branch_id = v_qr.branch_id;
+      and branch_id = v_qr.branch_id
+      and is_active;
   end if;
 
   return true;
@@ -306,10 +345,10 @@ end;
 $$;
 
 revoke all on function public.update_attendance_qr_gps(
-  uuid, uuid, text, double precision, double precision, boolean
+  uuid, uuid, text, double precision, double precision, integer, boolean
 ) from public, anon;
 grant execute on function public.update_attendance_qr_gps(
-  uuid, uuid, text, double precision, double precision, boolean
+  uuid, uuid, text, double precision, double precision, integer, boolean
 ) to authenticated;
 
 create or replace function public.archive_attendance_qr(p_qr_id uuid)

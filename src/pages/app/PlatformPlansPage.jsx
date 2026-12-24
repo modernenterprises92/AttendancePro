@@ -14,6 +14,23 @@ const emptyForm = {
   features: '{}',
 }
 
+function formatPlanPrice(amountMinor, currency) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: currency || 'INR',
+  }).format((amountMinor || 0) / 100)
+}
+
+function formatFeatureName(name) {
+  return name.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+}
+
+function formatFeatureValue(value) {
+  if (typeof value === 'boolean') return value ? 'Included' : 'Not included'
+  if (value == null) return 'Not configured'
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
+
 export default function PlatformPlansPage() {
   const [plans, setPlans] = useState([])
   const [form, setForm] = useState(emptyForm)
@@ -145,7 +162,7 @@ export default function PlatformPlansPage() {
                 </select>
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-sm">Monthly price
+                <label className="block text-sm">Fixed monthly price
                   <input type="number" min="0" step="0.01" value={form.monthlyPrice} onChange={(event) => updateForm('monthlyPrice', event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                 </label>
                 <label className="block text-sm">Currency
@@ -153,14 +170,14 @@ export default function PlatformPlansPage() {
                 </label>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-sm">Per-employee price
+                <label className="block text-sm">Per-employee price per month
                   <input type="number" min="0" step="0.01" value={form.perEmployeePrice} onChange={(event) => updateForm('perEmployeePrice', event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                 </label>
                 <label className="block text-sm">Employee limit
                   <input type="number" min="1" value={form.employeeLimit} onChange={(event) => updateForm('employeeLimit', event.target.value)} placeholder="Unlimited" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
                 </label>
               </div>
-              <label className="block text-sm">Trial days
+              <label className="block text-sm">Trial duration (days)
                 <input type="number" min="0" value={form.trialDays} onChange={(event) => updateForm('trialDays', event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               </label>
               <label className="block text-sm">Features (JSON)
@@ -190,8 +207,22 @@ export default function PlatformPlansPage() {
                           <span className="rounded-full border border-slate-700 px-2 py-0.5 text-xs">{plan.is_active ? 'Active' : 'Inactive'}</span>
                         </div>
                         <p className="mt-1 text-xs text-slate-400">{plan.code} · {plan.pricing_model}</p>
-                        <p className="mt-2 text-sm">{plan.currency} {(plan.monthly_price_minor / 100).toFixed(2)} / month</p>
-                        <p className="mt-1 text-xs text-slate-400">{plan.employee_limit ? `Limit ${plan.employee_limit} employees` : 'No employee limit'} · {plan.trial_days} trial days</p>
+                        <p className="mt-2 text-sm">
+                          {plan.pricing_model === 'PER_EMPLOYEE'
+                            ? `${formatPlanPrice(plan.per_employee_price_minor, plan.currency)} / employee / month`
+                            : `${formatPlanPrice(plan.monthly_price_minor, plan.currency)} / month`}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          One calendar month · {plan.employee_limit ? `Limit ${plan.employee_limit} employees` : 'No employee limit'} · {plan.trial_days} trial days
+                        </p>
+                        <ul className="mt-2 space-y-1 text-xs text-slate-400">
+                          {Object.entries(plan.features ?? {}).map(([feature, enabled]) => (
+                            <li key={feature}>
+                              {formatFeatureName(feature)}: {formatFeatureValue(enabled)}
+                            </li>
+                          ))}
+                          {Object.keys(plan.features ?? {}).length === 0 && <li>No feature details listed.</li>}
+                        </ul>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <button type="button" onClick={() => startEditing(plan)} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-xs">Edit</button>

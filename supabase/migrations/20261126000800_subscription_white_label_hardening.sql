@@ -71,10 +71,20 @@ as $$
 declare
   v_employee_count bigint := 0;
   v_employee_limit integer;
+  v_subscription_id uuid;
   v_subscription_status public.subscription_status;
+  v_subscription_start_at timestamptz;
   v_subscription_end_at timestamptz;
   v_trial_end_at timestamptz;
+  v_plan_id uuid;
   v_plan_name text;
+  v_plan_code text;
+  v_pricing_model public.subscription_pricing;
+  v_monthly_price_minor integer;
+  v_currency text;
+  v_per_employee_price_minor integer;
+  v_trial_days integer;
+  v_features jsonb;
 begin
   if not public.has_company_access(p_company_id) then
     raise exception 'No access to company';
@@ -85,8 +95,38 @@ begin
   where company_id = p_company_id
     and employment_status = 'ACTIVE';
 
-  select s.status, s.end_at, s.trial_end_at, p.employee_limit, p.name
-  into v_subscription_status, v_subscription_end_at, v_trial_end_at, v_employee_limit, v_plan_name
+  select
+    s.id,
+    s.status,
+    s.start_at,
+    s.end_at,
+    s.trial_end_at,
+    p.id,
+    p.name,
+    p.code,
+    p.pricing_model,
+    p.monthly_price_minor,
+    p.currency,
+    p.per_employee_price_minor,
+    p.employee_limit,
+    p.trial_days,
+    p.features
+  into
+    v_subscription_id,
+    v_subscription_status,
+    v_subscription_start_at,
+    v_subscription_end_at,
+    v_trial_end_at,
+    v_plan_id,
+    v_plan_name,
+    v_plan_code,
+    v_pricing_model,
+    v_monthly_price_minor,
+    v_currency,
+    v_per_employee_price_minor,
+    v_employee_limit,
+    v_trial_days,
+    v_features
   from public.subscriptions s
   join public.subscription_plans p on p.id = s.plan_id
   where s.company_id = p_company_id
@@ -98,10 +138,25 @@ begin
     'employee_limit', v_employee_limit,
     'employee_limit_reached',
       v_employee_limit is not null and v_employee_count >= v_employee_limit,
+    'subscription_id', v_subscription_id,
     'subscription_status', v_subscription_status,
+    'subscription_start_at', v_subscription_start_at,
     'subscription_end_at', v_subscription_end_at,
     'trial_end_at', v_trial_end_at,
-    'plan_name', v_plan_name
+    'plan_name', v_plan_name,
+    'current_plan',
+      case when v_plan_id is null then null else jsonb_build_object(
+        'id', v_plan_id,
+        'name', v_plan_name,
+        'code', v_plan_code,
+        'pricing_model', v_pricing_model,
+        'monthly_price_minor', v_monthly_price_minor,
+        'currency', v_currency,
+        'per_employee_price_minor', v_per_employee_price_minor,
+        'employee_limit', v_employee_limit,
+        'trial_days', v_trial_days,
+        'features', v_features
+      ) end
   );
 end;
 $$;

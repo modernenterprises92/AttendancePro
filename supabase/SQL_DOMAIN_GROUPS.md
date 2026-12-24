@@ -1,7 +1,7 @@
 # Supabase SQL inventory and safe application guide
 
 This is the feature-ownership index for the SQL in this repository. The
-workspace contains 66 timestamped migrations, six database tests, and two
+workspace contains 68 timestamped migrations, six database tests, and two
 operator-only SQL helpers. The requested `migrations.zip` was not present, so
 this inventory reflects the checked-in source. The timestamped files under
 `migrations/` remain the only canonical deployment order.
@@ -22,7 +22,7 @@ history. Use `npx supabase db push` to apply pending versions once.
 | 05 Shifts, leaves, payroll, advances, and reports | `20261126000600_shift_leave_hardening.sql`; `20261126000700_payroll_hardening.sql`; `20261128000400_employee_attendance_table_grants.sql`; `20261129000100_leave_shift_record_management.sql`; `20261129000300_payroll_record_management.sql`; `20261130000300_attendance_and_leave_grants.sql`; `20261207000100_employee_slip_access.sql`; `20261207000200_payroll_read_grants.sql`; `20261207000300_audited_payroll_unlock.sql`; `20261207000400_salary_advance_ledger.sql`; `20261209000000_attendance_shift_rules_and_on_duty.sql`; `20261209000100_payroll_lifecycle_archive.sql`; `20261209000200_salary_advance_installments.sql`; `20261209000300_attendance_payroll_reports.sql`; `20261209000400_reports_advance_status_alignment.sql`; `20261210000000_leave_entitlements_half_days_payroll.sql` | Shift attendance and half-day leave calculations feed payroll; archived/locked period and audited unlock behavior stays server-enforced. |
 | 06 Subscription, billing, and Razorpay | `20261126000800_subscription_white_label_hardening.sql`; `20261129000400_subscription_plan_management.sql`; `20261206000100_subscription_plans_read_grant.sql`; `20261208000000_razorpay_subscription_billing.sql`; `20261208000100_manual_attendance_statuses.sql`; `20261208000101_subscription_plans_service_role_read.sql` | Company subscription, plans, payment orders/webhooks, and service-role reads. |
 | 07 Google Drive backup and Edge integration | `20261205000000_edge_function_service_role_grants.sql`; `20261210000100_google_drive_connection.sql`; `20261214000000_dynamic_google_drive_backups.sql` | Dynamic schema/data catalog and JSON snapshot export to `AttendancePro_Backups`; secrets, credentials, PINs, and biometric evidence remain excluded. |
-| Operator-only SQL | `supabase/ops/clean_company_data.sql`; `setup_initial_super_admin.sql` | Never run as a migration. Cleanup preview is read-only and actual cleanup requires its explicit confirmation token. |
+| Operator-only SQL | `supabase/ops/clean_company_data.sql`; `setup_initial_super_admin.sql` | Never run as a migration. Cleanup preview is read-only and actual cleanup requires its explicit confirmation token. The whole-public-schema reset option remains commented out. |
 
 ## Inventory details
 
@@ -36,7 +36,7 @@ history. Use `npx supabase db push` to apply pending versions once.
 | `20261126000500_biometric_verification_hardening.sql` | 04 Biometric/evidence |
 | `20261126000600_shift_leave_hardening.sql` | 02 Shifts/leave |
 | `20261126000700_payroll_hardening.sql` | 05 Payroll |
-| `20261126000800_subscription_white_label_hardening.sql` | 06 Subscription/billing |
+| `20261126000800_subscription_white_label_hardening.sql` | 06 Subscription/billing; current plan details in usage RPC |
 | `20261127000000_phase12_security_remediation.sql` | 08 Security; cross-domain policies |
 | `20261128000000_employee_verified_email_link.sql` | 01 Core org/auth |
 | `20261128000100_admin_attendance_corrections.sql` | 03 Attendance |
@@ -94,12 +94,14 @@ history. Use `npx supabase db push` to apply pending versions once.
 | `20261218000200_public_qr_site_coordinates.sql` | 04 Service-role-only public QR site GPS metadata |
 | `20261219000000_qr_lifecycle_and_site_qr_consistency.sql` | 04 QR lifecycle, token renew/rotate, and branch/site consistency |
 | `20261220000000_qr_lifecycle_metadata_guard.sql` | 04 QR metadata cleanup and write-time lifecycle key guard |
+| `20261221000000_fail_closed_face_verification.sql` | 04 Fail-closed biometric provider response validation |
+| `20261222000000_face_verification_tenant_binding.sql` | 04 Company-bound face verification attempts |
 | `site-visit-auto-close.test.sql` | 03 Site visit auto-close regression test |
 | `site-qr-public-info.test.sql` | 04 Public QR location fields and service-role boundary test |
 | `attempt-scoped-evidence-triggers.test.sql` | 04 Biometric/evidence test |
 | `mandatory-attendance-guards.test.sql` | 04 Face/attendance test |
 | `setup_initial_super_admin.sql` | 99 Operator helper; not a migration |
-| `ops/clean_company_data.sql` | 99 Operator-only help, preview, and token-guarded cleanup functions |
+| `ops/clean_company_data.sql` | 99 Operator-only help, preview, token-guarded cleanup functions, and commented full-public-schema reset option |
 
 ## Audit findings and changes
 
@@ -110,26 +112,27 @@ history. Use `npx supabase db push` to apply pending versions once.
   converges both changes.
 - Hardened `20261126000800_subscription_white_label_hardening.sql`: added
   prerequisite checks, safe empty-result behavior for usage, an explicit
-  missing-settings error, and repeatable RLS policies.
+  missing-settings error, repeatable RLS policies, and current subscription
+  plan pricing, billing dates, trial length, limits, and features in the
+  `get_company_usage` response.
 - Static DDL review found historical migrations with bare `CREATE TYPE`,
   `CREATE TABLE`, `CREATE INDEX`, `CREATE POLICY`, and/or `CREATE TRIGGER`
   statements. These are not safe to manually replay as one-off SQL. They are
-  kept unchanged during this release preparation because changing applied
-  migration bodies can make fresh installs diverge from deployed history.
+  not otherwise changed because changing applied migration bodies can make
+  fresh installs diverge from deployed history. The requested plan-details
+  update is confined to the existing subscription migration noted above.
 - `20261205000000_edge_function_service_role_grants.sql` is a zero-byte
   migration. It is an effective no-op; it is retained so existing history is
   not rewritten.
 - `20261220000000_qr_lifecycle_metadata_guard.sql` is additive. It removes
   lifecycle-only keys from existing `qr_metadata` and prevents later inserts or
-  updates from reintroducing those keys. Existing migration files were not
-  edited, merged, split, or renamed.
+  updates from reintroducing those keys; this QR migration was not changed.
 - `ops/clean_company_data.sql` provides a Hinglish help table, read-only
   `company_id` row-count preview, and token-guarded cleanup. Cleanup preserves
   the requested master tables, Auth users, and Storage objects, orders deletes
   child-first, locks discovered tables, and refuses unknown FK dependents before
   deletion. Install it manually; function creation deletes nothing. Each
   cleanup call requires the exact company/all confirmation token.
-
 ## Applying and verifying safely
 
 **Existing remote database:** do not run grouped SQL files or re-run historical
@@ -137,6 +140,10 @@ migrations in SQL Editor. Check the linked migration history, review pending
 migrations, take a backup, then deploy only new versions with `supabase db push`.
 Do not delete or rewrite rows in `supabase_migrations.schema_migrations` to
 force alignment. The repaired `20261208000101` is intentionally a new version.
+If `20261126000800_subscription_white_label_hardening.sql` is already applied,
+`supabase db push` will not rerun it after this edit. For that database, execute
+only its updated `get_company_usage` function definition and grant statements
+manually; do not rerun the entire historical migration.
 
 **Fresh local/staging database:** use `supabase db reset` only when it is safe
 to destroy that local database; it applies the canonical ordered history once.

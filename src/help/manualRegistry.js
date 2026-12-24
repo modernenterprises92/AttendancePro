@@ -9,7 +9,6 @@ export const manualRegistry = [
         items: [
           { name: 'Edit GPS', description: 'Update the QR location coordinates. Confirm the pin and site assignment before saving so scans are checked against the intended location.' },
           { name: 'Download / Print QR', description: 'Available while a scannable payload is cached in this session. Download the QR image or open its in-page A4 print sheet.' },
-          { name: 'Reprint', description: 'Shown only when a session-cached printable URL exists. It opens the in-page A4 print sheet; hash-only cards do not show this button.' },
           { name: 'Renew in place', description: 'Extend validity without changing the QR ID or token, preserving existing printed copies.' },
           { name: 'Rotate token', description: 'Issue a new token. Previously printed copies stop working; the raw token and printable URL are held only in the current session.' },
           { name: 'Rotate & Print', description: 'For an eligible hash-only QR, rotate its token and open an in-page A4 print sheet. Old printed copies stop working.' },
@@ -21,7 +20,7 @@ export const manualRegistry = [
     ],
     notes: [
       'QR records are scoped to the active company; a site QR is additionally tied to its assigned branch.',
-      'Only a token hash is stored in the database. A hash-only card has no Reprint or Download / Print QR button because its original scannable payload cannot be recovered.',
+      'Only a token hash is stored in the database. A hash-only card has no scannable QR payload to download or print because the original token cannot be recovered.',
       'Rotate & Print invalidates old copies. Do not rotate just to extend validity; use Renew in place when the existing printed token should remain valid.',
       'The print preview opens inside the app; use its Print and Close buttons. Browser pop-ups are not needed.',
       'QR validity and usage limits do not change the one-day payroll calculation rules.',
@@ -43,7 +42,6 @@ export const manualRegistry = [
         items: [
           { name: 'Edit GPS', description: 'Adjust the saved coordinates for this QR location. Check the displayed GPS metadata before confirming.' },
           { name: 'Download / Print QR', description: 'Shown while a scannable payload is cached in this session; download the image or open the in-page A4 print sheet.' },
-          { name: 'Reprint', description: 'Shown only when this session has the printable URL. The A4 sheet includes the QR and site audit details; hash-only cards omit Reprint.' },
           { name: 'Renew in place', description: 'Extend validity without rotating the token, so existing copies can continue to work.' },
           { name: 'Rotate token', description: 'Create a replacement token. Old printed copies stop working; the token and printable URL are kept only in session memory.' },
           { name: 'Rotate & Print', description: 'Rotate a hash-only QR and open the in-page print sheet with its new scannable code. Existing copies are invalidated.' },
@@ -54,12 +52,12 @@ export const manualRegistry = [
       },
     ],
     notes: [
-      'Hash-only - old printed copy cannot be recovered. The database stores a token hash, not the original printable token; Reprint is not shown without a session-cached URL.',
+      'Hash-only - old printed copy cannot be recovered. The database stores a token hash, not the original printable token.',
       'Use Rotate & Print to issue and print a replacement. The raw token and printable URL are not written to the database or local storage.',
       'The QR preview and print sheet may display the session URL while its scannable payload is available. Do not share it outside the authorized workflow.',
     ],
     troubleshooting: [
-      'If Reprint is absent, the raw QR payload is not cached in this session. Use Rotate & Print only when old printed copies may be invalidated.',
+      'If the scannable payload is unavailable, use Rotate & Print only when old printed copies may be invalidated.',
       'The print preview opens in the app. Use Print to print the sheet or Close to return to the QR card; no pop-up permission is required.',
     ],
   },

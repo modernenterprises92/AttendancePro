@@ -727,7 +727,7 @@ export default function CompanyAttendanceQrManager() {
     const hasToken = Boolean(printableQr?.token)
     showToast(hasToken
       ? `${selectedRecord?.name || printableQr?.name || 'QR'} selected.`
-      : 'Raw token unavailable. Reprint opens the hash-only audit sheet; Rotate & Print creates a replacement.')
+      : 'Raw token unavailable. Use Rotate & Print to create a scannable replacement.')
     window.setTimeout(() => qrPreviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
   }
 
@@ -784,7 +784,7 @@ export default function CompanyAttendanceQrManager() {
               <p className="mt-1 text-sm text-slate-400">Status: {getQrStatus(selectedQrRecord)} · Expires: {new Date(selectedQrRecord.expires_at).toLocaleString()}</p>
               <p className="mt-1 text-sm text-slate-400">Uses: {selectedQrRecord.use_count}/{selectedQrRecord.max_uses ?? 'Unlimited'} · Remaining: {selectedQrRecord.max_uses === null ? 'Unlimited' : Math.max(0, selectedQrRecord.max_uses - selectedQrRecord.use_count)}</p>
               <p className="mt-3 rounded-lg border border-slate-700 bg-slate-950/60 p-3 text-sm text-slate-300">
-                Only the secure token hash is stored. A QR created or rotated in this session can be reprinted as scannable; otherwise Reprint shows the site audit label and offers a protected Rotate &amp; Print flow.
+                Only the secure token hash is stored. If this session has no scannable payload, use Rotate &amp; Print to create a replacement; old printed copies will stop working.
               </p>
             </div>
             <div className="flex flex-col gap-2">

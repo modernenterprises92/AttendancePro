@@ -247,12 +247,6 @@ export default function CompanyAttendanceQrManager() {
 
   useEffect(() => {
     const pending = pendingQrPrintRef.current
-    if (pending && pending.companyId !== companyId) {
-      pendingQrPrintRef.current = null
-      if (!pending.printWindow.closed) pending.printWindow.close()
-      setError('The active company changed before the QR print preview opened. Reload the selected company before retrying.')
-      return undefined
-    }
     if (!pending || generatedQr?.id !== pending.qr.id || !qrCanvasRef.current) return undefined
 
     const frame = window.requestAnimationFrame(() => {
@@ -273,7 +267,7 @@ export default function CompanyAttendanceQrManager() {
       })
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [companyId, companyTimezone, generatedQr, qrBranches])
+  }, [companyTimezone, generatedQr, qrBranches])
 
   function showToast(message) {
     setToast(message)
@@ -332,6 +326,12 @@ export default function CompanyAttendanceQrManager() {
   }, [companyId, isCompanyAdmin, qrValidFromTouched, reportSchemaError])
 
   useEffect(() => {
+    const pending = pendingQrPrintRef.current
+    if (pending && pending.companyId !== companyId) {
+      pendingQrPrintRef.current = null
+      if (!pending.printWindow.closed) pending.printWindow.close()
+      setError('The active company changed before the QR print preview opened. Reload the selected company before retrying.')
+    }
     setQrScope('COMPANY')
     setSelectedQrBranch('')
     setQrLocationLat('')

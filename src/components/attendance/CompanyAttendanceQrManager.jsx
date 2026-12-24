@@ -980,7 +980,8 @@ export default function CompanyAttendanceQrManager() {
             const branch = qrBranches.find((item) => item.id === record.branch_id)
             const status = record.status === 'ACTIVE' && new Date(record.expires_at) <= new Date() ? 'EXPIRED' : record.status
             const qrIdSuffix = getQrIdSuffix(record.id)
-            const hasPrintableQr = Boolean(getSessionPrintableQr(record.id)?.token)
+            const printableUrl = getSessionPrintableQr(record.id)?.printableUrl
+            const hasPrintableQr = typeof printableUrl === 'string' && printableUrl.trim().length > 0
             const canRotateAndPrint = record.status === 'ACTIVE' && !record.revoked_at
             return (
               <article key={record.id} className="grid gap-3 rounded-lg border border-slate-800 p-4 lg:grid-cols-[1fr_auto]">
@@ -1016,7 +1017,9 @@ export default function CompanyAttendanceQrManager() {
                         Download / Print QR
                       </button>
                     )}
-                    <button type="button" onClick={() => reprintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs font-semibold text-cyan-300 sm:text-sm">Reprint</button>
+                    {hasPrintableQr && (
+                      <button type="button" onClick={() => reprintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs font-semibold text-cyan-300 sm:text-sm">Reprint</button>
+                    )}
                     <button type="button" disabled={busy === `RENEW_${record.id}`} onClick={() => renewQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs text-cyan-300 disabled:opacity-50 sm:text-sm">{busy === `RENEW_${record.id}` ? 'Renewing...' : 'Renew in place'}</button>
                     <button type="button" disabled={busy === `ROTATE_${record.id}`} onClick={() => rotateQr(record)} className="min-h-[40px] rounded-lg border border-amber-800 px-3 py-2 text-xs text-amber-300 disabled:opacity-50 sm:text-sm">{busy === `ROTATE_${record.id}` ? 'Rotating...' : 'Rotate token'}</button>
                     <button type="button" disabled={busy === `HISTORY_${record.id}`} onClick={() => viewQrHistory(record)} className="min-h-[40px] rounded-lg border border-slate-700 px-3 py-2 text-xs sm:text-sm">Scan history</button>

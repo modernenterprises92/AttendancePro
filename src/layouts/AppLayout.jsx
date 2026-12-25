@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/useAuth'
 import { useTheme } from '../context/ThemeContext'
@@ -9,6 +9,7 @@ import OfflineStatus from '../components/pwa/OfflineStatus'
 
 export default function AppLayout() {
   const location = useLocation()
+  const navigate = useNavigate()
   const mobileNavRef = useRef(null)
   const {
     profile,
@@ -17,17 +18,20 @@ export default function AppLayout() {
     companies,
     selectCompany,
     isSuperAdmin,
+    isPlatformAdmin,
+    clearSelectedCompany,
     authorizationError,
     retryAuthorization,
     user,
     signOut,
   } = useAuth()
+  const platformAdmin = isPlatformAdmin ?? isSuperAdmin
   const { theme, toggleTheme } = useTheme()
   const [usage, setUsage] = useState(null)
   useEffect(() => {
     let active = true
     async function loadUsage() {
-      if (!activeCompanyId || !supabase || isSuperAdmin) {
+      if (!activeCompanyId || !supabase || platformAdmin) {
         if (active) {
           setUsage(null)
         }
@@ -40,29 +44,33 @@ export default function AppLayout() {
     }
     void loadUsage()
     return () => { active = false }
-  }, [activeCompanyId, isSuperAdmin])
+  }, [activeCompanyId, platformAdmin])
   const planFeatures = usage?.current_plan?.features ?? {}
   const subscriptionAllowsModules = Boolean(usage?.subscription_status)
     && ['ACTIVE', 'TRIAL'].includes(usage.subscription_status)
-  const featureEnabled = (feature) => isSuperAdmin
+  const featureEnabled = (feature) => platformAdmin
     || (subscriptionAllowsModules && planFeatures[feature] === true)
   const activeCompanyName = activeMembership?.companies?.name
     || companies.find((company) => company.id === activeCompanyId)?.name
-    || (isSuperAdmin ? 'Platform administration' : 'Workspace')
+    || (platformAdmin ? 'Platform administration' : 'Workspace')
   const canManageActiveCompany = Boolean(
-    activeCompanyId && (isSuperAdmin || ['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(activeMembership?.role)),
+    activeCompanyId && (platformAdmin || ['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(activeMembership?.role)),
   )
-  const showCompanySelector = companies.length > 1 || (isSuperAdmin && !activeCompanyId && companies.length > 0)
+  const showCompanySelector = companies.length > 0 && (
+    !platformAdmin
+      ? companies.length > 1
+      : true
+  )
   const navigation = [
     { to: '/app', label: 'Overview', end: true, icon: 'overview' },
-    ...(activeMembership || (isSuperAdmin && activeCompanyId) ? [
+    ...(activeMembership || (platformAdmin && activeCompanyId) ? [
       { to: '/app/attendance', label: 'Attendance', icon: 'attendance', entitlement: 'attendance' },
     ] : []),
     ...(activeMembership ? [
       { to: '/app/leave', label: 'Leave & shifts', icon: 'leave', entitlement: 'leaves' },
       { to: '/app/my-payslips', label: 'My payslips', icon: 'payroll', entitlement: 'payroll' },
     ] : []),
-    ...(!activeMembership && !isSuperAdmin
+    ...(!activeMembership && !platformAdmin
       ? [{ to: '/app/company/application', label: 'Company application', icon: 'application' }]
       : []),
     ...(canManageActiveCompany ? [
@@ -73,13 +81,26 @@ export default function AppLayout() {
         { to: '/app/subscription', label: 'Subscription', icon: 'subscription' },
       ] : []),
     ] : []),
-    ...(isSuperAdmin ? [
+    ...(platformAdmin ? [
       { to: '/app/platform/companies', label: 'Companies', icon: 'company' },
       { to: '/app/platform/applications', label: 'Applications', icon: 'application' },
       { to: '/app/platform/plans', label: 'Subscription plans', icon: 'plan' },
       { to: '/app/platform/backup', label: 'Backup settings', icon: 'shield' },
     ] : []),
   ]
+
+  function exitCompany() {
+    clearSelectedCompany?.()
+    navigate('/app')
+  }
+
+  function handleCompanySelection(event) {
+    if (platformAdmin && event.target.value === '__platform_admin_console__') {
+      exitCompany()
+      return
+    }
+    selectCompany(event.target.value)
+  }
 
   const navClass = ({ isActive }) =>
     `flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2.5 text-sm transition-colors ${
@@ -151,15 +172,23 @@ export default function AppLayout() {
         <p className="mt-4 truncate rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-950 dark:text-slate-400" title={activeCompanyName}>
           {activeCompanyName}
         </p>
+        {platformAdmin && activeCompanyId && (
+          <button type="button" onClick={exitCompany} className="mt-3 w-full rounded-lg border border-cyan-700 px-3 py-2 text-left text-sm font-semibold text-cyan-300">
+            ← Platform Admin (Exit Company)
+          </button>
+        )}
         {showCompanySelector && (
           <label className="mt-7 block text-xs font-semibold uppercase tracking-wide text-slate-400">
             Active company
             <select
-              value={activeCompanyId ?? ''}
-              onChange={(event) => selectCompany(event.target.value)}
+              value={activeCompanyId ?? (platformAdmin ? '__platform_admin_console__' : '')}
+              onChange={handleCompanySelection}
               className="mt-2 block w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
-              {!activeCompanyId && <option value="">Select a company</option>}
+              {platformAdmin && (
+                <option value="__platform_admin_console__">Platform Admin Console</option>
+              )}
+              {!activeCompanyId && !platformAdmin && <option value="">Select a company</option>}
               {companies.map((company) => (
                 <option key={company.id} value={company.id}>
                   {company.name ?? company.id}
@@ -212,14 +241,22 @@ export default function AppLayout() {
             </p>
             <OfflineStatus />
           </div>
+          {platformAdmin && activeCompanyId && (
+            <button type="button" onClick={exitCompany} className="mt-2 rounded-lg border border-cyan-700 px-3 py-1.5 text-xs font-semibold text-cyan-300">
+              ← Platform Admin (Exit Company)
+            </button>
+          )}
           {showCompanySelector && (
             <select
               aria-label="Active company"
-              value={activeCompanyId ?? ''}
-              onChange={(event) => selectCompany(event.target.value)}
+              value={activeCompanyId ?? (platformAdmin ? '__platform_admin_console__' : '')}
+              onChange={handleCompanySelection}
               className="mt-3 block w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
             >
-              {!activeCompanyId && <option value="">Select a company</option>}
+              {platformAdmin && (
+                <option value="__platform_admin_console__">Platform Admin Console</option>
+              )}
+              {!activeCompanyId && !platformAdmin && <option value="">Select a company</option>}
               {companies.map((company) => (
                 <option key={company.id} value={company.id}>
                   {company.name ?? company.id}
@@ -251,7 +288,7 @@ export default function AppLayout() {
             ['/app/my-payslips', 'payroll'],
           ]
           const requiredFeature = entitlementByPath.find(([path]) => location.pathname === path)?.[1]
-          if (activeCompanyId && !isSuperAdmin && requiredFeature && !featureEnabled(requiredFeature)) {
+          if (activeCompanyId && !platformAdmin && requiredFeature && !featureEnabled(requiredFeature)) {
             return (
               <section className="m-4 rounded-xl border border-amber-800 bg-amber-950/30 p-5 text-amber-100">
                 <h1 className="text-xl font-semibold">Plan feature unavailable</h1>

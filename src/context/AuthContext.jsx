@@ -381,6 +381,25 @@ export function AuthProvider({ children }) {
     setSelectedCompanyByUser((current) => ({ ...current, [userId]: companyId }))
   }, [companies, userId])
 
+  const clearSelectedCompany = useCallback(() => {
+    if (!userId) return
+    setSelectedCompanyByUser((current) => {
+      const next = { ...current }
+      delete next[userId]
+      return next
+    })
+    for (const key of [
+      'attendancePro.activeCompanyId',
+      'attendance_pro_active_company_id',
+      'activeCompanyId',
+      'selectedCompanyId',
+      'selected_company_id',
+    ]) {
+      window.localStorage.removeItem(key)
+      window.sessionStorage.removeItem(key)
+    }
+  }, [userId])
+
   const value = useMemo(
     () => ({
       session,
@@ -392,11 +411,13 @@ export function AuthProvider({ children }) {
       activeCompany,
       activeCompanyId,
       isSuperAdmin,
+      isPlatformAdmin: isSuperAdmin,
       employeeLinkStatus,
       authorizationError,
       sessionError,
       retryAuthorization: refreshAuthorization,
       selectCompany,
+      clearSelectedCompany,
       loading,
       signIn,
       signInWithGoogle,
@@ -415,6 +436,7 @@ export function AuthProvider({ children }) {
       activeCompany,
       activeCompanyId,
       isSuperAdmin,
+      clearSelectedCompany,
       employeeLinkStatus,
       authorizationError,
       sessionError,

@@ -49,15 +49,20 @@ insert into public.subscription_plans (
   per_employee_price_minor, employee_limit, trial_days, is_active, features
 )
 values
-  ('Starter', 'STARTER_FIXED', 'FIXED', 99900, 'INR', 0, 25, 14, true,
+  ('Platform Free Trial', 'FREE_TRIAL', 'FIXED', 0, 'INR', 0, 10, 14, true,
+   jsonb_build_object('attendance', true, 'leaves', true, 'payroll', false, 'white_label', false)),
+  ('Starter', 'STARTER_FIXED', 'FIXED', 99900, 'INR', 0, 25, 0, true,
    jsonb_build_object('attendance', true, 'leaves', true, 'payroll', true, 'white_label', false)),
-  ('Growth', 'GROWTH_PER_EMPLOYEE', 'PER_EMPLOYEE', 0, 'INR', 9900, 250, 14, true,
+  ('Growth', 'GROWTH_PER_EMPLOYEE', 'PER_EMPLOYEE', 0, 'INR', 9900, 250, 0, true,
+   jsonb_build_object('attendance', true, 'leaves', true, 'payroll', true, 'white_label', true)),
+  ('Enterprise (Custom)', 'ENTERPRISE_CUSTOM', 'CUSTOM', 0, 'INR', 0, 250, 0, true,
    jsonb_build_object('attendance', true, 'leaves', true, 'payroll', true, 'white_label', true))
 on conflict (code) do update
 set pricing_model = excluded.pricing_model,
     monthly_price_minor = excluded.monthly_price_minor,
     per_employee_price_minor = excluded.per_employee_price_minor,
     employee_limit = excluded.employee_limit,
+    trial_days = excluded.trial_days,
     is_active = excluded.is_active,
     features = excluded.features;
 

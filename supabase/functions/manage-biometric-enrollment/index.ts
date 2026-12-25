@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { callFaceProvider, FaceProviderError, getFaceProviderConfig } from './faceProvider.ts'
+import { isFreeTrialExpired } from '../_shared/freeTrialSoftLock.ts'
 
 class RequestBodyError extends Error {
   status: number
@@ -147,8 +148,11 @@ Deno.serve(async (request) => {
     if (typeof companyId !== 'string' || !uuidPattern.test(companyId)) {
       return jsonResponse({ error: 'A valid company ID is required' }, 400, corsHeaders)
     }
-
     const admin = createClient(supabaseUrl, serviceRoleKey)
+    if (await isFreeTrialExpired(admin, companyId)) {
+      return jsonResponse({ error: 'Free Trial expired. Upgrade to continue face enrollment.', code: 'FREE_TRIAL_EXPIRED' }, 403, corsHeaders)
+    }
+
     const providerConfig = getFaceProviderConfig()
     const retryDelete = body.action === 'retry_delete'
     const employeeId = body.employee_id

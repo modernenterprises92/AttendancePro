@@ -108,6 +108,10 @@ Deno.serve(async (request) => {
     if (planError) throw planError
     if (!plan) return jsonResponse({ error: 'Subscription plan is not available' }, 404, cors.headers)
 
+    if (['FREE_TRIAL', 'ENTERPRISE_CUSTOM'].includes(plan.code)) {
+      return jsonResponse({ error: 'This plan does not create a Razorpay checkout order' }, 400, cors.headers)
+    }
+
     let amountPaise = plan.monthly_price_minor
     if (plan.pricing_model === 'PER_EMPLOYEE') {
       const { count, error: employeeError } = await admin

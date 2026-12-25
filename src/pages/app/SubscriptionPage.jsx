@@ -129,6 +129,14 @@ export default function SubscriptionPage() {
   }, [loadData])
 
   async function startCheckout(plan) {
+    if (plan.code === 'FREE_TRIAL') {
+      setError('Free Trial is included automatically and cannot be purchased through Razorpay.')
+      return
+    }
+    if (plan.code === 'ENTERPRISE_CUSTOM' || plan.pricing_model === 'CUSTOM') {
+      setError('Enterprise plans require a custom quote.')
+      return
+    }
     setError('')
     setSuccess('')
     setCheckoutMessage('')
@@ -402,7 +410,7 @@ export default function SubscriptionPage() {
           ) : plans.length === 0 ? (
             <p className="mt-4 text-sm text-slate-400">No active plans are available.</p>
           ) : (
-            <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               {availablePlans.map((plan) => (
                 <article key={plan.id} className={`flex flex-col rounded-2xl border p-5 shadow-lg shadow-black/10 ${currentPlan?.code === plan.code ? 'border-cyan-500 bg-cyan-950/20 ring-1 ring-cyan-500/30' : 'border-slate-700 bg-slate-950/30'}`}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -411,7 +419,9 @@ export default function SubscriptionPage() {
                   </div>
                   <p className="mt-1 text-xs text-slate-500">{plan.code}</p>
                   <p className="mt-3 text-2xl font-bold">
-                    {plan.pricing_model === 'PER_EMPLOYEE'
+                    {plan.code === 'ENTERPRISE_CUSTOM' || plan.pricing_model === 'CUSTOM'
+                      ? 'Custom quote'
+                      : plan.pricing_model === 'PER_EMPLOYEE'
                       ? `${formatMinor(plan.per_employee_price_minor, plan.currency)} / employee / month`
                       : `${formatMinor(plan.monthly_price_minor, plan.currency)} / month`}
                   </p>
@@ -424,21 +434,38 @@ export default function SubscriptionPage() {
                     <dt className="text-slate-400">Billing duration</dt><dd className="text-right">One calendar month</dd>
                     <dt className="text-slate-400">Trial</dt><dd className="text-right">{plan.trial_days} days</dd>
                     <dt className="text-slate-400">Employee limit</dt>
-                    <dd className="text-right">{plan.employee_limit ? `Up to ${plan.employee_limit}` : 'Unlimited'}</dd>
+                    <dd className="text-right">
+                      {plan.code === 'ENTERPRISE_CUSTOM' ? '250+ employees'
+                        : plan.code === 'FREE_TRIAL' ? `Up to ${plan.employee_limit ?? 10} (cap)`
+                          : plan.employee_limit ? `Up to ${plan.employee_limit}` : 'Unlimited'}
+                    </dd>
                   </dl>
                   <div className="mt-4 border-t border-slate-800 pt-3">
                     <p className="text-sm font-semibold">Configured features</p>
                     <p className="mt-1 text-xs text-slate-500">Plan metadata; module-level enforcement may differ.</p>
                     <PlanFeatures features={plan.features} />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => startCheckout(plan)}
-                    disabled={!isCompanyAdmin || Boolean(busyPlanCode)}
-                    className={`mt-auto w-full rounded-lg px-3 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${currentPlan?.code === plan.code ? 'border border-cyan-700 text-cyan-300' : 'bg-cyan-500 text-slate-950'}`}
-                  >
-                    {busyPlanCode === plan.code ? 'Opening secure checkout...' : 'Subscribe and pay'}
-                  </button>
+                  {plan.code === 'ENTERPRISE_CUSTOM' || plan.pricing_model === 'CUSTOM' ? (
+                    <a
+                      href="mailto:modernenterprises92@gmail.com?subject=Attendance%20Pro%20Enterprise%20-%20Custom%20Quote"
+                      className={`mt-auto block w-full rounded-lg px-3 py-2.5 text-center text-sm font-semibold ${currentPlan?.code === plan.code ? 'border border-cyan-700 text-cyan-300' : 'bg-cyan-500 text-slate-950'}`}
+                    >
+                      Contact Sales / Request Quote
+                    </a>
+                  ) : plan.code === 'FREE_TRIAL' ? (
+                    <button type="button" disabled className="mt-auto w-full rounded-lg border border-slate-700 px-3 py-2.5 text-sm font-semibold text-slate-500">
+                      Included trial · No checkout
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => startCheckout(plan)}
+                      disabled={!isCompanyAdmin || Boolean(busyPlanCode)}
+                      className={`mt-auto w-full rounded-lg px-3 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${currentPlan?.code === plan.code ? 'border border-cyan-700 text-cyan-300' : 'bg-cyan-500 text-slate-950'}`}
+                    >
+                      {busyPlanCode === plan.code ? 'Opening secure checkout...' : 'Subscribe and pay'}
+                    </button>
+                  )}
                 </article>
               ))}
             </div>

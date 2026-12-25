@@ -5,7 +5,7 @@ create type public.application_status as enum ('PENDING','APPROVED','REJECTED');
 create type public.company_role as enum ('COMPANY_ADMIN','MANAGER','EMPLOYEE');
 create type public.platform_role as enum ('SUPER_ADMIN');
 create type public.subscription_status as enum ('TRIAL','ACTIVE','EXPIRED','SUSPENDED','CANCELLED');
-create type public.subscription_pricing as enum ('PER_EMPLOYEE','FIXED');
+create type public.subscription_pricing as enum ('PER_EMPLOYEE','FIXED','CUSTOM');
 create type public.attendance_status as enum ('PRESENT','ABSENT','HALF_DAY','LATE','EARLY_DEPARTURE','ON_LEAVE','PENDING_SYNC');
 create type public.leave_status as enum ('PENDING','APPROVED','REJECTED','CANCELLED');
 

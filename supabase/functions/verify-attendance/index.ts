@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { callFaceProvider, FaceProviderError, getFaceProviderConfig } from './faceProvider.ts'
 import { evaluateFaceVerification } from './verificationPolicy.js'
+import { isFreeTrialExpired } from '../_shared/freeTrialSoftLock.ts'
 
 class RequestBodyError extends Error {
   status: number
@@ -148,6 +149,9 @@ Deno.serve(async (request) => {
       if (typeof body.company_id !== 'string') {
         return jsonResponse({ error: 'A company ID is required' }, 400, corsHeaders)
       }
+      if (await isFreeTrialExpired(admin, body.company_id)) {
+        return jsonResponse({ error: 'Free Trial expired. Upgrade to continue live attendance and face verification.', code: 'FREE_TRIAL_EXPIRED' }, 403, corsHeaders)
+      }
       const { data: employee, error: employeeError } = await admin
         .from('employees')
         .select('id,employment_status,biometric_enrollment_status,biometric_consent_at,biometric_consent_revoked_at,biometric_deletion_pending,attendance_face_verification_required')
@@ -167,6 +171,9 @@ Deno.serve(async (request) => {
     }
 
     const companyId = body.company_id
+    if (typeof companyId === 'string' && await isFreeTrialExpired(admin, companyId)) {
+      return jsonResponse({ error: 'Free Trial expired. Upgrade to continue live attendance and face verification.', code: 'FREE_TRIAL_EXPIRED' }, 403, corsHeaders)
+    }
     const attemptId = body.attempt_id
     const verificationId = body.verification_id
     const storagePath = body.storage_path

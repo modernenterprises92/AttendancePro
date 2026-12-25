@@ -4,12 +4,16 @@ insert into public.subscription_plans (
 )
 values (
   'Platform Free Trial', 'FREE_TRIAL', 'FIXED', 0, 'INR',
-  0, null, 14, true,
-  jsonb_build_object('attendance', true, 'leaves', true, 'payroll', false)
+  0, 10, 14, true,
+  jsonb_build_object('attendance', true, 'leaves', true, 'payroll', false, 'white_label', false)
 )
 on conflict (code) do update
-set is_active = excluded.is_active,
+set pricing_model = excluded.pricing_model,
+    monthly_price_minor = excluded.monthly_price_minor,
+    per_employee_price_minor = excluded.per_employee_price_minor,
+    employee_limit = excluded.employee_limit,
     trial_days = excluded.trial_days,
+    is_active = excluded.is_active,
     features = excluded.features;
 
 create or replace function public.submit_company_application(

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { getHelpSections, HELP_REGISTRY } from './HELP_REGISTRY'
 
 export default function ContextHelpButton({
@@ -22,11 +23,16 @@ export default function ContextHelpButton({
 
   useEffect(() => {
     if (!open) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     function onKeyDown(event) {
       if (event.key === 'Escape') setOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKeyDown)
+    }
   }, [open])
 
   return (
@@ -34,10 +40,10 @@ export default function ContextHelpButton({
       <button type="button" onClick={() => setOpen(true)} className={buttonClassName} aria-haspopup="dialog">
         {label}
       </button>
-      {open && (
-        <div className="fixed inset-0 z-[70] bg-slate-950" role="presentation">
-          <main role="dialog" aria-modal="true" aria-labelledby="context-help-title" className="h-full w-full overflow-y-auto bg-slate-950">
-            <div className="sticky top-0 z-10 border-b border-slate-800 bg-slate-950/95 px-4 py-3 backdrop-blur sm:px-6">
+      {open && createPortal(
+        <div className="fixed left-0 top-0 z-[9999] h-[100dvh] w-screen bg-slate-950" role="presentation">
+          <main role="dialog" aria-modal="true" aria-labelledby="context-help-title" className="h-full w-full overflow-y-auto overscroll-contain bg-slate-950">
+            <div className="sticky top-0 z-10 border-b border-slate-800 bg-slate-950 px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] backdrop-blur sm:px-6">
               <div className="mx-auto flex max-w-5xl items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">User Manual</p>
@@ -62,7 +68,8 @@ export default function ContextHelpButton({
               </div>
             </div>
           </main>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   )

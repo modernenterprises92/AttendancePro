@@ -52,3 +52,5 @@ backups/
 *.sw?
 *.old
 .env.local
+
+.vercel

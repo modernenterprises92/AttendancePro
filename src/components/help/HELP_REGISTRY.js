@@ -1,4 +1,12 @@
 export const HELP_REGISTRY = {
+  global: {
+    title: 'Attendance Pro help',
+    sections: [
+      { id: 'navigation', title: 'Navigation', body: 'Use the main navigation for workspace modules. The active company and platform console controls appear in the compact header menu.' },
+      { id: 'company', title: 'Company switching', body: 'Platform admins can enter a company or return to the Platform Admin Console. Regular users can switch only between their authorized memberships.' },
+      { id: 'support', title: 'Support', body: 'Open the page manual for context-specific guidance and recommended actions.' },
+    ],
+  },
   'qr-card': {
     title: 'QR card guide',
     sections: [

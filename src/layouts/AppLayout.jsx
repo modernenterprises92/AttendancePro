@@ -6,11 +6,13 @@ import { supabase } from '../lib/supabase'
 import AppIcon from '../components/AppIcon'
 import BrandLogo from '../components/BrandLogo'
 import OfflineStatus from '../components/pwa/OfflineStatus'
+import ContextHelpButton from '../components/help/ContextHelpButton'
 
 export default function AppLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const mobileNavRef = useRef(null)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const {
     profile,
     activeMembership,
@@ -103,7 +105,7 @@ export default function AppLayout() {
   }
 
   const navClass = ({ isActive }) =>
-    `flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2.5 text-sm transition-colors ${
+    `flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition-colors md:py-2.5 ${
       isActive
         ? 'border-blue-700 border-b-2 border-b-cyan-300 bg-blue-700 font-bold text-white shadow-sm dark:border-cyan-400 dark:border-b-cyan-200 dark:bg-cyan-500 dark:text-slate-950'
         : 'border-transparent font-medium text-slate-600 hover:border-slate-300 hover:bg-slate-100 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:bg-slate-800'
@@ -116,7 +118,7 @@ export default function AppLayout() {
   function renderNavigationItem(item, mobile = false) {
     if (!isItemEnabled(item)) {
       const disabledClass = mobile
-        ? 'flex shrink-0 items-center gap-2 rounded-lg border border-slate-700/70 px-3 py-2.5 text-sm text-slate-500 opacity-70'
+        ? 'flex shrink-0 items-center gap-2 rounded-lg border border-slate-700/70 px-3 py-1.5 text-sm text-slate-500 opacity-70 md:py-2.5'
         : 'flex items-center gap-2 rounded-lg border border-slate-700/70 px-3 py-2.5 text-sm text-slate-500 opacity-70'
       return (
         <span key={item.to} className={disabledClass} title="Plan feature not included. Upgrade the subscription.">
@@ -142,6 +144,15 @@ export default function AppLayout() {
     })
     return () => window.cancelAnimationFrame(frame)
   }, [location.pathname])
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') setMobileMenuOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [mobileMenuOpen])
 
   function revealActionTarget(event) {
     if (!(event.target instanceof Element)) return
@@ -221,50 +232,58 @@ export default function AppLayout() {
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="print-hidden sticky top-0 z-30 min-h-14 border-b border-slate-200 bg-white px-3 pt-[env(safe-area-inset-top)] pb-3 dark:border-slate-800 dark:bg-slate-900 sm:px-4 md:hidden">
-          <div className="flex items-center justify-between gap-3 pt-3">
-            <Link to="/app" className="min-w-0">
-              <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-9 w-9" />
+        <header className="print-hidden sticky top-0 z-30 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] dark:border-slate-800 dark:bg-slate-900 md:hidden">
+          <div className="relative flex h-[52px] items-center gap-2 px-2.5">
+            <Link to="/app" className="flex min-w-0 flex-1 items-center gap-2">
+              <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-8 w-8" />
+              <span className="truncate text-sm font-semibold" title={activeCompanyName}>{activeCompanyName}</span>
             </Link>
-            <div className="flex shrink-0 gap-1.5">
-              <button type="button" onClick={toggleTheme} className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-slate-700">
-                {theme === 'light' ? 'Dark' : 'Light'}
-              </button>
-              <button type="button" onClick={() => signOut()} className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-slate-700">
-                Sign out
-              </button>
-            </div>
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <p className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400" title={activeCompanyName}>
-              {activeCompanyName}
-            </p>
-            <OfflineStatus />
-          </div>
-          {platformAdmin && activeCompanyId && (
-            <button type="button" onClick={exitCompany} className="mt-2 rounded-lg border border-cyan-700 px-3 py-1.5 text-xs font-semibold text-cyan-300">
-              ← Platform Admin (Exit Company)
+            <OfflineStatus compact />
+            <ContextHelpButton
+              registryKey="global"
+              context={{ name: activeCompanyName }}
+              label="?"
+              buttonClassName="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-slate-300 text-sm font-bold dark:border-slate-700"
+            />
+            <button type="button" onClick={() => setMobileMenuOpen((open) => !open)} className="h-8 shrink-0 rounded-lg border border-slate-300 px-2 text-xs font-semibold dark:border-slate-700" aria-expanded={mobileMenuOpen}>
+              Menu
             </button>
-          )}
-          {showCompanySelector && (
-            <select
-              aria-label="Active company"
-              value={activeCompanyId ?? (platformAdmin ? '__platform_admin_console__' : '')}
-              onChange={handleCompanySelection}
-              className="mt-3 block w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
-            >
-              {platformAdmin && (
-                <option value="__platform_admin_console__">Platform Admin Console</option>
-              )}
-              {!activeCompanyId && !platformAdmin && <option value="">Select a company</option>}
-              {companies.map((company) => (
-                <option key={company.id} value={company.id}>
-                  {company.name ?? company.id}
-                </option>
-              ))}
-            </select>
-          )}
-          <nav ref={mobileNavRef} className="mt-3 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Primary navigation">
+            {mobileMenuOpen && (
+              <div className="absolute right-2 top-[46px] z-40 w-[min(280px,calc(100vw-1rem))] rounded-xl border border-slate-300 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                {showCompanySelector && (
+                  <label className="block text-xs font-semibold text-slate-500">Active company
+                    <select
+                      aria-label="Active company"
+                      value={activeCompanyId ?? (platformAdmin ? '__platform_admin_console__' : '')}
+                      onChange={(event) => {
+                        handleCompanySelection(event)
+                        setMobileMenuOpen(false)
+                      }}
+                      className="mt-1 block w-full rounded-lg border border-slate-300 bg-slate-50 px-2 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      {platformAdmin && <option value="__platform_admin_console__">Platform Admin Console</option>}
+                      {!activeCompanyId && !platformAdmin && <option value="">Select a company</option>}
+                      {companies.map((company) => (
+                        <option key={company.id} value={company.id}>{company.name ?? company.id}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {platformAdmin && activeCompanyId && (
+                  <button type="button" onClick={() => { exitCompany(); setMobileMenuOpen(false) }} className="mt-2 w-full rounded-lg border border-cyan-700 px-3 py-2 text-left text-xs font-semibold text-cyan-300">
+                    ← Platform Admin (Exit Company)
+                  </button>
+                )}
+                <button type="button" onClick={() => { toggleTheme(); setMobileMenuOpen(false) }} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-left text-sm dark:border-slate-700">
+                  {theme === 'light' ? 'Light' : 'Dark'} toggle
+                </button>
+                <button type="button" onClick={() => { void signOut(); setMobileMenuOpen(false) }} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-left text-sm dark:border-slate-700">
+                  Sign out
+                </button>
+              </div>
+            )}
+          </div>
+          <nav ref={mobileNavRef} className="flex items-center gap-2 overflow-x-auto whitespace-nowrap px-2 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Primary navigation">
             {navigation.map((item) => renderNavigationItem(item, true))}
           </nav>
         </header>

@@ -369,7 +369,7 @@ export function AuthProvider({ children }) {
   const selectedCompanyId = selectedCompanyByUser[userId]
   const activeCompanyId = companies.some((company) => company.id === selectedCompanyId)
     ? selectedCompanyId
-    : memberships[0]?.company_id ?? null
+    : (isSuperAdmin ? null : memberships[0]?.company_id ?? null)
   const activeCompany = companies.find((company) => company.id === activeCompanyId)
     ?? memberships.find((membership) => membership.company_id === activeCompanyId)?.companies
     ?? null

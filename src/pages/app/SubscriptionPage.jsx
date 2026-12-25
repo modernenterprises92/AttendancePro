@@ -260,6 +260,9 @@ export default function SubscriptionPage() {
   const employeeCapacityPercent = employeeLimit > 0
     ? Math.min(100, Math.round((activeEmployeeCount / employeeLimit) * 100))
     : 0
+  const billableEmployeeCount = (plan) => plan?.pricing_model === 'PER_EMPLOYEE'
+    ? Math.max(1, activeEmployeeCount)
+    : activeEmployeeCount
   const whiteLabelEnabled = ['ACTIVE', 'TRIAL'].includes(usage?.subscription_status)
     && currentPlan?.features?.white_label === true
 
@@ -329,7 +332,7 @@ export default function SubscriptionPage() {
                     </p>
                     {currentPlan.pricing_model === 'PER_EMPLOYEE' && (
                       <p className="mt-1 text-xs text-slate-400">
-                        Current estimate: {formatMinor(currentPlan.per_employee_price_minor * activeEmployeeCount, currentPlan.currency)} for {activeEmployeeCount} active employees
+                        Current estimate: {formatMinor(currentPlan.per_employee_price_minor * billableEmployeeCount(currentPlan), currentPlan.currency)} for {billableEmployeeCount(currentPlan)} billable employee{billableEmployeeCount(currentPlan) === 1 ? '' : 's'} (minimum 1)
                       </p>
                     )}
                     {currentPlanPayment && (
@@ -414,7 +417,7 @@ export default function SubscriptionPage() {
                   </p>
                   {plan.pricing_model === 'PER_EMPLOYEE' && (
                     <p className="mt-1 text-xs text-slate-400">
-                      Estimated total for {activeEmployeeCount} active employees: {formatMinor(plan.per_employee_price_minor * activeEmployeeCount, plan.currency)} / month
+                      Estimated total for {billableEmployeeCount(plan)} billable employee{billableEmployeeCount(plan) === 1 ? '' : 's'}: {formatMinor(plan.per_employee_price_minor * billableEmployeeCount(plan), plan.currency)} / month (minimum 1)
                     </p>
                   )}
                   <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">

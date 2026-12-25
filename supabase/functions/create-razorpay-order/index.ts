@@ -116,7 +116,8 @@ Deno.serve(async (request) => {
         .eq('company_id', companyId)
         .eq('employment_status', 'ACTIVE')
       if (employeeError) throw employeeError
-      amountPaise = plan.per_employee_price_minor * (count ?? 0)
+      const billableEmployeeCount = Math.max(1, count ?? 0)
+      amountPaise = plan.per_employee_price_minor * billableEmployeeCount
     }
     if (!Number.isSafeInteger(amountPaise) || amountPaise < 100) {
       return jsonResponse({ error: 'The plan amount must be at least 100 paise for the current company usage' }, 400, cors.headers)

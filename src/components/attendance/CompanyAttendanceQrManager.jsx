@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { QRCodeCanvas } from 'qrcode.react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
+import ContextHelpButton from '../help/ContextHelpButton'
 import LocationPicker from '../LocationPicker'
 import CenteredMessageDialog from '../CenteredMessageDialog'
 import { isValidCoordinates } from '../../lib/locationCoordinates'
@@ -897,6 +898,11 @@ export default function CompanyAttendanceQrManager() {
                   ) : null}
                 </div>
                 <div className="flex flex-wrap items-start gap-2 lg:justify-end">
+                  <ContextHelpButton
+                    registryKey="qr-card"
+                    context={{ name: record.name, id: record.id, status, branch_id: record.branch_id }}
+                    label="? Guide"
+                  />
                   <button type="button" onClick={() => openEditGps(record)} className="min-h-[40px] rounded-lg border border-cyan-700 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">Edit GPS</button>
                   {status === 'ACTIVE' && generatedQr?.id === record.id && generatedQr?.token && (
                     <button type="button" onClick={() => openDownloadPrintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">

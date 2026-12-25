@@ -37,10 +37,10 @@ export default function OfflineStatus() {
   return (
     <div
       role="status"
-      className={`print-hidden fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-50 -translate-x-1/2 rounded-full border px-4 py-2 text-xs font-semibold shadow-xl ${
+      className={`print-hidden shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold ${
         online
-          ? 'border-emerald-800 bg-slate-950 text-emerald-300'
-          : 'border-amber-800 bg-amber-950 text-amber-200'
+          ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-slate-950 dark:text-emerald-300'
+          : 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
       }`}
     >
       {online ? 'Online' : 'Offline'}{pendingCount ? ` · ${pendingCount} pending sync` : ''}

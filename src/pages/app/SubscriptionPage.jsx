@@ -19,7 +19,7 @@ function formatPlanFeatureName(name) {
 }
 
 function formatPlanFeatureValue(value) {
-  if (typeof value === 'boolean') return value ? 'Included' : 'Not included'
+  if (typeof value === 'boolean') return value ? 'Configured: Yes' : 'Configured: No'
   if (value == null) return 'Not configured'
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
@@ -256,25 +256,55 @@ export default function SubscriptionPage() {
     ? usage.trial_end_at || usage.subscription_end_at
     : usage?.subscription_end_at
   const currentPeriodDaysRemaining = getDaysRemaining(currentPeriodEnd)
+  const employeeLimit = Number(currentPlan?.employee_limit ?? usage?.employee_limit ?? 0)
+  const employeeCapacityPercent = employeeLimit > 0
+    ? Math.min(100, Math.round((activeEmployeeCount / employeeLimit) * 100))
+    : 0
+  const whiteLabelEnabled = ['ACTIVE', 'TRIAL'].includes(usage?.subscription_status)
+    && currentPlan?.features?.white_label === true
 
   return (
-    <main className="min-h-screen min-w-0 overflow-x-clip bg-slate-950 px-4 py-6 text-slate-100 sm:px-6 sm:py-8 lg:px-8 lg:py-8">
-      <div className="mx-auto min-w-0 max-w-6xl xl:max-w-7xl">
-        <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Subscription and branding</p>
-        <h1 className="mt-2 text-3xl font-bold">Billing and white-label</h1>
+    <main className="min-h-screen min-w-0 overflow-x-clip bg-slate-950 px-3 py-4 text-slate-100 sm:px-5 sm:py-5 lg:px-6">
+      <div className="mx-auto min-w-0 max-w-7xl">
+        <section className="overflow-hidden rounded-2xl border border-cyan-900/70 bg-gradient-to-br from-slate-900 via-slate-900 to-cyan-950/40">
+          <div className="flex flex-col gap-3 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-cyan-400">Subscription center</p>
+              <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Billing and workspace plan</h1>
+              <p className="mt-1 max-w-2xl text-sm leading-5 text-slate-400">
+                Manage the active plan, employee capacity, billing period, payments, and company white-label settings.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:min-w-[250px]">
+              <div className="rounded-xl border border-slate-700/80 bg-slate-950/60 p-3">
+                <p className="text-xs text-slate-400">Plan status</p>
+                <p className="mt-1 font-semibold text-cyan-200">{formatSubscriptionStatus(usage?.subscription_status)}</p>
+              </div>
+              <div className="rounded-xl border border-slate-700/80 bg-slate-950/60 p-3">
+                <p className="text-xs text-slate-400">Active employees</p>
+                <p className="mt-1 font-semibold">{activeEmployeeCount}</p>
+              </div>
+            </div>
+          </div>
+        </section>
 
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {success && <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
         {checkoutMessage && <div role="status" aria-live="polite" className="mt-5 rounded-lg border border-cyan-800 bg-cyan-950/40 p-3 text-sm text-cyan-200">{checkoutMessage}</div>}
 
+        <div className="mt-4 rounded-xl border border-amber-800/70 bg-amber-950/25 p-3 text-xs leading-5 text-amber-200">
+          Plan feature flags are configuration metadata. They should not be read as a guarantee that Attendance, Leaves, Payroll, or white-label access is enforced for every module.
+        </div>
+
         {!isLoading && (
-          <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
+          <section className="mt-4 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-semibold">Current plan</h2>
-                <p className="mt-1 text-sm text-slate-400">Your company’s active or most recent subscription details.</p>
+              <div className="p-4 sm:px-5 sm:py-4">
+                <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">Current subscription</p>
+                <h2 className="mt-1 text-2xl font-semibold">{currentPlan?.name || 'Plan overview'}</h2>
+                <p className="mt-1 text-sm text-slate-400">Active or most recent subscription details for this company.</p>
               </div>
-              <span className="rounded-full border border-cyan-800 px-3 py-1 text-sm text-cyan-200">
+              <span className="m-5 rounded-full border border-cyan-800 bg-cyan-950/40 px-3 py-1 text-sm text-cyan-200">
                 {formatSubscriptionStatus(usage?.subscription_status)}
               </span>
             </div>
@@ -284,7 +314,7 @@ export default function SubscriptionPage() {
               </p>
             ) : currentPlan ? (
               <>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-4">
                   <article className="rounded-lg border border-slate-800 p-4">
                     <p className="text-xs text-slate-400">Plan</p>
                     <p className="mt-1 break-words font-semibold">{currentPlan.name}</p>
@@ -313,6 +343,11 @@ export default function SubscriptionPage() {
                     <p className="mt-1 font-semibold">
                       {activeEmployeeCount}{currentPlan.employee_limit ? ` / ${currentPlan.employee_limit}` : ' / Unlimited'}
                     </p>
+                    {employeeLimit > 0 && (
+                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-800">
+                        <div className="h-full rounded-full bg-cyan-400" style={{ width: `${employeeCapacityPercent}%` }} />
+                      </div>
+                    )}
                   </article>
                   <article className="rounded-lg border border-slate-800 p-4">
                     <p className="text-xs text-slate-400">Configured trial</p>
@@ -322,7 +357,7 @@ export default function SubscriptionPage() {
                     )}
                   </article>
                 </div>
-                <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <div className="grid gap-4 px-5 pb-5 lg:grid-cols-2">
                   <article className="rounded-lg border border-slate-800 p-4">
                     <h3 className="font-semibold">Billing period</h3>
                     <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -335,7 +370,8 @@ export default function SubscriptionPage() {
                     </dl>
                   </article>
                   <article className="rounded-lg border border-slate-800 p-4">
-                    <h3 className="font-semibold">Included features</h3>
+                    <h3 className="font-semibold">Configured plan features</h3>
+                    <p className="mt-1 text-xs text-slate-500">Plan configuration metadata; module-level enforcement may differ.</p>
                     <PlanFeatures features={currentPlan.features} />
                   </article>
                 </div>
@@ -350,8 +386,14 @@ export default function SubscriptionPage() {
           </section>
         )}
 
-        <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-5">
-          <h2 className="text-xl font-semibold">Available plans</h2>
+        <section className="mt-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">Choose a workspace plan</p>
+              <h2 className="mt-1 text-2xl font-semibold">Available plans</h2>
+            </div>
+            <p className="text-xs text-slate-500">Monthly billing · Secure Razorpay checkout</p>
+          </div>
           {isLoading ? (
             <p role="status" className="mt-4 text-sm text-slate-400">Loading subscription details...</p>
           ) : plans.length === 0 ? (
@@ -359,7 +401,7 @@ export default function SubscriptionPage() {
           ) : (
             <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {availablePlans.map((plan) => (
-                <article key={plan.id} className={`rounded-xl border p-5 ${currentPlan?.code === plan.code ? 'border-cyan-600 bg-cyan-950/20' : 'border-slate-700'}`}>
+                <article key={plan.id} className={`flex flex-col rounded-2xl border p-5 shadow-lg shadow-black/10 ${currentPlan?.code === plan.code ? 'border-cyan-500 bg-cyan-950/20 ring-1 ring-cyan-500/30' : 'border-slate-700 bg-slate-950/30'}`}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <h3 className="text-lg font-semibold">{plan.name}</h3>
                     {currentPlan?.code === plan.code && <span className="rounded-full border border-cyan-700 px-2 py-1 text-xs text-cyan-200">Current plan</span>}
@@ -382,14 +424,15 @@ export default function SubscriptionPage() {
                     <dd className="text-right">{plan.employee_limit ? `Up to ${plan.employee_limit}` : 'Unlimited'}</dd>
                   </dl>
                   <div className="mt-4 border-t border-slate-800 pt-3">
-                    <p className="text-sm font-semibold">Features</p>
+                    <p className="text-sm font-semibold">Configured features</p>
+                    <p className="mt-1 text-xs text-slate-500">Plan metadata; module-level enforcement may differ.</p>
                     <PlanFeatures features={plan.features} />
                   </div>
                   <button
                     type="button"
                     onClick={() => startCheckout(plan)}
                     disabled={!isCompanyAdmin || Boolean(busyPlanCode)}
-                    className="mt-4 w-full rounded-lg border border-cyan-700 px-3 py-2 text-sm font-semibold text-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
+                    className={`mt-auto w-full rounded-lg px-3 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${currentPlan?.code === plan.code ? 'border border-cyan-700 text-cyan-300' : 'bg-cyan-500 text-slate-950'}`}
                   >
                     {busyPlanCode === plan.code ? 'Opening secure checkout...' : 'Subscribe and pay'}
                   </button>
@@ -401,7 +444,7 @@ export default function SubscriptionPage() {
           <p className="mt-4 text-xs text-slate-500">Plans bill monthly. Per-employee totals use your current active employee count; checkout calculates the final amount on the server. A purchase activates only after Razorpay confirms payment.</p>
         </section>
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
+        <div className="mt-4 grid gap-4 lg:grid-cols-[0.75fr_1.25fr]">
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <h2 className="text-xl font-semibold">White-label settings</h2>
             <form onSubmit={saveBranding} className="mt-4 space-y-3">
@@ -409,7 +452,14 @@ export default function SubscriptionPage() {
               <input name="brandColor" type="color" defaultValue={settings?.brand_color || '#0891b2'} className="h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-2" />
               <input name="logoUrl" defaultValue={settings?.logo_url || ''} placeholder="Logo URL" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               <input name="loginTagline" defaultValue={settings?.login_tagline || ''} placeholder="Login tagline" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
-              <button type="submit" className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950">Save branding</button>
+              {!whiteLabelEnabled && (
+                <p className="rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">
+                  White-label is not enabled by the active plan. Upgrade to enable branding.
+                </p>
+              )}
+              <button type="submit" disabled={!isCompanyAdmin || !whiteLabelEnabled} className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+                {whiteLabelEnabled ? 'Save branding' : 'White-label unavailable'}
+              </button>
             </form>
           </section>
 
@@ -420,13 +470,29 @@ export default function SubscriptionPage() {
             ) : payments.length === 0 ? (
               <p className="mt-4 text-sm text-slate-400">No payments recorded.</p>
             ) : (
-              <div className="mt-4 space-y-3">
-                {payments.map((payment) => (
-                  <article key={payment.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 p-4">
-                    <div className="min-w-0"><p className="break-words font-semibold">{payment.plan_code}</p><p className="text-xs text-slate-400">{new Date(payment.created_at).toLocaleString()}</p></div>
-                    <div className="min-w-0 text-left sm:text-right"><p>{formatMinor(payment.amount_paise, payment.currency)}</p><p className="text-xs text-slate-400">{payment.status}</p></div>
-                  </article>
-                ))}
+              <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead className="bg-slate-950 text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold">Plan</th>
+                      <th className="px-4 py-3 font-semibold">Date</th>
+                      <th className="px-4 py-3 font-semibold">Amount</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {payments.map((payment) => (
+                      <tr key={payment.id}>
+                        <td className="px-4 py-3 font-semibold">{payment.plan_code}</td>
+                        <td className="px-4 py-3 text-slate-400">{new Date(payment.created_at).toLocaleString()}</td>
+                        <td className="px-4 py-3">{formatMinor(payment.amount_paise, payment.currency)}</td>
+                        <td className="px-4 py-3">
+                          <span className="rounded-full border border-slate-700 px-2 py-1 text-xs text-slate-300">{payment.status}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </section>

@@ -163,7 +163,11 @@ $$;
 
 create or replace function public.change_company_subscription(
   p_company_id uuid,
-  p_plan_id uuid
+  p_plan_id uuid,
+  p_status public.subscription_status default 'SUSPENDED',
+  p_start_at timestamptz default null,
+  p_end_at timestamptz default null,
+  p_trial_end_at timestamptz default null
 )
 returns uuid
 language plpgsql
@@ -172,29 +176,62 @@ set search_path = public
 as $$
 declare
   v_plan public.subscription_plans%rowtype;
+  v_subscription public.subscriptions%rowtype;
   v_subscription_id uuid;
 begin
-  if not public.has_company_role(p_company_id, array['COMPANY_ADMIN']::public.company_role[]) then
-    raise exception 'Company admin permission required';
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+  if not public.is_super_admin()
+     and not public.has_company_role(p_company_id, array['COMPANY_ADMIN']::public.company_role[]) then
+    raise exception 'Super admin or company admin permission required';
   end if;
 
   select * into v_plan
   from public.subscription_plans
   where id = p_plan_id and is_active;
   if not found then raise exception 'Subscription plan not found'; end if;
+  if p_status is null then raise exception 'Subscription status is required'; end if;
+  if p_end_at is not null and coalesce(p_start_at, now()) > p_end_at then
+    raise exception 'Subscription end date must be after start date';
+  end if;
 
-  insert into public.subscriptions (
-    company_id, plan_id, status, start_at, end_at
-  ) values (
-    p_company_id, p_plan_id, 'SUSPENDED', now(),
-    now() + interval '1 month'
-  ) returning id into v_subscription_id;
+  select * into v_subscription
+  from public.subscriptions
+  where company_id = p_company_id
+  order by created_at desc
+  limit 1;
+
+  if found then
+    update public.subscriptions
+    set plan_id = p_plan_id,
+        status = p_status,
+        start_at = coalesce(p_start_at, start_at, now()),
+        end_at = coalesce(p_end_at, end_at),
+        trial_end_at = p_trial_end_at,
+        updated_at = now()
+    where id = v_subscription.id
+    returning id into v_subscription_id;
+  else
+    insert into public.subscriptions (
+      company_id, plan_id, status, start_at, end_at, trial_end_at
+    ) values (
+      p_company_id, p_plan_id, p_status,
+      coalesce(p_start_at, now()), p_end_at, p_trial_end_at
+    ) returning id into v_subscription_id;
+  end if;
 
   insert into public.audit_logs (
     company_id, actor_id, action, entity_type, entity_id, after_state
   ) values (
     p_company_id, auth.uid(), 'CHANGE_SUBSCRIPTION_PLAN', 'subscription', v_subscription_id,
-    jsonb_build_object('plan_code', v_plan.code, 'status', 'PENDING_PAYMENT_VERIFICATION')
+    jsonb_build_object(
+      'plan_code', v_plan.code,
+      'status', p_status,
+      'start_at', p_start_at,
+      'end_at', p_end_at,
+      'trial_end_at', p_trial_end_at
+    )
   );
   return v_subscription_id;
 end;
@@ -260,8 +297,12 @@ $$;
 revoke all on function public.get_company_usage(uuid) from public, anon;
 grant execute on function public.get_company_usage(uuid) to authenticated;
 
-revoke all on function public.change_company_subscription(uuid, uuid) from public, anon;
-grant execute on function public.change_company_subscription(uuid, uuid) to authenticated;
+revoke all on function public.change_company_subscription(
+  uuid, uuid, public.subscription_status, timestamptz, timestamptz, timestamptz
+) from public, anon;
+grant execute on function public.change_company_subscription(
+  uuid, uuid, public.subscription_status, timestamptz, timestamptz, timestamptz
+) to authenticated;
 
 revoke all on function public.update_company_branding(uuid, text, text, text, text) from public, anon;
 grant execute on function public.update_company_branding(uuid, text, text, text, text) to authenticated;

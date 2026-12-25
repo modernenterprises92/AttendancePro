@@ -8,6 +8,7 @@ import LocationPicker from '../../components/LocationPicker'
 import { isValidCoordinates } from '../../lib/locationCoordinates'
 import { QRCodeCanvas } from 'qrcode.react'
 import { isZeroLoginQrSchemaError, ZERO_LOGIN_QR_MIGRATION_NOTICE } from '../../lib/zeroLoginQrSchema'
+import ContextHelpButton from '../../components/help/ContextHelpButton'
 
 const tabs = [
   { id: 'branches', label: 'Branches' },
@@ -78,6 +79,21 @@ export default function OrganizationPage() {
   const [credentialBusy, setCredentialBusy] = useState('')
   const badgeQrCanvasRef = useRef(null)
   const [enrollmentTarget, setEnrollmentTarget] = useState(null)
+  const [subscriptionUsage, setSubscriptionUsage] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    async function loadSubscriptionUsage() {
+      if (!companyId || !supabase) {
+        if (active) setSubscriptionUsage(null)
+        return
+      }
+      const { data, error } = await supabase.rpc('get_company_usage', { p_company_id: companyId })
+      if (active) setSubscriptionUsage(error ? null : data)
+    }
+    void loadSubscriptionUsage()
+    return () => { active = false }
+  }, [companyId])
   const [enrollmentBlob, setEnrollmentBlob] = useState(null)
   const [enrollmentPreview, setEnrollmentPreview] = useState('')
   const [enrollmentConsent, setEnrollmentConsent] = useState(false)
@@ -1066,8 +1082,18 @@ export default function OrganizationPage() {
     <main className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100">
       <div className="mx-auto max-w-6xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Company administration</p>
-        <h1 className="mt-2 text-3xl font-bold">Organization</h1>
-        <p className="mt-2 text-sm text-slate-400">Manage employees, attendance policies, branches, and geofences for {activeCompany?.name || 'your company'}.</p>
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-3xl font-bold">Organization</h1>
+            <p className="mt-2 text-sm text-slate-400">Manage employees, attendance policies, branches, and geofences for {activeCompany?.name || 'your company'}.</p>
+          </div>
+          <ContextHelpButton
+            registryKey={sectionTab === 'employees' ? 'org-employees' : sectionTab === 'attendance' ? 'org-attendance' : 'org-locations'}
+            context={{ name: organizationSections.find((section) => section.id === sectionTab)?.label }}
+            label="? Manual"
+            buttonClassName="rounded-lg border border-cyan-700 px-3 py-2 text-sm font-semibold text-cyan-300"
+          />
+        </div>
 
         <nav className="sticky top-[9rem] z-20 mt-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/95 p-2 backdrop-blur md:top-0" aria-label="Organization sections">
           {organizationSections.map((section) => (
@@ -1404,8 +1430,15 @@ export default function OrganizationPage() {
                   )}
                 </>
               )}
-              <button type="submit" disabled={savingOrganizationRecord} aria-busy={savingOrganizationRecord} className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
-                {savingOrganizationRecord ? 'Saving...' : editingRow ? 'Save changes' : 'Add'}
+              <button
+                type="submit"
+                disabled={savingOrganizationRecord || (tab === 'employees' && !editingRow && Boolean(subscriptionUsage?.employee_limit_reached))}
+                aria-busy={savingOrganizationRecord}
+                className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {tab === 'employees' && !editingRow && subscriptionUsage?.employee_limit_reached
+                  ? 'Employee limit reached — upgrade subscription'
+                  : savingOrganizationRecord ? 'Saving...' : editingRow ? 'Save changes' : 'Add'}
               </button>
               {editingRow && (
                 <button type="button" onClick={() => {

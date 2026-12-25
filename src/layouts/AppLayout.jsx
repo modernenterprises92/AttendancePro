@@ -1,7 +1,8 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/useAuth'
 import { useTheme } from '../context/ThemeContext'
+import { supabase } from '../lib/supabase'
 import AppIcon from '../components/AppIcon'
 import BrandLogo from '../components/BrandLogo'
 import OfflineStatus from '../components/pwa/OfflineStatus'
@@ -22,6 +23,29 @@ export default function AppLayout() {
     signOut,
   } = useAuth()
   const { theme, toggleTheme } = useTheme()
+  const [usage, setUsage] = useState(null)
+  useEffect(() => {
+    let active = true
+    async function loadUsage() {
+      if (!activeCompanyId || !supabase || isSuperAdmin) {
+        if (active) {
+          setUsage(null)
+        }
+        return
+      }
+      const { data, error } = await supabase.rpc('get_company_usage', { p_company_id: activeCompanyId })
+      if (active) {
+        setUsage(error ? null : data)
+      }
+    }
+    void loadUsage()
+    return () => { active = false }
+  }, [activeCompanyId, isSuperAdmin])
+  const planFeatures = usage?.current_plan?.features ?? {}
+  const subscriptionAllowsModules = Boolean(usage?.subscription_status)
+    && ['ACTIVE', 'TRIAL'].includes(usage.subscription_status)
+  const featureEnabled = (feature) => isSuperAdmin
+    || (subscriptionAllowsModules && planFeatures[feature] === true)
   const activeCompanyName = activeMembership?.companies?.name
     || companies.find((company) => company.id === activeCompanyId)?.name
     || (isSuperAdmin ? 'Platform administration' : 'Workspace')
@@ -32,11 +56,11 @@ export default function AppLayout() {
   const navigation = [
     { to: '/app', label: 'Overview', end: true, icon: 'overview' },
     ...(activeMembership || (isSuperAdmin && activeCompanyId) ? [
-      { to: '/app/attendance', label: 'Attendance', icon: 'attendance' },
+      { to: '/app/attendance', label: 'Attendance', icon: 'attendance', entitlement: 'attendance' },
     ] : []),
     ...(activeMembership ? [
-      { to: '/app/leave', label: 'Leave & shifts', icon: 'leave' },
-      { to: '/app/my-payslips', label: 'My payslips', icon: 'payroll' },
+      { to: '/app/leave', label: 'Leave & shifts', icon: 'leave', entitlement: 'leaves' },
+      { to: '/app/my-payslips', label: 'My payslips', icon: 'payroll', entitlement: 'payroll' },
     ] : []),
     ...(!activeMembership && !isSuperAdmin
       ? [{ to: '/app/company/application', label: 'Company application', icon: 'application' }]
@@ -44,7 +68,7 @@ export default function AppLayout() {
     ...(canManageActiveCompany ? [
       { to: '/app/company/organization', label: 'Organization', icon: 'organization' },
       ...(['COMPANY_ADMIN', 'OWNER', 'ADMIN'].includes(activeMembership?.role) ? [
-        { to: '/app/payroll', label: 'Payroll', icon: 'payroll' },
+        { to: '/app/payroll', label: 'Payroll', icon: 'payroll', entitlement: 'payroll' },
         { to: '/app/reports', label: 'Reports', icon: 'payroll' },
         { to: '/app/subscription', label: 'Subscription', icon: 'subscription' },
       ] : []),
@@ -63,6 +87,31 @@ export default function AppLayout() {
         ? 'border-blue-700 border-b-2 border-b-cyan-300 bg-blue-700 font-bold text-white shadow-sm dark:border-cyan-400 dark:border-b-cyan-200 dark:bg-cyan-500 dark:text-slate-950'
         : 'border-transparent font-medium text-slate-600 hover:border-slate-300 hover:bg-slate-100 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:bg-slate-800'
     }`
+
+  function isItemEnabled(item) {
+    return !item.entitlement || featureEnabled(item.entitlement)
+  }
+
+  function renderNavigationItem(item, mobile = false) {
+    if (!isItemEnabled(item)) {
+      const disabledClass = mobile
+        ? 'flex shrink-0 items-center gap-2 rounded-lg border border-slate-700/70 px-3 py-2.5 text-sm text-slate-500 opacity-70'
+        : 'flex items-center gap-2 rounded-lg border border-slate-700/70 px-3 py-2.5 text-sm text-slate-500 opacity-70'
+      return (
+        <span key={item.to} className={disabledClass} title="Plan feature not included. Upgrade the subscription.">
+          <AppIcon name={item.icon} className="h-4 w-4" />
+          <span>{item.label}</span>
+          <span className="text-[10px] uppercase">Upgrade</span>
+        </span>
+      )
+    }
+    return (
+      <NavLink key={item.to} to={item.to} end={item.end} className={navClass}>
+        <AppIcon name={item.icon} className="h-4 w-4" />
+        <span>{item.label}</span>
+      </NavLink>
+    )
+  }
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -95,7 +144,7 @@ export default function AppLayout() {
 
   return (
     <div onClickCapture={revealActionTarget} className="min-h-screen min-w-0 overflow-x-clip bg-slate-50 pb-[calc(6rem+env(safe-area-inset-bottom))] text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex print:pb-0">
-      <aside className="print-hidden hidden w-64 shrink-0 border-r border-slate-200 bg-white px-5 py-6 dark:border-slate-800 dark:bg-slate-900 md:flex md:flex-col">
+      <aside className="print-hidden hidden w-60 shrink-0 border-r border-slate-200 bg-white px-4 py-5 dark:border-slate-800 dark:bg-slate-900 md:flex md:flex-col">
         <Link to="/app">
           <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-10 w-10" />
         </Link>
@@ -120,14 +169,10 @@ export default function AppLayout() {
           </label>
         )}
         <nav className="mt-8 space-y-1" aria-label="Primary navigation">
-          {navigation.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className={navClass}>
-              <AppIcon name={item.icon} className="h-4 w-4" />
-              <span>{item.label}</span>
-            </NavLink>
-          ))}
+          {navigation.map((item) => renderNavigationItem(item))}
         </nav>
         <div className="mt-auto border-t border-slate-200 pt-5 dark:border-slate-800">
+          <OfflineStatus />
           <p className="truncate text-sm font-semibold">{profile?.full_name || 'Account'}</p>
           <p className="mt-1 truncate text-xs text-slate-400">{user?.email}</p>
           <button
@@ -161,9 +206,12 @@ export default function AppLayout() {
               </button>
             </div>
           </div>
-          <p className="mt-2 truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400" title={activeCompanyName}>
-            {activeCompanyName}
-          </p>
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <p className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400" title={activeCompanyName}>
+              {activeCompanyName}
+            </p>
+            <OfflineStatus />
+          </div>
           {showCompanySelector && (
             <select
               aria-label="Active company"
@@ -180,12 +228,7 @@ export default function AppLayout() {
             </select>
           )}
           <nav ref={mobileNavRef} className="mt-3 flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Primary navigation">
-            {navigation.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} className={navClass}>
-                <AppIcon name={item.icon} className="h-4 w-4" />
-                <span>{item.label}</span>
-              </NavLink>
-            ))}
+            {navigation.map((item) => renderNavigationItem(item, true))}
           </nav>
         </header>
         {authorizationError && (
@@ -200,8 +243,27 @@ export default function AppLayout() {
             </button>
           </div>
         )}
-        <Outlet />
-        <OfflineStatus />
+        {(() => {
+          const entitlementByPath = [
+            ['/app/attendance', 'attendance'],
+            ['/app/leave', 'leaves'],
+            ['/app/payroll', 'payroll'],
+            ['/app/my-payslips', 'payroll'],
+          ]
+          const requiredFeature = entitlementByPath.find(([path]) => location.pathname === path)?.[1]
+          if (activeCompanyId && !isSuperAdmin && requiredFeature && !featureEnabled(requiredFeature)) {
+            return (
+              <section className="m-4 rounded-xl border border-amber-800 bg-amber-950/30 p-5 text-amber-100">
+                <h1 className="text-xl font-semibold">Plan feature unavailable</h1>
+                <p className="mt-2 text-sm text-amber-200">This module is not enabled by the active subscription plan.</p>
+                <Link to="/app/subscription" className="mt-4 inline-block rounded-lg bg-cyan-500 px-4 py-2 font-semibold text-slate-950">
+                  Review subscription
+                </Link>
+              </section>
+            )
+          }
+          return <Outlet />
+        })()}
       </div>
     </div>
   )

@@ -7,6 +7,8 @@ import AppIcon from '../components/AppIcon'
 import BrandLogo from '../components/BrandLogo'
 import OfflineStatus from '../components/pwa/OfflineStatus'
 import ContextHelpButton from '../components/help/ContextHelpButton'
+import AppLegalModal from '../components/AppLegalModal'
+import { APP_LEGAL_KEYS } from '../data/appLegalContent'
 
 export default function AppLayout() {
   const location = useLocation()
@@ -30,6 +32,7 @@ export default function AppLayout() {
   const { theme, toggleTheme } = useTheme()
   const [usage, setUsage] = useState(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [legalKey, setLegalKey] = useState(null)
   useEffect(() => {
     let active = true
     async function loadUsage() {
@@ -227,6 +230,14 @@ export default function AppLayout() {
           >
             Sign out
           </button>
+          <div className="mt-4 border-t border-slate-200 pt-3 dark:border-slate-800">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Menu</p>
+            {APP_LEGAL_KEYS.map((item) => (
+              <button key={item.key} type="button" onClick={() => setLegalKey(item.key)} className="block w-full py-1.5 text-left text-sm text-slate-500 hover:text-cyan-600 dark:text-slate-400">
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
       </aside>
       <div className="min-w-0 flex-1">
@@ -279,6 +290,21 @@ export default function AppLayout() {
                 <button type="button" onClick={() => signOut()} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-left text-sm dark:border-slate-700">
                   Sign out
                 </button>
+                <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+                  {APP_LEGAL_KEYS.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false)
+                        setLegalKey(item.key)
+                      }}
+                      className="block w-full py-2 text-left text-sm text-slate-600 dark:text-slate-300"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -320,6 +346,7 @@ export default function AppLayout() {
           return <Outlet />
         })()}
       </div>
+      <AppLegalModal legalKey={legalKey} onClose={() => setLegalKey(null)} />
     </div>
   )
 }

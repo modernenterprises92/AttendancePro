@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getHelpSections, HELP_REGISTRY } from './HELP_REGISTRY'
+import AppLegalModal from '../AppLegalModal'
+import { APP_LEGAL_KEYS } from '../../data/appLegalContent'
 
 export default function ContextHelpButton({
   registryKey,
@@ -9,6 +11,7 @@ export default function ContextHelpButton({
   buttonClassName = 'rounded-lg border border-cyan-700 px-3 py-2 text-xs font-semibold text-cyan-300',
 }) {
   const [open, setOpen] = useState(false)
+  const [legalKey, setLegalKey] = useState(null)
   const entry = HELP_REGISTRY[registryKey]
   const sections = getHelpSections(registryKey, context)
   const recommendation = registryKey === 'qr-card'
@@ -66,11 +69,27 @@ export default function ContextHelpButton({
                   </section>
                 ))}
               </div>
+              <section className="mt-5 rounded-xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+                <h3 className="text-lg font-semibold text-slate-100">App information</h3>
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  {APP_LEGAL_KEYS.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setLegalKey(item.key)}
+                      className="rounded-lg border border-cyan-800 px-3 py-2 text-left text-sm font-semibold text-cyan-300"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
             </div>
           </main>
         </div>,
         document.body,
       )}
+      <AppLegalModal legalKey={legalKey} onClose={() => setLegalKey(null)} />
     </>
   )
 }

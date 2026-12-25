@@ -10,8 +10,8 @@ export default function BrandLogo({
     <div className={`flex min-w-0 items-center gap-3 ${className}`}>
       <img src="/brand-mark.svg" alt="" className={`${iconClassName} shrink-0 rounded-xl`} />
       <span className="min-w-0">
-        <span className={`block font-bold tracking-tight ${textColor}`}>Attendance Pro</span>
-        <span className={`block text-[10px] uppercase tracking-[0.2em] ${subtitleColor}`}>Enterprise</span>
+        <span className={`block whitespace-nowrap font-bold tracking-tight ${textColor}`}>Attendance Pro</span>
+        <span className={`hidden text-[10px] uppercase tracking-[0.2em] sm:block ${subtitleColor}`}>Enterprise</span>
       </span>
     </div>
   )

@@ -1079,23 +1079,23 @@ export default function OrganizationPage() {
   ) : null
 
   return (
-    <main className="min-h-screen bg-slate-950 px-3 py-3 text-slate-100 sm:px-4 sm:py-8">
+    <main className="min-h-screen bg-slate-950 px-4 py-4 text-slate-100 sm:py-8">
       <div className="mx-auto max-w-6xl">
-        <p className="hidden text-sm font-semibold uppercase tracking-widest text-cyan-400 md:block">Company administration</p>
-        <div className="flex items-start justify-between gap-2 md:mt-2">
+        <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Company administration</p>
+        <div className="mt-2 flex items-start justify-between gap-2">
           <div>
-            <h1 className="text-xl font-bold md:text-3xl">Organization</h1>
-            <p className="mt-1 hidden text-sm text-slate-400 md:block">Manage employees, attendance policies, branches, and geofences for {activeCompany?.name || 'your company'}.</p>
+            <h1 className="text-2xl font-bold sm:text-3xl">Organization</h1>
+            <p className="mt-1 hidden text-sm text-slate-400 sm:block">Manage employees, attendance policies, branches, and geofences for {activeCompany?.name || 'your company'}.</p>
           </div>
           <ContextHelpButton
             registryKey={sectionTab === 'employees' ? 'org-employees' : sectionTab === 'attendance' ? 'org-attendance' : 'org-locations'}
             context={{ name: organizationSections.find((section) => section.id === sectionTab)?.label }}
             label="? Manual"
-            buttonClassName="shrink-0 rounded-lg border border-cyan-700 px-2.5 py-1.5 text-xs font-semibold text-cyan-300 md:px-3 md:py-2 md:text-sm"
+            buttonClassName="shrink-0 rounded-lg border border-cyan-700 px-2.5 py-1.5 text-sm font-semibold text-cyan-300"
           />
         </div>
 
-        <nav className="relative mt-2 flex gap-2 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-1.5 md:sticky md:top-0 md:z-20 md:mt-5 md:p-2" aria-label="Organization sections">
+        <nav className="mt-3 flex gap-2 overflow-x-auto rounded-xl border border-slate-800 bg-slate-950 p-1.5 sm:mt-5 sm:p-2" aria-label="Organization sections">
           {organizationSections.map((section) => (
             <button
               key={section.id}
@@ -1109,7 +1109,7 @@ export default function OrganizationPage() {
                 setManageEmployeeId('')
               }}
               aria-current={sectionTab === section.id ? 'page' : undefined}
-              className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold md:px-3 md:py-2 md:text-sm ${sectionTab === section.id ? 'bg-cyan-500 text-slate-950' : 'border border-slate-700 text-slate-300'}`}
+              className={`shrink-0 rounded-lg px-2.5 py-1.5 text-sm font-semibold sm:px-3 sm:py-2 ${sectionTab === section.id ? 'bg-cyan-500 text-slate-950' : 'border border-slate-700 text-slate-300'}`}
             >
               {section.label}
             </button>
@@ -1458,7 +1458,7 @@ export default function OrganizationPage() {
             <h2 className="text-xl font-semibold">{tabs.find((item) => item.id === tab)?.label}</h2>
 
             {tab === 'employees' ? (
-              <div className="sticky top-[12.5rem] z-10 -mx-5 mt-3 space-y-2 border-b border-slate-800 bg-slate-900/95 px-5 pb-3 pt-1 backdrop-blur md:top-14">
+              <div className="mt-3 space-y-2 border-b border-slate-800 bg-slate-900 px-0 pb-2 pt-1 md:sticky md:top-14 md:z-10 md:-mx-5 md:px-5 md:pb-3">
                 <input value={query} onChange={(event) => {
                   setQuery(event.target.value)
                   setEmployeePage(1)

@@ -1,10 +1,10 @@
 export const HELP_REGISTRY = {
-  global: {
+  'app-general': {
     title: 'Attendance Pro help',
     sections: [
-      { id: 'navigation', title: 'Navigation', body: 'Use the main navigation for workspace modules. The active company and platform console controls appear in the compact header menu.' },
-      { id: 'company', title: 'Company switching', body: 'Platform admins can enter a company or return to the Platform Admin Console. Regular users can switch only between their authorized memberships.' },
-      { id: 'support', title: 'Support', body: 'Open the page manual for context-specific guidance and recommended actions.' },
+      { id: 'workspace', title: 'Workspace navigation', body: 'Use the main navigation to switch available workspace areas. Company-specific access depends on your active company and role.' },
+      { id: 'company', title: 'Company switching', body: 'Use the active-company control to switch between companies you are authorized to access. Platform Admin users can exit a selected company from the Platform Admin Console.' },
+      { id: 'status', title: 'Connection status', body: 'The Online indicator confirms browser connectivity. Offline, pending-sync, and attendance actions may require an active internet connection.' },
     ],
   },
   'qr-card': {

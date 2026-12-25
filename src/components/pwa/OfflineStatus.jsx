@@ -37,20 +37,15 @@ export default function OfflineStatus({ compact = false }) {
   return (
     <div
       role="status"
-      className={`print-hidden shrink-0 ${compact ? 'flex h-5 items-center justify-center' : 'whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold'} ${
+      className={compact
+        ? `print-hidden h-2.5 w-2.5 shrink-0 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'}`
+        : `print-hidden shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold ${
         online
-          ? compact
-            ? ''
-            : 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-slate-950 dark:text-emerald-300'
-          : compact
-            ? ''
-            : 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
+          ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-slate-950 dark:text-emerald-300'
+          : 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
       }`}
-      title={online ? 'Online' : 'Offline'}
     >
-      {compact ? (
-        <span className={`h-2.5 w-2.5 rounded-full ${online ? 'bg-emerald-400' : 'bg-amber-400'} ring-2 ring-white dark:ring-slate-900`} aria-label={online ? 'Online' : 'Offline'} />
-      ) : (
+      {compact ? <span className="sr-only">{online ? 'Online' : 'Offline'}</span> : (
         <>
           {online ? 'Online' : 'Offline'}{pendingCount ? ` · ${pendingCount} pending sync` : ''}
           {queueError ? ` · ${queueError}` : ''}

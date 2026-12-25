@@ -2,7 +2,6 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
-import { HelpManualProvider } from './components/HelpManualContext'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { PublicOnlyRoute } from './components/auth/PublicOnlyRoute'
 import InstallAppPrompt from './components/pwa/InstallAppPrompt'
@@ -30,54 +29,52 @@ export default function App() {
   return (
     <ThemeProvider>
       <BrowserRouter>
-        <HelpManualProvider>
-          <AuthProvider>
-            <InstallAppPrompt />
-            <Suspense
-              fallback={(
-                <div className="flex min-h-screen items-center justify-center bg-slate-950">
-                  <div className="h-9 w-9 animate-spin rounded-full border-2 border-slate-700 border-t-cyan-400" />
-                  <span className="sr-only">Loading page</span>
-                </div>
-              )}
-            >
-              <Routes>
-                <Route path="/qr-punch" element={<PublicQrPunchPage />} />
-                <Route path="/q/:qrToken" element={<PublicQrPunchPage />} />
-                <Route path="/reset-password" element={<PasswordResetPage />} />
-                <Route element={<PublicOnlyRoute />}>
-                  <Route path="/login" element={<LoginPage />} />
-                  <Route path="/signup" element={<SignUpPage />} />
-                </Route>
-                <Route element={<ProtectedRoute />}>
-                  <Route path="/app" element={<AppLayout />}>
-                    <Route index element={<DashboardPage />} />
-                    <Route path="company/application" element={<CompanyApplicationPage />} />
-                    <Route path="attendance" element={<AttendancePage />} />
-                    <Route path="leave" element={<LeaveShiftPage />} />
-                    <Route element={<ProtectedRoute roles={['COMPANY_ADMIN','MANAGER','EMPLOYEE']} />}>
-                      <Route path="my-payslips" element={<MyPayslipsPage />} />
-                    </Route>
-                    <Route element={<ProtectedRoute roles={['COMPANY_ADMIN']} />}>
-                      <Route path="company/organization" element={<OrganizationPage />} />
-                      <Route path="payroll" element={<PayrollPage />} />
-                      <Route path="reports" element={<ReportsPage />} />
-                      <Route path="subscription" element={<SubscriptionPage />} />
-                    </Route>
-                    <Route element={<ProtectedRoute superAdmin />}>
-                      <Route path="platform/companies" element={<PlatformCompaniesPage />} />
-                      <Route path="platform/applications" element={<SuperAdminApplicationsPage />} />
-                      <Route path="platform/plans" element={<PlatformPlansPage />} />
-                      <Route path="platform/backup" element={<PlatformBackupSettingsPage />} />
-                    </Route>
+        <AuthProvider>
+          <InstallAppPrompt />
+          <Suspense
+            fallback={(
+              <div className="flex min-h-screen items-center justify-center bg-slate-950">
+                <div className="h-9 w-9 animate-spin rounded-full border-2 border-slate-700 border-t-cyan-400" />
+                <span className="sr-only">Loading page</span>
+              </div>
+            )}
+          >
+            <Routes>
+              <Route path="/qr-punch" element={<PublicQrPunchPage />} />
+              <Route path="/q/:qrToken" element={<PublicQrPunchPage />} />
+              <Route path="/reset-password" element={<PasswordResetPage />} />
+              <Route element={<PublicOnlyRoute />}>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/signup" element={<SignUpPage />} />
+              </Route>
+              <Route element={<ProtectedRoute />}>
+                <Route path="/app" element={<AppLayout />}>
+                  <Route index element={<DashboardPage />} />
+                  <Route path="company/application" element={<CompanyApplicationPage />} />
+                  <Route path="attendance" element={<AttendancePage />} />
+                  <Route path="leave" element={<LeaveShiftPage />} />
+                  <Route element={<ProtectedRoute roles={['COMPANY_ADMIN','MANAGER','EMPLOYEE']} />}>
+                    <Route path="my-payslips" element={<MyPayslipsPage />} />
+                  </Route>
+                  <Route element={<ProtectedRoute roles={['COMPANY_ADMIN']} />}>
+                    <Route path="company/organization" element={<OrganizationPage />} />
+                    <Route path="payroll" element={<PayrollPage />} />
+                    <Route path="reports" element={<ReportsPage />} />
+                    <Route path="subscription" element={<SubscriptionPage />} />
+                  </Route>
+                  <Route element={<ProtectedRoute superAdmin />}>
+                    <Route path="platform/companies" element={<PlatformCompaniesPage />} />
+                    <Route path="platform/applications" element={<SuperAdminApplicationsPage />} />
+                    <Route path="platform/plans" element={<PlatformPlansPage />} />
+                    <Route path="platform/backup" element={<PlatformBackupSettingsPage />} />
                   </Route>
                 </Route>
-                <Route path="/" element={<Navigate to="/app" replace />} />
-                <Route path="*" element={<Navigate to="/app" replace />} />
-              </Routes>
-            </Suspense>
-          </AuthProvider>
-        </HelpManualProvider>
+              </Route>
+              <Route path="/" element={<Navigate to="/app" replace />} />
+              <Route path="*" element={<Navigate to="/app" replace />} />
+            </Routes>
+          </Suspense>
+        </AuthProvider>
       </BrowserRouter>
     </ThemeProvider>
   )

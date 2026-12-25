@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { QRCodeCanvas, QRCodeSVG } from 'qrcode.react'
+import { QRCodeCanvas } from 'qrcode.react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../context/useAuth'
-import { getSupabaseFunctionErrorMessage } from '../../lib/functionError'
 import LocationPicker from '../LocationPicker'
 import CenteredMessageDialog from '../CenteredMessageDialog'
 import { isValidCoordinates } from '../../lib/locationCoordinates'
@@ -89,6 +88,16 @@ function companyDateTimeInputToIso(value, timeZone) {
   }
 }
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character])
+}
+
 function getQrStatus(record) {
   if (record.status === 'REVOKED' || record.revoked_at) return 'REVOKED'
   if (record.status === 'EXPIRED' || new Date(record.expires_at) <= new Date()) return 'EXPIRED'
@@ -104,20 +113,6 @@ function getQrPunchUrl(token) {
 
 function getQrIdSuffix(qrId) {
   return String(qrId || '').replace(/-/g, '').slice(-8).toUpperCase()
-}
-
-function formatQrPrintDate(value, timeZone) {
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) return 'Unavailable'
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone,
-    }).format(date)
-  } catch {
-    return date.toLocaleString()
-  }
 }
 
 export default function CompanyAttendanceQrManager() {
@@ -160,37 +155,20 @@ export default function CompanyAttendanceQrManager() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [schemaNotice, setSchemaNotice] = useState('')
-  const [qrPrintSheet, setQrPrintSheet] = useState(null)
   const [qrValidFromTouched, setQrValidFromTouched] = useState(false)
   const [editingGpsQr, setEditingGpsQr] = useState(null)
   const [editGpsName, setEditGpsName] = useState('')
   const [editGpsLat, setEditGpsLat] = useState('')
   const [editGpsLng, setEditGpsLng] = useState('')
-  const [editGpsRadius, setEditGpsRadius] = useState('')
   const [editGpsAccuracy, setEditGpsAccuracy] = useState(null)
   const [editGpsSyncGeofence, setEditGpsSyncGeofence] = useState(false)
   const [editGpsBusy, setEditGpsBusy] = useState(false)
   const qrCanvasRef = useRef(null)
   const qrPreviewRef = useRef(null)
-  const printableQrByIdRef = useRef(new Map())
-  const autoPrintQrIdRef = useRef('')
   const toastTimeoutRef = useRef(null)
   const requestSequenceRef = useRef(0)
 
-  useEffect(() => () => {
-    window.clearTimeout(toastTimeoutRef.current)
-  }, [])
-
-  useEffect(() => {
-    if (!qrPrintSheet?.autoPrint || !qrPrintSheet.printableUrl) return undefined
-    const qrId = qrPrintSheet.qr.id
-    const frame = window.requestAnimationFrame(() => {
-      if (autoPrintQrIdRef.current !== qrId) return
-      autoPrintQrIdRef.current = ''
-      window.print()
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [qrPrintSheet])
+  useEffect(() => () => window.clearTimeout(toastTimeoutRef.current), [])
 
   function showToast(message) {
     setToast(message)
@@ -204,21 +182,6 @@ export default function CompanyAttendanceQrManager() {
     return true
   }, [])
 
-  function getSessionPrintableQr(qrId) {
-    if (!companyId || !qrId) return null
-    return printableQrByIdRef.current.get(`${companyId}:${qrId}`) || null
-  }
-
-  function rememberSessionPrintableQr(qr) {
-    if (!companyId || !qr?.id || typeof qr.token !== 'string' || !qr.token.trim()) return null
-    const printableQr = {
-      ...qr,
-      printableUrl: getQrPunchUrl(qr.token),
-    }
-    printableQrByIdRef.current.set(`${companyId}:${qr.id}`, printableQr)
-    return printableQr
-  }
-
   const loadQrManagement = useCallback(async () => {
     if (!isCompanyAdmin || !companyId || !supabase) return
     const sequence = ++requestSequenceRef.current
@@ -231,7 +194,7 @@ export default function CompanyAttendanceQrManager() {
         .order('name'),
       supabase
         .from('qr_tokens')
-        .select('id,name,branch_id,valid_from,expires_at,max_uses,use_count,status,attendance_mode,location_name,location_lat,location_lng,location_radius_meters,revoked_at,created_at,validity_days,validity_months,validity_years,qr_metadata')
+        .select('id,name,branch_id,valid_from,expires_at,max_uses,use_count,status,attendance_mode,location_name,location_lat,location_lng,revoked_at,created_at,validity_days,validity_months,validity_years,qr_metadata')
         .eq('company_id', companyId)
         .order('created_at', { ascending: false })
         .limit(200),
@@ -264,9 +227,6 @@ export default function CompanyAttendanceQrManager() {
   }, [companyId, isCompanyAdmin, qrValidFromTouched, reportSchemaError])
 
   useEffect(() => {
-    printableQrByIdRef.current.clear()
-    autoPrintQrIdRef.current = ''
-    setQrPrintSheet(null)
     setQrScope('COMPANY')
     setSelectedQrBranch('')
     setQrLocationLat('')
@@ -373,10 +333,10 @@ export default function CompanyAttendanceQrManager() {
     if (createError) {
       reportSchemaError(createError)
       setError(createError.message)
-    } else if (!tokenRecord?.qr_id || !tokenRecord?.token || !tokenRecord?.expires_at) {
+    } else if (!tokenRecord?.token || !tokenRecord?.expires_at) {
       setError('The QR token could not be created. Apply the latest Supabase migration and try again.')
     } else {
-      const nextQr = rememberSessionPrintableQr({
+      setGeneratedQr({
         id: tokenRecord.qr_id,
         token: tokenRecord.token,
         expiresAt: tokenRecord.expires_at,
@@ -387,7 +347,6 @@ export default function CompanyAttendanceQrManager() {
         branchId: qrScope === 'SITE' ? selectedQrBranch : null,
         timezone: companyTimezone,
       })
-      setGeneratedQr(nextQr)
       setSelectedQrId(tokenRecord.qr_id)
       showToast('New QR generated and selected.')
       await loadQrManagement()
@@ -398,9 +357,7 @@ export default function CompanyAttendanceQrManager() {
   }
 
   function openDownloadPrintQr(record) {
-    const printableQr = getSessionPrintableQr(record.id)
-    if (printableQr?.token) {
-      setGeneratedQr(printableQr)
+    if (generatedQr?.id === record.id && generatedQr?.token) {
       setSelectedQrId(record.id)
       window.setTimeout(() => qrPreviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
       return
@@ -413,7 +370,6 @@ export default function CompanyAttendanceQrManager() {
     setEditGpsName(record.location_name || '')
     setEditGpsLat(record.location_lat == null ? '' : String(record.location_lat))
     setEditGpsLng(record.location_lng == null ? '' : String(record.location_lng))
-    setEditGpsRadius(record.location_radius_meters == null ? '' : String(record.location_radius_meters))
     setEditGpsAccuracy(null)
     setEditGpsSyncGeofence(false)
     setError('')
@@ -429,7 +385,6 @@ export default function CompanyAttendanceQrManager() {
     const locationName = editGpsName.trim()
     const latText = editGpsLat.trim()
     const lngText = editGpsLng.trim()
-    const radiusText = editGpsRadius.trim()
     if (!latText || !lngText) {
       setError('Latitude and longitude are required. Blank coordinates cannot be saved.')
       return
@@ -446,40 +401,24 @@ export default function CompanyAttendanceQrManager() {
       setError('Latitude must be between -90 and 90, and longitude between -180 and 180.')
       return
     }
-    const radius = radiusText ? Number(radiusText) : null
-    if (radiusText && (!/^\d+$/.test(radiusText) || !Number.isInteger(radius) || radius < 1 || radius > 100_000)) {
-      setError('GPS radius must be a whole number between 1 and 100,000 meters.')
-      return
-    }
 
     setEditGpsBusy(true)
     setError('')
     setSuccess('')
-    const { data: updateData, error: updateError } = await supabase.functions.invoke('manage-qr-credentials', {
-      body: {
-        action: 'update_attendance_qr_gps',
-        company_id: companyId,
-        qr_id: editingGpsQr.id,
-        location_name: locationName || null,
-        location_lat: lat,
-        location_lng: lng,
-        location_radius_meters: radius,
-        sync_branch_geofence: editGpsSyncGeofence,
-      },
+    const { error: updateError } = await supabase.rpc('update_attendance_qr_gps', {
+      p_company_id: companyId,
+      p_qr_id: editingGpsQr.id,
+      p_location_name: locationName || null,
+      p_location_lat: lat,
+      p_location_lng: lng,
+      p_sync_branch_geofence: editGpsSyncGeofence,
     })
     if (updateError) {
       reportSchemaError(updateError)
-      setError(await getSupabaseFunctionErrorMessage(updateError))
-    } else if (
-      updateData?.qr?.id !== editingGpsQr.id ||
-      updateData?.qr?.company_id !== companyId
-    ) {
-      setError('The GPS update did not return the refreshed QR record for this company.')
+      setError(updateError.message)
     } else {
-      setQrRecords((records) => records.map((record) =>
-        record.id === updateData.qr.id ? updateData.qr : record))
       setEditingGpsQr(null)
-      setSuccess('QR GPS and radius updated in place. The existing printed QR sticker and token remain unchanged.')
+      setSuccess('QR GPS updated in place. The existing printed QR sticker and token remain unchanged.')
       await loadQrManagement()
     }
     setEditGpsBusy(false)
@@ -535,10 +474,10 @@ export default function CompanyAttendanceQrManager() {
     if (rotateError) {
       reportSchemaError(rotateError)
       setError(rotateError.message)
-    } else if (!rotated?.qr_id || rotated.qr_id !== record.id || !rotated?.token || !rotated?.expires_at) {
+    } else if (!rotated?.token || !rotated?.expires_at) {
       setError('The QR could not be rotated. The server did not return a new secure token.')
     } else {
-      const nextQr = rememberSessionPrintableQr({
+      setGeneratedQr({
         id: rotated.qr_id,
         token: rotated.token,
         expiresAt: rotated.expires_at,
@@ -549,7 +488,6 @@ export default function CompanyAttendanceQrManager() {
         branchId: record.branch_id,
         timezone: companyTimezone,
       })
-      setGeneratedQr(nextQr)
       setSelectedQrId(rotated.qr_id)
       setSuccess('QR rotated successfully. Print or share the replacement QR.')
       await loadQrManagement()
@@ -626,96 +564,42 @@ export default function CompanyAttendanceQrManager() {
   }
 
   function printGeneratedQr() {
-    if (!generatedQr?.token) {
-      setError('The printable QR payload is not available in this session.')
+    if (!qrCanvasRef.current) return
+    const popup = window.open('', '_blank')
+    if (!popup) {
+      setError('Allow pop-ups to print the QR code.')
       return
     }
-    const record = qrRecords.find((item) => item.id === generatedQr.id)
-    if (!record) {
-      setError('QR details are still loading. Try printing again in a moment.')
-      return
-    }
-    reprintQr(record)
+    const title = escapeHtml(generatedQr?.name || 'Attendance QR')
+    const qrIdSuffix = getQrIdSuffix(generatedQr?.id)
+    const siteName = generatedQr?.scope === 'SITE'
+      ? (qrBranches.find((branch) => branch.id === generatedQr?.branchId)?.name || 'Assigned site')
+      : 'All authorized company sites'
+    const punchUrl = getQrPunchUrl(generatedQr?.token || '')
+    popup.document.write(`
+      <!doctype html><html><head><title>${title}</title></head>
+      <body style="font-family:Arial;text-align:center;padding:32px">
+        <h1>${title}</h1>
+        <p><strong>QR ID: ${escapeHtml(qrIdSuffix)}</strong></p>
+        <p><strong>${escapeHtml(generatedQr?.scope === 'SITE' ? 'Site QR' : 'Company QR')}</strong> · ${escapeHtml(siteName)}</p>
+        <img src="${qrCanvasRef.current.toDataURL('image/png')}" style="width:320px;height:320px" />
+        <p>Valid: ${generatedQr?.validFrom ? new Date(generatedQr.validFrom).toLocaleString() : ''}</p>
+        <p>Expires: ${generatedQr?.expiresAt ? new Date(generatedQr.expiresAt).toLocaleString() : ''}</p>
+        <p style="color:#92400e"><strong>After Rotate token: discard all old printed cards and use this replacement only.</strong></p>
+        <p>${escapeHtml(punchUrl)}</p>
+      </body></html>
+    `)
+    popup.document.close()
+    popup.focus()
+    popup.print()
   }
 
   function reprintQr(record) {
-    const revoked = record.status === 'REVOKED' || Boolean(record.revoked_at)
-    const printableQr = record.status === 'ACTIVE' && !revoked ? getSessionPrintableQr(record.id) : null
-    setError('')
-    setQrPrintSheet({
-      record,
-      qr: printableQr,
-      printableUrl: printableQr?.printableUrl || '',
-      autoPrint: false,
-    })
-  }
-
-  async function rotateAndPrintQr(record) {
-    if (record.status !== 'ACTIVE' || record.revoked_at) {
-      setError('This QR is not active and cannot be rotated. Generate a new QR instead.')
+    if (generatedQr?.id !== record.id || !generatedQr?.token || !qrCanvasRef.current) {
+      setError('The raw QR token is no longer available. Rotate token to create a printable replacement QR.')
       return
     }
-    if (!window.confirm(`Rotate "${record.name}" and print a replacement? All previously printed copies will stop working and usage will reset.`)) return
-
-    setBusy(`ROTATE_PRINT_${record.id}`)
-    setError('')
-    setSuccess('')
-    try {
-      const { data, error: rotateError } = await supabase.functions.invoke('manage-qr-credentials', {
-        body: {
-          company_id: companyId,
-          qr_id: record.id,
-          action: 'rotate_attendance_qr',
-        },
-      })
-      if (rotateError) {
-        setError(await getSupabaseFunctionErrorMessage(rotateError))
-        return
-      }
-
-      const rotated = Array.isArray(data) ? data[0] : data
-      if (
-        !rotated?.qr_id
-        || rotated.qr_id !== record.id
-        || typeof rotated.token !== 'string'
-        || !/^[a-f0-9]{64}$/i.test(rotated.token)
-        || !rotated.valid_from
-        || !rotated.expires_at
-      ) {
-        setError('QR rotation completed without a printable token and validity period. Check the QR before retrying.')
-        return
-      }
-
-      const nextQr = rememberSessionPrintableQr({
-        id: rotated.qr_id,
-        token: rotated.token,
-        expiresAt: rotated.expires_at,
-        validFrom: rotated.valid_from,
-        maxUses: record.max_uses,
-        name: record.name,
-        scope: record.branch_id ? 'SITE' : 'COMPANY',
-        branchId: record.branch_id,
-        timezone: record.qr_metadata?.timezone || companyTimezone,
-      })
-      const printableRecord = {
-        ...record,
-        valid_from: rotated.valid_from,
-        expires_at: rotated.expires_at,
-        use_count: 0,
-        status: 'ACTIVE',
-        revoked_at: null,
-      }
-      autoPrintQrIdRef.current = nextQr.id
-      setGeneratedQr(nextQr)
-      setSelectedQrId(rotated.qr_id)
-      setQrPrintSheet({ record: printableRecord, qr: nextQr, printableUrl: nextQr.printableUrl, autoPrint: true })
-      setSuccess('QR rotated. The A4 print sheet is ready.')
-      void loadQrManagement()
-    } catch (rotatePrintError) {
-      setError(rotatePrintError?.message || 'Unable to rotate the QR and prepare its print preview.')
-    } finally {
-      setBusy('')
-    }
+    printGeneratedQr()
   }
 
   async function shareGeneratedQr() {
@@ -741,12 +625,10 @@ export default function CompanyAttendanceQrManager() {
       return
     }
     const selectedRecord = qrRecords.find((record) => record.id === value)
-    const printableQr = getSessionPrintableQr(value)
-    if (printableQr) setGeneratedQr(printableQr)
-    const hasToken = Boolean(printableQr?.token)
+    const hasToken = generatedQr?.id === value
     showToast(hasToken
-      ? `${selectedRecord?.name || printableQr?.name || 'QR'} selected.`
-      : 'Raw token unavailable. Use Rotate & Print to create a scannable replacement.')
+      ? `${selectedRecord?.name || generatedQr.name} selected.`
+      : 'Raw token unavailable for this saved card. Use Rotate token to issue a new printable QR.')
     window.setTimeout(() => qrPreviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
   }
 
@@ -803,27 +685,18 @@ export default function CompanyAttendanceQrManager() {
               <p className="mt-1 text-sm text-slate-400">Status: {getQrStatus(selectedQrRecord)} · Expires: {new Date(selectedQrRecord.expires_at).toLocaleString()}</p>
               <p className="mt-1 text-sm text-slate-400">Uses: {selectedQrRecord.use_count}/{selectedQrRecord.max_uses ?? 'Unlimited'} · Remaining: {selectedQrRecord.max_uses === null ? 'Unlimited' : Math.max(0, selectedQrRecord.max_uses - selectedQrRecord.use_count)}</p>
               <p className="mt-3 rounded-lg border border-slate-700 bg-slate-950/60 p-3 text-sm text-slate-300">
-                Only the secure token hash is stored. If this session has no scannable payload, use Rotate &amp; Print to create a replacement; old printed copies will stop working.
+                Only the secure token hash is stored. Download / Print is available only while the raw token is still shown in this generated or rotated QR preview; otherwise use Rotate token to create a printable replacement.
               </p>
             </div>
-            <div className="flex flex-col gap-2">
-              <div role="group" aria-label="Non-destructive QR actions" className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy === `RENEW_${selectedQrRecord.id}`} onClick={() => renewQr(selectedQrRecord)} className="rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300 disabled:opacity-50">{busy === `RENEW_${selectedQrRecord.id}` ? 'Renewing...' : 'Renew in place'}</button>
-                <button type="button" disabled={busy === `ROTATE_${selectedQrRecord.id}`} onClick={() => rotateQr(selectedQrRecord)} className="rounded-lg border border-amber-800 px-3 py-2 text-sm text-amber-300 disabled:opacity-50">{busy === `ROTATE_${selectedQrRecord.id}` ? 'Rotating...' : 'Rotate token'}</button>
-                {selectedQrRecord.status === 'ACTIVE' && !selectedQrRecord.revoked_at && (
-                  <button type="button" disabled={busy === `ROTATE_PRINT_${selectedQrRecord.id}`} onClick={() => rotateAndPrintQr(selectedQrRecord)} className="rounded-lg border border-amber-700 px-3 py-2 text-sm font-semibold text-amber-200 disabled:opacity-50">
-                    {busy === `ROTATE_PRINT_${selectedQrRecord.id}` ? 'Rotating & preparing...' : 'Rotate & Print'}
-                  </button>
-                )}
-              </div>
-              <div role="group" aria-label="Destructive QR actions" className="flex flex-wrap gap-2 rounded-lg border border-red-950 bg-red-950/20 p-2">
-                <button type="button" disabled={busy === `ARCHIVE_${selectedQrRecord.id}`} onClick={() => archiveQr(selectedQrRecord)} className="rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300 disabled:opacity-50">{busy === `ARCHIVE_${selectedQrRecord.id}` ? 'Archiving...' : 'Delete / Archive'}</button>
-                {getQrStatus(selectedQrRecord) === 'ACTIVE' && <button type="button" disabled={busy === `REVOKE_${selectedQrRecord.id}`} onClick={() => revokeQr(selectedQrRecord.id)} className="rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300 disabled:opacity-50">Revoke</button>}
-              </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy === `RENEW_${selectedQrRecord.id}`} onClick={() => renewQr(selectedQrRecord)} className="rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300 disabled:opacity-50">{busy === `RENEW_${selectedQrRecord.id}` ? 'Renewing...' : 'Renew in place'}</button>
+              <button type="button" disabled={busy === `ROTATE_${selectedQrRecord.id}`} onClick={() => rotateQr(selectedQrRecord)} className="rounded-lg border border-amber-800 px-3 py-2 text-sm text-amber-300 disabled:opacity-50">{busy === `ROTATE_${selectedQrRecord.id}` ? 'Rotating...' : 'Rotate token'}</button>
+              <button type="button" disabled={busy === `ARCHIVE_${selectedQrRecord.id}`} onClick={() => archiveQr(selectedQrRecord)} className="rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300 disabled:opacity-50">{busy === `ARCHIVE_${selectedQrRecord.id}` ? 'Archiving...' : 'Delete / Archive'}</button>
+              {getQrStatus(selectedQrRecord) === 'ACTIVE' && <button type="button" disabled={busy === `REVOKE_${selectedQrRecord.id}`} onClick={() => revokeQr(selectedQrRecord.id)} className="rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300 disabled:opacity-50">Revoke</button>}
             </div>
           </div>
           <p className="mt-4 rounded-lg border border-amber-900 bg-amber-950/30 p-3 text-sm text-amber-200">
-            <strong>Hash-only — Rotate &amp; Print:</strong> the stored token cannot be recovered. Rotating invalidates old printed copies and creates a replacement print sheet. <strong>Renew in place</strong> preserves the existing ID and token for printed QR codes.
+            The database stores only a secure hash of the raw QR token. <strong>Renew in place</strong> preserves the existing id/hash for printed QR codes. <strong>Rotate token</strong> changes the hash and requires re-printing.
           </p>
         </div>
       )}
@@ -999,9 +872,6 @@ export default function CompanyAttendanceQrManager() {
             const branch = qrBranches.find((item) => item.id === record.branch_id)
             const status = record.status === 'ACTIVE' && new Date(record.expires_at) <= new Date() ? 'EXPIRED' : record.status
             const qrIdSuffix = getQrIdSuffix(record.id)
-            const printableUrl = getSessionPrintableQr(record.id)?.printableUrl
-            const hasPrintableQr = typeof printableUrl === 'string' && printableUrl.trim().length > 0
-            const canRotateAndPrint = record.status === 'ACTIVE' && !record.revoked_at
             return (
               <article key={record.id} className="grid gap-3 rounded-lg border border-slate-800 p-4 lg:grid-cols-[1fr_auto]">
                 <div>
@@ -1015,41 +885,34 @@ export default function CompanyAttendanceQrManager() {
                   {record.location_lat != null && record.location_lng != null && (
                     <p className="mt-1 text-xs text-slate-400">GPS: {Number(record.location_lat).toFixed(6)}, {Number(record.location_lng).toFixed(6)}</p>
                   )}
-                  {record.location_radius_meters != null && (
-                    <p className="mt-1 text-xs text-slate-400">GPS radius: {Number(record.location_radius_meters)} m</p>
-                  )}
                   <p className="mt-1 text-xs text-slate-400">Created by: {record.qr_metadata?.created_by || 'Unknown'}</p>
                   <p className="mt-1 text-xs text-slate-400">Created: {record.created_at ? new Date(record.created_at).toLocaleString() : '-'}</p>
                   <p className="mt-1 text-xs text-slate-400">Valid: {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: record.qr_metadata?.timezone || companyTimezone }).format(new Date(record.valid_from))} → {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: record.qr_metadata?.timezone || companyTimezone }).format(new Date(record.expires_at))}</p>
                   <p className="mt-1 text-xs text-slate-400">Duration: {record.validity_years ? `${record.validity_years} year(s) ` : ''}{record.validity_months ? `${record.validity_months} month(s) ` : ''}{record.validity_days ? `${record.validity_days} day(s)` : ''}</p>
                   <p className="mt-1 text-xs text-slate-400">Uses: {record.use_count}/{record.max_uses ?? 'Unlimited'} · Remaining: {record.max_uses === null ? 'Unlimited' : Math.max(0, record.max_uses - record.use_count)}</p>
-                  {!hasPrintableQr ? (
+                  {!generatedQr?.token || generatedQr.id !== record.id ? (
                     <p className="mt-2 rounded border border-slate-800 bg-slate-950 px-2 py-1.5 text-xs text-slate-400">
-                      {canRotateAndPrint
-                        ? 'Hash-only — Rotate & Print. The stored token cannot be recovered; rotating invalidates old printed copies.'
-                        : 'This QR is revoked. Generate a new QR to print a replacement.'}
+                      Token is hash-only. Rotate to create a printable replacement QR.
                     </p>
                   ) : null}
                 </div>
-                <div className="flex flex-col items-start gap-2 lg:items-end">
-                  <div role="group" aria-label="Non-destructive QR actions" className="flex flex-wrap items-start gap-2 lg:justify-end">
-                    <button type="button" onClick={() => openEditGps(record)} className="min-h-[40px] rounded-lg border border-cyan-700 px-3 py-2 text-xs font-semibold text-cyan-300 sm:text-sm">Edit GPS</button>
-                    {status === 'ACTIVE' && hasPrintableQr && (
-                      <button type="button" onClick={() => openDownloadPrintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs font-semibold text-cyan-300 sm:text-sm">
-                        Download / Print QR
-                      </button>
-                    )}
-                    {hasPrintableQr && (
-                      <button type="button" onClick={() => reprintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs font-semibold text-cyan-300 sm:text-sm">Reprint</button>
-                    )}
-                    <button type="button" disabled={busy === `RENEW_${record.id}`} onClick={() => renewQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs text-cyan-300 disabled:opacity-50 sm:text-sm">{busy === `RENEW_${record.id}` ? 'Renewing...' : 'Renew in place'}</button>
-                    <button type="button" disabled={busy === `ROTATE_${record.id}`} onClick={() => rotateQr(record)} className="min-h-[40px] rounded-lg border border-amber-800 px-3 py-2 text-xs text-amber-300 disabled:opacity-50 sm:text-sm">{busy === `ROTATE_${record.id}` ? 'Rotating...' : 'Rotate token'}</button>
-                    <button type="button" disabled={busy === `HISTORY_${record.id}`} onClick={() => viewQrHistory(record)} className="min-h-[40px] rounded-lg border border-slate-700 px-3 py-2 text-xs sm:text-sm">Scan history</button>
-                  </div>
-                  <div role="group" aria-label="Destructive QR actions" className="flex flex-wrap items-start gap-2 rounded-lg border border-red-950 bg-red-950/20 p-2 lg:justify-end">
-                    <button type="button" disabled={busy === `ARCHIVE_${record.id}`} onClick={() => archiveQr(record)} className="min-h-[40px] rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300 disabled:opacity-50 sm:text-sm">{busy === `ARCHIVE_${record.id}` ? 'Archiving...' : 'Delete / Archive'}</button>
-                    {status === 'ACTIVE' && <button type="button" disabled={busy === `REVOKE_${record.id}`} onClick={() => revokeQr(record.id)} className="min-h-[40px] rounded-lg border border-red-800 px-3 py-2 text-xs text-red-300 disabled:opacity-50 sm:text-sm">{busy === `REVOKE_${record.id}` ? 'Revoking...' : 'Revoke'}</button>}
-                  </div>
+                <div className="flex flex-wrap items-start gap-2 lg:justify-end">
+                  <button type="button" onClick={() => openEditGps(record)} className="min-h-[40px] rounded-lg border border-cyan-700 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">Edit GPS</button>
+                  {status === 'ACTIVE' && generatedQr?.id === record.id && generatedQr?.token && (
+                    <button type="button" onClick={() => openDownloadPrintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">
+                      Download / Print QR
+                    </button>
+                  )}
+                  {status === 'ACTIVE' && generatedQr?.id === record.id && generatedQr?.token && (
+                    <button type="button" onClick={() => reprintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">
+                      Reprint QR
+                    </button>
+                  )}
+                  <button type="button" disabled={busy === `RENEW_${record.id}`} onClick={() => renewQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm text-cyan-300 disabled:opacity-50">{busy === `RENEW_${record.id}` ? 'Renewing...' : 'Renew in place'}</button>
+                  <button type="button" disabled={busy === `ROTATE_${record.id}`} onClick={() => rotateQr(record)} className="min-h-[40px] rounded-lg border border-amber-800 px-3 py-2 text-xs sm:text-sm text-amber-300 disabled:opacity-50">{busy === `ROTATE_${record.id}` ? 'Rotating...' : 'Rotate token'}</button>
+                  <button type="button" disabled={busy === `ARCHIVE_${record.id}`} onClick={() => archiveQr(record)} className="min-h-[40px] rounded-lg border border-red-800 px-3 py-2 text-xs sm:text-sm text-red-300 disabled:opacity-50">{busy === `ARCHIVE_${record.id}` ? 'Archiving...' : 'Delete / Archive'}</button>
+                  <button type="button" disabled={busy === `HISTORY_${record.id}`} onClick={() => viewQrHistory(record)} className="min-h-[40px] rounded-lg border border-slate-700 px-3 py-2 text-xs sm:text-sm">Scan history</button>
+                  {status === 'ACTIVE' && <button type="button" disabled={busy === `REVOKE_${record.id}`} onClick={() => revokeQr(record.id)} className="min-h-[40px] rounded-lg border border-red-800 px-3 py-2 text-xs sm:text-sm text-red-300 disabled:opacity-50">{busy === `REVOKE_${record.id}` ? 'Revoking...' : 'Revoke'}</button>}
                 </div>
                 {qrHistory?.qrId === record.id && (
                   <div className="rounded-lg border border-slate-800 bg-slate-950 p-3 lg:col-span-2">
@@ -1075,112 +938,6 @@ export default function CompanyAttendanceQrManager() {
           {qrRecords.length === 0 && <p className="text-sm text-slate-400">No attendance QR codes created yet.</p>}
         </div>
       </div>
-
-      {qrPrintSheet && (
-        <div className="qr-print-overlay fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-slate-950/90 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="qr-print-title">
-          <style>{`
-            @page { size: A4; margin: 12mm; }
-            @media print {
-              body * { visibility: hidden !important; }
-              #attendance-qr-print-sheet, #attendance-qr-print-sheet * { visibility: visible !important; }
-              .qr-print-overlay { position: static !important; display: block !important; overflow: visible !important; padding: 0 !important; background: #fff !important; }
-              #attendance-qr-print-sheet { position: absolute !important; inset: 0 auto auto 0 !important; width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; color: #111 !important; background: #fff !important; }
-              #attendance-qr-print-sheet * { color: #111 !important; border-color: #bbb !important; }
-              #attendance-qr-print-sheet .qr-print-code,
-              #attendance-qr-print-sheet .qr-print-code svg,
-              #attendance-qr-print-sheet .qr-print-code canvas { display: block !important; visibility: visible !important; opacity: 1 !important; }
-              #attendance-qr-print-sheet .qr-print-code svg,
-              #attendance-qr-print-sheet .qr-print-code canvas { width: 240px !important; height: 240px !important; max-width: 100% !important; background: #fff !important; }
-              #attendance-qr-print-sheet .qr-print-code { break-inside: avoid !important; page-break-inside: avoid !important; }
-              .qr-print-controls { display: none !important; }
-            }
-          `}</style>
-          <div id="attendance-qr-print-sheet" className="w-full max-w-3xl rounded-xl border border-slate-700 bg-white p-5 text-slate-900 shadow-2xl sm:p-8">
-            <div className="qr-print-controls mb-5 flex items-center justify-between gap-3">
-              <p className="text-sm text-slate-600">Print preview · A4</p>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => window.print()} className="min-h-[42px] rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950">Print</button>
-                <button type="button" onClick={() => { autoPrintQrIdRef.current = ''; setQrPrintSheet(null) }} className="min-h-[42px] rounded-lg border border-slate-400 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-200">Close</button>
-              </div>
-            </div>
-
-            <div className="grid gap-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Attendance QR</p>
-                <h2 id="qr-print-title" className="mt-2 text-2xl font-bold">{qrPrintSheet.record.name || 'Attendance QR'}</h2>
-                <p className="mt-2 font-mono text-sm">QR ID · {getQrIdSuffix(qrPrintSheet.record.id)}</p>
-                <p className="mt-2 text-sm">
-                  {qrPrintSheet.record.branch_id
-                    ? `SITE QR · ${qrBranches.find((branch) => branch.id === qrPrintSheet.record.branch_id)?.name || 'Assigned site'}`
-                    : 'COMPANY QR · All authorized sites'}
-                </p>
-                <p className="mt-1 text-sm">Location: {qrPrintSheet.record.location_name || 'Not specified'}</p>
-                <p className="mt-1 text-sm">
-                  GPS: {qrPrintSheet.record.location_lat != null && qrPrintSheet.record.location_lng != null
-                    ? `${Number(qrPrintSheet.record.location_lat).toFixed(6)}, ${Number(qrPrintSheet.record.location_lng).toFixed(6)}`
-                    : 'Not configured'}
-                </p>
-                <p className="mt-1 text-sm">
-                  Valid: {formatQrPrintDate(qrPrintSheet.record.valid_from, qrPrintSheet.record.qr_metadata?.timezone || companyTimezone)}
-                  {' → '}
-                  {formatQrPrintDate(qrPrintSheet.record.expires_at, qrPrintSheet.record.qr_metadata?.timezone || companyTimezone)}
-                </p>
-                <p className="mt-1 text-sm">
-                  Usage: {qrPrintSheet.record.use_count ?? 0}/{qrPrintSheet.record.max_uses ?? 'Unlimited'}
-                  {' · '}
-                  {qrPrintSheet.record.max_uses == null
-                    ? 'Unlimited remaining'
-                    : `${Math.max(0, qrPrintSheet.record.max_uses - (qrPrintSheet.record.use_count ?? 0))} remaining`}
-                </p>
-                {qrPrintSheet.printableUrl ? (
-                  <div className="mt-4 rounded-lg border border-slate-300 p-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Session-cached printable QR</p>
-                    <p className="mt-2 break-all text-xs">{qrPrintSheet.printableUrl}</p>
-                  </div>
-                ) : (
-                  <div className="mt-4 rounded-lg border border-amber-500 bg-amber-50 p-4">
-                    <p className="font-semibold">Hash-only — no scannable payload is cached</p>
-                    <p className="mt-1 text-sm">
-                      The database stores only the token hash, so this audit label cannot be scanned. A new token is required to create a scannable replacement.
-                    </p>
-                    {qrPrintSheet.record.status === 'ACTIVE' && !qrPrintSheet.record.revoked_at ? (
-                      <button
-                        type="button"
-                        disabled={busy === `ROTATE_PRINT_${qrPrintSheet.record.id}`}
-                        onClick={() => rotateAndPrintQr(qrPrintSheet.record)}
-                        className="qr-print-controls mt-3 min-h-[42px] rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50"
-                      >
-                        {busy === `ROTATE_PRINT_${qrPrintSheet.record.id}` ? 'Rotating…' : 'Rotate & Print'}
-                      </button>
-                    ) : (
-                      <p className="mt-3 text-sm font-semibold">
-                        {qrPrintSheet.record.status === 'REVOKED' || qrPrintSheet.record.revoked_at
-                          ? 'This QR is revoked; rotation is unavailable.'
-                          : 'This QR is not active; rotation is unavailable.'}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {qrPrintSheet.printableUrl ? (
-                <div className="qr-print-code justify-self-center rounded-lg border border-slate-200 bg-white p-3">
-                  <QRCodeSVG
-                    value={qrPrintSheet.printableUrl}
-                    size={240}
-                    level="M"
-                    includeMargin
-                  />
-                </div>
-              ) : (
-                <div className="flex min-h-40 min-w-40 items-center justify-center rounded-lg border-2 border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
-                  HASH-ONLY<br />NOT SCANNABLE
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       {editingGpsQr && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/80 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="edit-gps-title">
@@ -1250,22 +1007,6 @@ export default function CompanyAttendanceQrManager() {
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
                 />
               </label>
-
-              {editingGpsQr.branch_id && (
-                <label className="text-sm sm:col-span-2">
-                  GPS radius (meters, optional)
-                  <input
-                    type="number"
-                    step="1"
-                    min="1"
-                    max="100000"
-                    value={editGpsRadius}
-                    onChange={(event) => setEditGpsRadius(event.target.value)}
-                    placeholder="Leave blank to keep the current radius (100 m if unset)"
-                    className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5"
-                  />
-                </label>
-              )}
 
               {editingGpsQr.branch_id && (
                 <label className="flex items-center gap-2 text-sm sm:col-span-2">

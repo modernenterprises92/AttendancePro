@@ -10,6 +10,15 @@ export default function ContextHelpButton({
   const [open, setOpen] = useState(false)
   const entry = HELP_REGISTRY[registryKey]
   const sections = getHelpSections(registryKey, context)
+  const recommendation = registryKey === 'qr-card'
+    ? 'First confirm whether the card needs reprinting or token rotation. If the raw token is unavailable, rotate and print a replacement instead of relying on a hash-only card.'
+    : registryKey === 'org-attendance'
+      ? 'Start with active attendance and QR policies, then verify kiosk access and module controls before changing employee workflows.'
+      : registryKey === 'org-employees'
+        ? 'Confirm the active company and employee limit before adding or changing records, then review the employee profile and assigned access.'
+        : registryKey === 'org-locations'
+          ? 'Verify branch/site scope and geofence coordinates first, then review employee assignments and QR/location dependencies.'
+          : 'Review the context and recommended section first, then follow the manual actions for this area.'
 
   useEffect(() => {
     if (!open) return undefined
@@ -26,27 +35,33 @@ export default function ContextHelpButton({
         {label}
       </button>
       {open && (
-        <div className="fixed inset-0 z-[70] flex justify-end bg-slate-950/70" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setOpen(false)
-        }}>
-          <aside role="dialog" aria-modal="true" aria-labelledby="context-help-title" className="h-full w-full max-w-md overflow-y-auto border-l border-slate-700 bg-slate-950 p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">User Manual</p>
-                <h2 id="context-help-title" className="mt-1 text-xl font-semibold text-slate-100">{entry?.title || 'Guide'}</h2>
+        <div className="fixed inset-0 z-[70] bg-slate-950" role="presentation">
+          <main role="dialog" aria-modal="true" aria-labelledby="context-help-title" className="h-full w-full overflow-y-auto bg-slate-950">
+            <div className="sticky top-0 z-10 border-b border-slate-800 bg-slate-950/95 px-4 py-3 backdrop-blur sm:px-6">
+              <div className="mx-auto flex max-w-5xl items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">User Manual</p>
+                  <h2 id="context-help-title" className="mt-1 text-xl font-semibold text-slate-100 sm:text-2xl">{entry?.title || 'Guide'}</h2>
+                </div>
+                <button type="button" onClick={() => setOpen(false)} className="shrink-0 rounded-md border border-slate-700 px-3 py-2 text-sm text-slate-300" aria-label="Close manual">Close</button>
               </div>
-              <button type="button" onClick={() => setOpen(false)} className="rounded-md border border-slate-700 px-2 py-1 text-sm text-slate-300" aria-label="Close manual">Close</button>
             </div>
-            {context?.name && <p className="mt-3 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-cyan-300">Context: {context.name}</p>}
-            <div className="mt-5 space-y-3">
-              {sections.map((section) => (
-                <section key={section.id} className="rounded-lg border border-slate-800 bg-slate-900 p-3">
-                  <h3 className="font-semibold text-slate-100">{section.title}</h3>
-                  <p className="mt-1 text-sm leading-6 text-slate-400">{section.body}</p>
-                </section>
-              ))}
+            <div className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-7">
+              {context?.name && <p className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-cyan-300">Context: {context.name}</p>}
+              <aside className="mt-4 rounded-xl border border-cyan-800 bg-cyan-950/30 p-4 sm:p-5">
+                <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">Recommended</p>
+                <p className="mt-2 text-sm leading-6 text-cyan-100">{recommendation}</p>
+              </aside>
+              <div className="mt-5 grid gap-3 md:grid-cols-2">
+                {sections.map((section) => (
+                  <section key={section.id} className="rounded-xl border border-slate-800 bg-slate-900 p-4 sm:p-5">
+                    <h3 className="text-lg font-semibold text-slate-100">{section.title}</h3>
+                    <p className="mt-2 text-sm leading-6 text-slate-400">{section.body}</p>
+                  </section>
+                ))}
+              </div>
             </div>
-          </aside>
+          </main>
         </div>
       )}
     </>

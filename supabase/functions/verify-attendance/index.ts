@@ -144,13 +144,15 @@ Deno.serve(async (request) => {
     }
 
     const admin = createClient(supabaseUrl, serviceRoleKey)
+    if (typeof body.company_id === 'string') {
+      if (await isFreeTrialExpired(admin, body.company_id)) {
+        return jsonResponse({ error: 'Free Trial has expired. Upgrade required.', code: 'FREE_TRIAL_EXPIRED' }, 403, corsHeaders)
+      }
+    }
     const providerConfig = getFaceProviderConfig()
     if (body.action === 'capability') {
       if (typeof body.company_id !== 'string') {
         return jsonResponse({ error: 'A company ID is required' }, 400, corsHeaders)
-      }
-      if (await isFreeTrialExpired(admin, body.company_id)) {
-        return jsonResponse({ error: 'Free Trial expired. Upgrade to continue live attendance and face verification.', code: 'FREE_TRIAL_EXPIRED' }, 403, corsHeaders)
       }
       const { data: employee, error: employeeError } = await admin
         .from('employees')
@@ -171,9 +173,6 @@ Deno.serve(async (request) => {
     }
 
     const companyId = body.company_id
-    if (typeof companyId === 'string' && await isFreeTrialExpired(admin, companyId)) {
-      return jsonResponse({ error: 'Free Trial expired. Upgrade to continue live attendance and face verification.', code: 'FREE_TRIAL_EXPIRED' }, 403, corsHeaders)
-    }
     const attemptId = body.attempt_id
     const verificationId = body.verification_id
     const storagePath = body.storage_path

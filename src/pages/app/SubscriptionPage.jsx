@@ -129,14 +129,6 @@ export default function SubscriptionPage() {
   }, [loadData])
 
   async function startCheckout(plan) {
-    if (plan.code === 'FREE_TRIAL') {
-      setError('Free Trial is included automatically and cannot be purchased through Razorpay.')
-      return
-    }
-    if (plan.code === 'ENTERPRISE_CUSTOM' || plan.pricing_model === 'CUSTOM') {
-      setError('Enterprise plans require a custom quote.')
-      return
-    }
     setError('')
     setSuccess('')
     setCheckoutMessage('')
@@ -252,6 +244,12 @@ export default function SubscriptionPage() {
   const currentPlanPayment = payments.find((payment) =>
     payment.subscription_id === usage?.subscription_id && payment.status === 'PAID')
   const availablePlans = [...plans].sort((left, right) => {
+    const approvedOrder = ['FREE_TRIAL', 'STARTER_FIXED', 'GROWTH_PER_EMPLOYEE', 'ENTERPRISE_CUSTOM']
+    const leftOrder = approvedOrder.indexOf(left.code)
+    const rightOrder = approvedOrder.indexOf(right.code)
+    if (leftOrder !== -1 || rightOrder !== -1) {
+      return (leftOrder === -1 ? approvedOrder.length : leftOrder) - (rightOrder === -1 ? approvedOrder.length : rightOrder)
+    }
     const leftTotal = left.pricing_model === 'PER_EMPLOYEE'
       ? left.per_employee_price_minor * activeEmployeeCount
       : left.monthly_price_minor
@@ -410,7 +408,7 @@ export default function SubscriptionPage() {
           ) : plans.length === 0 ? (
             <p className="mt-4 text-sm text-slate-400">No active plans are available.</p>
           ) : (
-            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {availablePlans.map((plan) => (
                 <article key={plan.id} className={`flex flex-col rounded-2xl border p-5 shadow-lg shadow-black/10 ${currentPlan?.code === plan.code ? 'border-cyan-500 bg-cyan-950/20 ring-1 ring-cyan-500/30' : 'border-slate-700 bg-slate-950/30'}`}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -434,11 +432,7 @@ export default function SubscriptionPage() {
                     <dt className="text-slate-400">Billing duration</dt><dd className="text-right">One calendar month</dd>
                     <dt className="text-slate-400">Trial</dt><dd className="text-right">{plan.trial_days} days</dd>
                     <dt className="text-slate-400">Employee limit</dt>
-                    <dd className="text-right">
-                      {plan.code === 'ENTERPRISE_CUSTOM' ? '250+ employees'
-                        : plan.code === 'FREE_TRIAL' ? `Up to ${plan.employee_limit ?? 10} (cap)`
-                          : plan.employee_limit ? `Up to ${plan.employee_limit}` : 'Unlimited'}
-                    </dd>
+                    <dd className="text-right">{plan.code === 'FREE_TRIAL' && plan.employee_limit ? `${plan.employee_limit} employees (cap)` : plan.code === 'ENTERPRISE_CUSTOM' ? '250+ employees' : plan.employee_limit ? `Up to ${plan.employee_limit}` : 'Unlimited'}</dd>
                   </dl>
                   <div className="mt-4 border-t border-slate-800 pt-3">
                     <p className="text-sm font-semibold">Configured features</p>
@@ -447,14 +441,15 @@ export default function SubscriptionPage() {
                   </div>
                   {plan.code === 'ENTERPRISE_CUSTOM' || plan.pricing_model === 'CUSTOM' ? (
                     <a
-                      href="mailto:modernenterprises92@gmail.com?subject=Attendance%20Pro%20Enterprise%20-%20Custom%20Quote"
-                      className={`mt-auto block w-full rounded-lg px-3 py-2.5 text-center text-sm font-semibold ${currentPlan?.code === plan.code ? 'border border-cyan-700 text-cyan-300' : 'bg-cyan-500 text-slate-950'}`}
+                      href="tel:7021330886"
+                      className="mt-auto w-full rounded-lg bg-cyan-500 px-3 py-2.5 text-center text-sm font-semibold text-slate-950"
                     >
                       Contact Sales / Request Quote
+                      <span className="mt-1 block text-xs font-normal">Modern Enterprises · 7021330886</span>
                     </a>
                   ) : plan.code === 'FREE_TRIAL' ? (
-                    <button type="button" disabled className="mt-auto w-full rounded-lg border border-slate-700 px-3 py-2.5 text-sm font-semibold text-slate-500">
-                      Included trial · No checkout
+                    <button type="button" disabled className="mt-auto w-full rounded-lg border border-slate-700 px-3 py-2.5 text-sm font-semibold text-slate-400 opacity-70">
+                      Free Trial · No checkout
                     </button>
                   ) : (
                     <button

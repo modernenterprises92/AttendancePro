@@ -148,11 +148,13 @@ Deno.serve(async (request) => {
     if (typeof companyId !== 'string' || !uuidPattern.test(companyId)) {
       return jsonResponse({ error: 'A valid company ID is required' }, 400, corsHeaders)
     }
-    const admin = createClient(supabaseUrl, serviceRoleKey)
-    if (await isFreeTrialExpired(admin, companyId)) {
-      return jsonResponse({ error: 'Free Trial expired. Upgrade to continue face enrollment.', code: 'FREE_TRIAL_EXPIRED' }, 403, corsHeaders)
-    }
 
+    const admin = createClient(supabaseUrl, serviceRoleKey)
+    if (typeof body.company_id === 'string') {
+      if (await isFreeTrialExpired(admin, body.company_id)) {
+        return jsonResponse({ error: 'Free Trial has expired. Upgrade required.', code: 'FREE_TRIAL_EXPIRED' }, 403, corsHeaders)
+      }
+    }
     const providerConfig = getFaceProviderConfig()
     const retryDelete = body.action === 'retry_delete'
     const employeeId = body.employee_id

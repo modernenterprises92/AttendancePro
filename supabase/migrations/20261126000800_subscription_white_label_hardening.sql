@@ -49,8 +49,6 @@ insert into public.subscription_plans (
   per_employee_price_minor, employee_limit, trial_days, is_active, features
 )
 values
-  ('Platform Free Trial', 'FREE_TRIAL', 'FIXED', 0, 'INR', 0, 10, 14, true,
-   jsonb_build_object('attendance', true, 'leaves', true, 'payroll', false, 'white_label', false)),
   ('Starter', 'STARTER_FIXED', 'FIXED', 99900, 'INR', 0, 25, 0, true,
    jsonb_build_object('attendance', true, 'leaves', true, 'payroll', true, 'white_label', false)),
   ('Growth', 'GROWTH_PER_EMPLOYEE', 'PER_EMPLOYEE', 0, 'INR', 9900, 250, 0, true,
@@ -311,6 +309,59 @@ grant execute on function public.change_company_subscription(
 
 revoke all on function public.update_company_branding(uuid, text, text, text, text) from public, anon;
 grant execute on function public.update_company_branding(uuid, text, text, text, text) to authenticated;
+
+create or replace function public.is_free_trial_locked(p_company_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.subscriptions s
+    join public.subscription_plans p on p.id = s.plan_id
+    where s.company_id = p_company_id
+      and p.code = 'FREE_TRIAL'
+      and s.status in ('TRIAL', 'EXPIRED')
+      and (
+        (s.trial_end_at is not null and s.trial_end_at <= now())
+        or (s.trial_end_at is null and s.end_at is not null and s.end_at <= now())
+      )
+  );
+$$;
+
+revoke all on function public.is_free_trial_locked(uuid) from public, anon;
+grant execute on function public.is_free_trial_locked(uuid) to authenticated, service_role;
+
+create or replace function public.enforce_free_trial_soft_lock()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if public.is_free_trial_locked(new.company_id) then
+    raise exception 'FREE_TRIAL_EXPIRED: upgrade required';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists free_trial_employee_write_guard on public.employees;
+create trigger free_trial_employee_write_guard
+before insert or update of employment_status on public.employees
+for each row execute function public.enforce_free_trial_soft_lock();
+
+drop trigger if exists free_trial_qr_write_guard on public.qr_tokens;
+create trigger free_trial_qr_write_guard
+before insert or update on public.qr_tokens
+for each row execute function public.enforce_free_trial_soft_lock();
+
+drop trigger if exists free_trial_attendance_write_guard on public.attendance_records;
+create trigger free_trial_attendance_write_guard
+before insert or update on public.attendance_records
+for each row execute function public.enforce_free_trial_soft_lock();
 
 alter table public.subscriptions enable row level security;
 alter table public.payments enable row level security;

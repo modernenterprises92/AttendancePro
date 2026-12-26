@@ -108,7 +108,7 @@ Deno.serve(async (request) => {
     if (planError) throw planError
     if (!plan) return jsonResponse({ error: 'Subscription plan is not available' }, 404, cors.headers)
 
-    if (['FREE_TRIAL', 'ENTERPRISE_CUSTOM'].includes(plan.code)) {
+    if (!['STARTER_FIXED', 'GROWTH_PER_EMPLOYEE'].includes(plan.code)) {
       return jsonResponse({ error: 'This plan does not create a Razorpay checkout order' }, 400, cors.headers)
     }
 

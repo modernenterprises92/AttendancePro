@@ -106,9 +106,10 @@ function getQrStatus(record) {
   return record.status
 }
 
-function getQrPunchUrl(token) {
+function getQrPunchUrl(token, branchId = null) {
   const url = new URL('/qr-punch', window.location.origin)
   url.searchParams.set('qr', token)
+  if (branchId) url.searchParams.set('branch_id', branchId)
   return url.toString()
 }
 
@@ -363,7 +364,7 @@ export default function CompanyAttendanceQrManager() {
       window.setTimeout(() => qrPreviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
       return
     }
-    setError('The raw QR token is not recoverable from its stored hash. Use Rotate token to generate a replacement QR, then download or print it.')
+    setError('This QR is hash-only and cannot be downloaded. The raw token is not available in this session. Use Rotate token to generate a downloadable replacement QR.')
   }
 
   function openEditGps(record) {
@@ -547,17 +548,69 @@ export default function CompanyAttendanceQrManager() {
   }
 
   function downloadGeneratedQr() {
-    if (!qrCanvasRef.current) return
-    const link = document.createElement('a')
-    link.download = `${(generatedQr?.name || 'attendance-qr').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${getQrIdSuffix(generatedQr?.id)}.png`
-    link.href = qrCanvasRef.current.toDataURL('image/png')
-    link.click()
+    const qrSource = qrCanvasRef.current
+    if (!qrSource || !generatedQr?.token) {
+      setError('This QR is hash-only and cannot be downloaded. Use Rotate token to generate a downloadable replacement QR.')
+      return
+    }
+
+    const downloadBlob = (blob) => {
+      if (!blob) {
+        setError('Unable to convert the live QR into a PNG.')
+        return
+      }
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = `${(generatedQr?.name || 'attendance-qr').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${getQrIdSuffix(generatedQr?.id)}.png`
+      link.style.display = 'none'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
+    }
+
+    if (typeof SVGElement !== 'undefined' && qrSource instanceof SVGElement) {
+      const svg = new XMLSerializer().serializeToString(qrSource)
+      const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+      const image = new Image()
+      image.onload = () => {
+        const canvas = document.createElement('canvas')
+        canvas.width = image.width || 220
+        canvas.height = image.height || 220
+        const context = canvas.getContext('2d')
+        if (!context) {
+          URL.revokeObjectURL(svgUrl)
+          setError('Unable to convert the live QR into a PNG.')
+          return
+        }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height)
+        URL.revokeObjectURL(svgUrl)
+        canvas.toBlob(downloadBlob, 'image/png')
+      }
+      image.onerror = () => {
+        URL.revokeObjectURL(svgUrl)
+        setError('Unable to convert the live QR into a PNG.')
+      }
+      image.src = svgUrl
+      return
+    }
+    if (typeof qrSource.toBlob === 'function') {
+      qrSource.toBlob(downloadBlob, 'image/png')
+      return
+    }
+    if (typeof qrSource.toDataURL === 'function') {
+      const dataUrl = qrSource.toDataURL('image/png')
+      fetch(dataUrl).then((response) => response.blob()).then(downloadBlob).catch(() => setError('Unable to convert the live QR into a PNG.'))
+      return
+    }
+    setError('Unable to convert the live QR into a PNG.')
   }
 
   async function copyGeneratedQrLink() {
     if (!generatedQr?.token) return
     try {
-      await navigator.clipboard.writeText(getQrPunchUrl(generatedQr.token))
+      await navigator.clipboard.writeText(getQrPunchUrl(generatedQr.token, generatedQr.branchId))
       showToast('QR punch link copied.')
     } catch (copyError) {
       setError(copyError.message || 'Unable to copy the QR punch link.')
@@ -576,7 +629,7 @@ export default function CompanyAttendanceQrManager() {
     const siteName = generatedQr?.scope === 'SITE'
       ? (qrBranches.find((branch) => branch.id === generatedQr?.branchId)?.name || 'Assigned site')
       : 'All authorized company sites'
-    const punchUrl = getQrPunchUrl(generatedQr?.token || '')
+    const punchUrl = getQrPunchUrl(generatedQr?.token || '', generatedQr?.branchId)
     popup.document.write(`
       <!doctype html><html><head><title>${title}</title></head>
       <body style="font-family:Arial;text-align:center;padding:32px">
@@ -595,14 +648,6 @@ export default function CompanyAttendanceQrManager() {
     popup.print()
   }
 
-  function reprintQr(record) {
-    if (generatedQr?.id !== record.id || !generatedQr?.token || !qrCanvasRef.current) {
-      setError('The raw QR token is no longer available. Rotate token to create a printable replacement QR.')
-      return
-    }
-    printGeneratedQr()
-  }
-
   async function shareGeneratedQr() {
     if (!navigator.share || !qrCanvasRef.current) return
     const blob = await new Promise((resolve) => qrCanvasRef.current.toBlob(resolve, 'image/png'))
@@ -611,7 +656,7 @@ export default function CompanyAttendanceQrManager() {
     try {
       await navigator.share({
         title: generatedQr?.name || 'Attendance QR',
-        text: `${getQrPunchUrl(generatedQr.token)} · Attendance QR valid until ${generatedQr?.expiresAt ? new Date(generatedQr.expiresAt).toLocaleString() : ''}`,
+        text: `${getQrPunchUrl(generatedQr.token, generatedQr.branchId)} · Attendance QR valid until ${generatedQr?.expiresAt ? new Date(generatedQr.expiresAt).toLocaleString() : ''}`,
         files: [file],
       })
     } catch (shareError) {
@@ -797,7 +842,7 @@ export default function CompanyAttendanceQrManager() {
 
       {selectedQrPreview && (
         <div ref={qrPreviewRef} className="mt-5 flex flex-wrap items-start gap-5 rounded-xl p-3 ring-2 ring-cyan-400">
-          <div className="rounded-xl bg-white p-3"><QRCodeCanvas ref={qrCanvasRef} value={getQrPunchUrl(selectedQrPreview.token)} size={220} level="M" includeMargin /></div>
+          <div className="rounded-xl bg-white p-3"><QRCodeCanvas ref={qrCanvasRef} value={getQrPunchUrl(selectedQrPreview.token, selectedQrPreview.branchId)} size={220} level="M" includeMargin /></div>
           <div className="min-w-0 max-w-md">
             <p className="font-semibold">{selectedQrPreview.name}</p>
             <p className="mt-1 text-sm text-cyan-300">{selectedQrPreview.scope === 'SITE' ? 'SITE QR' : 'COMPANY QR'} · {selectedQrPreview.scope === 'SITE' ? qrBranches.find((branch) => branch.id === selectedQrPreview.branchId)?.name : 'All authorized company sites'}</p>
@@ -815,7 +860,7 @@ export default function CompanyAttendanceQrManager() {
               {selectedQrRecord && getQrStatus(selectedQrRecord) === 'ACTIVE' && <button type="button" onClick={() => revokeQr(selectedQrRecord.id)} className="rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300">Revoke</button>}
             </div>
             <p className="mt-3 text-xs text-slate-400">QR punch URL</p>
-            <a href={getQrPunchUrl(selectedQrPreview.token)} className="block break-all rounded bg-slate-950 p-2 text-xs text-cyan-300 underline">{getQrPunchUrl(selectedQrPreview.token)}</a>
+            <a href={getQrPunchUrl(selectedQrPreview.token, selectedQrPreview.branchId)} className="block break-all rounded bg-slate-950 p-2 text-xs text-cyan-300 underline">{getQrPunchUrl(selectedQrPreview.token, selectedQrPreview.branchId)}</a>
             <p className="mt-3 text-xs text-slate-400">Raw QR token</p>
             <code className="block break-all rounded bg-slate-950 p-2 text-xs text-slate-300">{selectedQrPreview.token}</code>
           </div>
@@ -825,7 +870,7 @@ export default function CompanyAttendanceQrManager() {
         <div aria-hidden="true" style={{ position: 'fixed', left: '-10000px', top: 0 }}>
           <QRCodeCanvas
             ref={qrCanvasRef}
-            value={getQrPunchUrl(generatedQr.token)}
+            value={getQrPunchUrl(generatedQr.token, generatedQr.branchId)}
             size={220}
             level="M"
             includeMargin
@@ -904,14 +949,9 @@ export default function CompanyAttendanceQrManager() {
                     label="? Guide"
                   />
                   <button type="button" onClick={() => openEditGps(record)} className="min-h-[40px] rounded-lg border border-cyan-700 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">Edit GPS</button>
-                  {status === 'ACTIVE' && generatedQr?.id === record.id && generatedQr?.token && (
+                  {status === 'ACTIVE' && (
                     <button type="button" onClick={() => openDownloadPrintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">
-                      Download / Print QR
-                    </button>
-                  )}
-                  {status === 'ACTIVE' && generatedQr?.id === record.id && generatedQr?.token && (
-                    <button type="button" onClick={() => reprintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">
-                      Reprint QR
+                      Download
                     </button>
                   )}
                   <button type="button" disabled={busy === `RENEW_${record.id}`} onClick={() => renewQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm text-cyan-300 disabled:opacity-50">{busy === `RENEW_${record.id}` ? 'Renewing...' : 'Renew in place'}</button>

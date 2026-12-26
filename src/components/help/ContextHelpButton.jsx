@@ -15,7 +15,7 @@ export default function ContextHelpButton({
   const entry = HELP_REGISTRY[registryKey]
   const sections = getHelpSections(registryKey, context)
   const recommendation = registryKey === 'qr-card'
-    ? 'First confirm whether the card needs reprinting or token rotation. If the raw token is unavailable, rotate and print a replacement instead of relying on a hash-only card.'
+    ? 'Confirm the card scope and whether the raw token is available in this session. Hash-only saved cards require token rotation before they can be downloaded.'
     : registryKey === 'org-attendance'
       ? 'Start with active attendance and QR policies, then verify kiosk access and module controls before changing employee workflows.'
       : registryKey === 'org-employees'

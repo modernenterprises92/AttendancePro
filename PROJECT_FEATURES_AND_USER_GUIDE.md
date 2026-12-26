@@ -111,6 +111,19 @@ QR ke liye company ka QR attendance aur Public Web QR switch, active employee, P
 
 **Multi-site example:** Bhandup, Chandak Unicorn aur Runawal Plaza par kaam karne wale employee ka ek hi record banayein. Base **Branch** Bhandup rakhein, teeno sites ke active geofences **Authorized sites** mein check karein, aur har site ke liye sahi branch-linked geofence/QR configure karein. Attendance record aur recent event mein matched check-in/check-out site dikhai degi. Kisi site ka geofence inactive ya employee ki authorized list se hata ho to wahan punch reject hoga.
 
+#### Sawal–Jawab: Ek hi building mein kai branches hon (same/overlapping GPS)
+
+**Sawal: Ek hi building mein 1st floor, 2nd floor, ya alag offices ke branches hain aur sabka GPS lagbhag same (5–15 meter ke andar) hai. To kaise kaam karega?**
+
+Ek hi building mein sirf GPS se branches distinguish nahi ho sakti; isliye attendance ko branch-specific QR se tag karna primary rule hona chahiye.
+
+- **Unique Branch QR (Primary Rule):** Har branch/floor ke liye alag QR ID aur unique token banayein, jaise `Branch A - Floor 1`, `Branch B - Floor 2`. Punch ke waqt attendance QR ke `qr_id` / `branch_id` se tag ho, sirf GPS se nahi.
+- **GPS Building Verification (Secondary Check):** Relevant branches ke liye coordinates building ke same/overlapping location par rakhein aur building-level geofence radius `30m–50m` use karein. GPS ka kaam building ke andar presence verify karna hai, exact floor/office branch identify karna nahi.
+- **Optional Strict Employee-to-Branch Lock:** Agar Branch A ka staff galti se Branch B ke QR par punch nahi karega, to `web-qr-punch` / `verify-attendance` mein employee aur scanned QR ka branch match enforce karein (`employee.branch_id === qr.branch_id`). Multi-branch roaming allowed ho to `employee.branch_id` ke saath `allowed_branch_ids` / Authorized Sites check karein; isse same-building authorized staff ko valid punch karne se block na karein.
+- **Company QR:** Agar koi QR company-wide applicable ho aur uska koi `branch_id` na ho, to authorized building/geofence checks employee assignment ke according chal sakte hain. Branch identity ke liye branch-specific QR ko primary rakhna recommended hai.
+
+**Practical rule:** Same building = ek/jaisa GPS/geofence; same building ke andar different branch = unique QR. Strict lock ON ho to employee assigned/authorized branch ka QR hi use kare; multi-branch access ON ho to overlapping GPS building check ke saath QR/allowed-branch authorization pass hona chahiye.
+
 ### 3. Field Attendance — Bina Employee App Login
 
 #### Mode A — Phone Camera + Web QR + 4-digit PIN

@@ -389,6 +389,9 @@ Deno.serve(async (request) => {
         p_qr_token: body.qr_token,
       })
       if (error) throw error
+      if (typeof body.branch_id === 'string' && body.branch_id && data?.branch_id !== body.branch_id) {
+        return jsonResponse({ available: false, error: 'QR_BRANCH_MISMATCH' }, 400, corsHeaders)
+      }
       return jsonResponse(
         (data && typeof data === 'object') ? data as Record<string, unknown> : { available: false },
         200,
@@ -409,6 +412,9 @@ Deno.serve(async (request) => {
         if (qrInfoError) throw qrInfoError
         if (!qrInfo?.available) {
           return jsonResponse({ error: qrInfo?.error || 'INVALID_QR' }, 400, corsHeaders)
+        }
+        if (typeof body.branch_id === 'string' && body.branch_id && qrInfo?.branch_id !== body.branch_id) {
+          return jsonResponse({ error: 'QR_BRANCH_MISMATCH' }, 400, corsHeaders)
         }
         const { data: resolvedEmployeeCode, error: employeeLookupError } = await admin.rpc(
           'resolve_web_qr_punch_employee_code',

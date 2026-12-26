@@ -112,6 +112,7 @@ export default function PublicQrPunchPage() {
   const { qrToken: pathQrToken = '' } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const qrToken = pathQrToken || searchParams.get('qr') || ''
+  const qrBranchId = searchParams.get('branch_id') || ''
   const videoRef = useRef(null)
   const streamRef = useRef(null)
   const [manualQrToken, setManualQrToken] = useState(qrToken)
@@ -133,7 +134,7 @@ export default function PublicQrPunchPage() {
 
   useEffect(() => {
     setManualQrToken(qrToken)
-  }, [qrToken])
+  }, [qrToken, qrBranchId])
 
   useEffect(() => {
     let active = true
@@ -143,7 +144,7 @@ export default function PublicQrPunchPage() {
       setError('')
       return () => { active = false }
     }
-    invokePunch({ action: 'info', qr_token: qrToken })
+    invokePunch({ action: 'info', qr_token: qrToken, branch_id: qrBranchId || undefined })
       .then((data) => {
         if (active) {
           setQrInfo(data?.available ? data : null)
@@ -234,6 +235,7 @@ export default function PublicQrPunchPage() {
         action: 'prepare',
         mode: 'web_pin',
         qr_token: qrToken,
+        branch_id: qrBranchId || undefined,
         employee_code: employeeCode.trim(),
         pin,
         latitude: location.latitude,

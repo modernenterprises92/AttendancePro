@@ -11,9 +11,19 @@ export const HELP_REGISTRY = {
     title: 'QR card guide',
     sections: [
       {
-        id: 'reprint',
-        title: 'Reprint',
-        body: 'Reprint a card only when the raw token is available in the current generated or rotated preview. Printed copies must match the stored token hash.',
+        id: 'edit-gps',
+        title: 'Edit GPS',
+        body: 'Update the QR card location name and coordinates. The building-level geofence remains the presence check; each site QR remains uniquely associated with its branch.',
+      },
+      {
+        id: 'download',
+        title: 'Download',
+        body: 'Download exports the live session QR when the raw token is available. A hash-only saved card cannot be reconstructed; rotate the token to generate a downloadable replacement.',
+      },
+      {
+        id: 'renew',
+        title: 'Renew in place',
+        body: 'Renew in place preserves the existing QR id and token hash; existing printed copies remain valid where the renewed validity and usage policy allows.',
       },
       {
         id: 'rotate',
@@ -36,14 +46,9 @@ export const HELP_REGISTRY = {
         body: 'Scan history shows attendance events recorded with this QR. It is an audit view and does not re-enable revoked or expired codes.',
       },
       {
-        id: 'download',
-        title: 'QR download',
-        body: 'Download / Print QR is available only during the raw-token preview window. If the raw token is no longer available, rotate to create a printable replacement.',
-      },
-      {
-        id: 'manage',
-        title: 'Manage',
-        body: 'Use the QR card actions to edit GPS, renew, rotate, revoke, archive, or review history. Keep one single Manage entry point in the surrounding interface.',
+        id: 'archive',
+        title: 'Delete / Archive',
+        body: 'Archive the QR card to remove it from active use according to the existing archive policy.',
       },
     ],
   },
@@ -78,7 +83,7 @@ export function getHelpSections(registryKey, context = {}) {
   if (!entry) return []
   if (registryKey !== 'qr-card') return entry.sections
 
-  const orderedIds = ['reprint', 'rotate', 'hash-only', 'revoke', 'history']
+  const orderedIds = ['edit-gps', 'download', 'renew', 'rotate', 'hash-only', 'history', 'archive', 'revoke']
   const byId = new Map(entry.sections.map((section) => [section.id, section]))
   const prioritized = orderedIds.map((id) => byId.get(id)).filter(Boolean)
   const remainder = entry.sections.filter((section) => !orderedIds.includes(section.id))

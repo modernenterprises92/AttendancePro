@@ -358,15 +358,6 @@ export default function CompanyAttendanceQrManager() {
     setBusy('')
   }
 
-  function openDownloadPrintQr(record) {
-    if (generatedQr?.id === record.id && generatedQr?.token) {
-      setSelectedQrId(record.id)
-      window.setTimeout(() => qrPreviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
-      return
-    }
-    setError('This QR is hash-only and cannot be downloaded. The raw token is not available in this session. Use Rotate token to generate a downloadable replacement QR.')
-  }
-
   function openEditGps(record) {
     setEditingGpsQr(record)
     setEditGpsName(record.location_name || '')
@@ -949,11 +940,6 @@ export default function CompanyAttendanceQrManager() {
                     label="? Guide"
                   />
                   <button type="button" onClick={() => openEditGps(record)} className="min-h-[40px] rounded-lg border border-cyan-700 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">Edit GPS</button>
-                  {status === 'ACTIVE' && (
-                    <button type="button" onClick={() => openDownloadPrintQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm font-semibold text-cyan-300">
-                      Download
-                    </button>
-                  )}
                   <button type="button" disabled={busy === `RENEW_${record.id}`} onClick={() => renewQr(record)} className="min-h-[40px] rounded-lg border border-cyan-800 px-3 py-2 text-xs sm:text-sm text-cyan-300 disabled:opacity-50">{busy === `RENEW_${record.id}` ? 'Renewing...' : 'Renew in place'}</button>
                   <button type="button" disabled={busy === `ROTATE_${record.id}`} onClick={() => rotateQr(record)} className="min-h-[40px] rounded-lg border border-amber-800 px-3 py-2 text-xs sm:text-sm text-amber-300 disabled:opacity-50">{busy === `ROTATE_${record.id}` ? 'Rotating...' : 'Rotate token'}</button>
                   <button type="button" disabled={busy === `ARCHIVE_${record.id}`} onClick={() => archiveQr(record)} className="min-h-[40px] rounded-lg border border-red-800 px-3 py-2 text-xs sm:text-sm text-red-300 disabled:opacity-50">{busy === `ARCHIVE_${record.id}` ? 'Archiving...' : 'Delete / Archive'}</button>

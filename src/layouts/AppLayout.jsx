@@ -31,25 +31,38 @@ export default function AppLayout() {
   const platformAdmin = isPlatformAdmin ?? isSuperAdmin
   const { theme, toggleTheme } = useTheme()
   const [usage, setUsage] = useState(null)
+  const [branding, setBranding] = useState(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [legalKey, setLegalKey] = useState(null)
   useEffect(() => {
     let active = true
-    async function loadUsage() {
+    async function loadWorkspaceSettings() {
       if (!activeCompanyId || !supabase || platformAdmin) {
         if (active) {
           setUsage(null)
+          setBranding(null)
         }
         return
       }
-      const { data, error } = await supabase.rpc('get_company_usage', { p_company_id: activeCompanyId })
+      const [usageResult, brandingResult] = await Promise.all([
+        supabase.rpc('get_company_usage', { p_company_id: activeCompanyId }),
+        supabase.from('company_settings')
+          .select('brand_name,logo_url,brand_color,login_tagline,white_label_enabled')
+          .eq('company_id', activeCompanyId)
+          .maybeSingle(),
+      ])
       if (active) {
-        setUsage(error ? null : data)
+        setUsage(usageResult.error ? null : usageResult.data)
+        setBranding(brandingResult.error ? null : brandingResult.data)
       }
     }
-    void loadUsage()
+    void loadWorkspaceSettings()
     return () => { active = false }
   }, [activeCompanyId, platformAdmin])
+  useEffect(() => {
+    if (!branding?.brand_color) return
+    document.documentElement.style.setProperty('--company-brand-color', branding.brand_color)
+  }, [branding?.brand_color])
   const planFeatures = usage?.current_plan?.features ?? {}
   const subscriptionAllowsModules = Boolean(usage?.subscription_status)
     && ['ACTIVE', 'TRIAL'].includes(usage.subscription_status)
@@ -179,7 +192,7 @@ export default function AppLayout() {
     <div onClickCapture={revealActionTarget} className="min-h-screen min-w-0 overflow-x-clip bg-slate-50 pb-[calc(6rem+env(safe-area-inset-bottom))] text-slate-900 dark:bg-slate-950 dark:text-slate-100 md:flex print:pb-0">
       <aside className="print-hidden hidden w-60 shrink-0 border-r border-slate-200 bg-white px-4 py-5 dark:border-slate-800 dark:bg-slate-900 md:flex md:flex-col">
         <Link to="/app">
-          <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-10 w-10" />
+          <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-10 w-10" brandName={branding?.brand_name} logoUrl={branding?.logo_url} subtitle={branding?.login_tagline} brandColor={branding?.brand_color} />
         </Link>
         <p className="mt-4 truncate rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-950 dark:text-slate-400" title={activeCompanyName}>
           {activeCompanyName}
@@ -244,7 +257,7 @@ export default function AppLayout() {
         <header className="print-hidden sticky top-0 z-30 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] dark:border-slate-800 dark:bg-slate-900 md:hidden">
           <div className="relative flex h-[52px] min-w-0 items-center gap-2 px-2">
             <Link to="/app" className="min-w-0 shrink overflow-hidden">
-              <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-8 w-8" className="gap-2" />
+              <BrandLogo tone={theme === 'light' ? 'dark' : 'light'} iconClassName="h-8 w-8" className="gap-2" brandName={branding?.brand_name} logoUrl={branding?.logo_url} subtitle={branding?.login_tagline} brandColor={branding?.brand_color} />
             </Link>
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
               <OfflineStatus compact />

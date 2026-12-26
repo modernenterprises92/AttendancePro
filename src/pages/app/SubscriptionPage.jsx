@@ -479,7 +479,7 @@ export default function SubscriptionPage() {
               <input name="loginTagline" defaultValue={settings?.login_tagline || ''} placeholder="Login tagline" className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
               {!whiteLabelEnabled && (
                 <p className="rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">
-                  White-label is not enabled by the active plan. Upgrade to enable branding.
+                  White-label is unavailable. Status: {usage?.subscription_status || 'None'}; plan: {currentPlan?.name || 'None'}; plan feature: {String(currentPlan?.features?.white_label ?? false)}. The subscription must be ACTIVE/TRIAL and the plan must include white_label=true.
                 </p>
               )}
               <button type="submit" disabled={!isCompanyAdmin || !whiteLabelEnabled} className="w-full rounded-lg bg-cyan-500 px-4 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">

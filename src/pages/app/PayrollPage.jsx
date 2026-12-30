@@ -568,6 +568,116 @@ export default function PayrollPage() {
     URL.revokeObjectURL(url)
   }
 
+  function downloadPayrollCsv() {
+    if (!selectedPeriod || records.length === 0) return
+    const period = periods.find((item) => item.id === selectedPeriod)
+    const fields = [
+      'Employee',
+      'Employee ID',
+      'Period Start',
+      'Period End',
+      'Period Status',
+      'Gross Pay',
+      'Deductions',
+      'Overtime',
+      'Advance Issued This Period',
+      'Advance Deduction',
+      'Opening Advance Balance',
+      'Remaining Advance Balance',
+      'Monthly Recovery Cap',
+      'Net Pay',
+    ]
+    const quoteCsv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
+    const balancesByEmployee = new Map(visibleAdvanceBalances.map((balance) => [balance.employee_id, balance]))
+    const lines = [
+      fields.map(quoteCsv).join(','),
+      ...records.map((record) => {
+        const snapshot = record.calculation_snapshot ?? {}
+        const balance = balancesByEmployee.get(record.employee_id)
+        return [
+          employeeName(record.employee_id),
+          record.employee_id,
+          period?.period_start ?? '',
+          period?.period_end ?? '',
+          getPeriodStatusLabel(period),
+          (record.gross_amount_minor / 100).toFixed(2),
+          (record.deductions_minor / 100).toFixed(2),
+          (record.overtime_amount_minor / 100).toFixed(2),
+          ((snapshot.advances_issued_this_period_minor ?? balance?.advances_issued_this_period_minor ?? 0) / 100).toFixed(2),
+          ((snapshot.salary_advance_deduction_minor ?? 0) / 100).toFixed(2),
+          ((snapshot.advance_opening_balance_minor ?? balance?.opening_balance_minor ?? 0) / 100).toFixed(2),
+          ((snapshot.advance_remaining_balance_minor ?? balance?.remaining_balance_minor ?? 0) / 100).toFixed(2),
+          balance?.monthly_recovery_cap_minor == null
+            ? ''
+            : (Number(balance.monthly_recovery_cap_minor) / 100).toFixed(2),
+          (record.net_amount_minor / 100).toFixed(2),
+        ].map(quoteCsv).join(',')
+      }),
+    ]
+    const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `payroll-records-${selectedPeriod}.csv`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  async function downloadPayrollPdf() {
+    if (!selectedPeriod || records.length === 0) return
+    const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable'),
+    ])
+    const period = periods.find((item) => item.id === selectedPeriod)
+    const balancesByEmployee = new Map(visibleAdvanceBalances.map((balance) => [balance.employee_id, balance]))
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' })
+    doc.setFontSize(16)
+    doc.text('Payroll Records', 14, 16)
+    doc.setFontSize(9)
+    doc.text(`Period: ${period?.period_start ?? ''} to ${period?.period_end ?? ''}`, 14, 23)
+    doc.text(`Status: ${getPeriodStatusLabel(period)}`, 14, 28)
+
+    autoTable(doc, {
+      startY: 34,
+      head: [[
+        'Employee',
+        'Gross',
+        'Deductions',
+        'Overtime',
+        'Advance issued',
+        'Advance deducted',
+        'Opening balance',
+        'Remaining balance',
+        'Monthly cap',
+        'Net pay',
+      ]],
+      body: records.map((record) => {
+        const snapshot = record.calculation_snapshot ?? {}
+        const balance = balancesByEmployee.get(record.employee_id)
+        return [
+          employeeName(record.employee_id),
+          formatMinorForPdf(record.gross_amount_minor),
+          formatMinorForPdf(record.deductions_minor),
+          formatMinorForPdf(record.overtime_amount_minor),
+          formatMinorForPdf(snapshot.advances_issued_this_period_minor ?? balance?.advances_issued_this_period_minor ?? 0),
+          formatMinorForPdf(snapshot.salary_advance_deduction_minor ?? 0),
+          formatMinorForPdf(snapshot.advance_opening_balance_minor ?? balance?.opening_balance_minor ?? 0),
+          formatMinorForPdf(snapshot.advance_remaining_balance_minor ?? balance?.remaining_balance_minor ?? 0),
+          balance?.monthly_recovery_cap_minor == null
+            ? 'No cap'
+            : formatMinorForPdf(Number(balance.monthly_recovery_cap_minor)),
+          formatMinorForPdf(record.net_amount_minor),
+        ]
+      }),
+      styles: { fontSize: 7, cellPadding: 2 },
+      headStyles: { fillColor: [30, 41, 59] },
+      margin: { left: 14, right: 14 },
+      theme: 'grid',
+    })
+    doc.save(`payroll-records-${selectedPeriod}.pdf`)
+  }
+
   const attendanceTotals = visibleAttendanceRows.reduce((totals, row) => {
     const status = String(row.status || '').toUpperCase()
     if (['PRESENT', 'EARLY_DEPARTURE'].includes(status)) totals.present += 1
@@ -652,8 +762,8 @@ export default function PayrollPage() {
   }
 
   return (
-    <main className="min-h-[100dvh] min-w-0 overflow-x-clip bg-slate-950 px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100 sm:px-6 lg:px-8">
-      <div className="mx-auto min-w-0 max-w-6xl xl:max-w-7xl">
+    <main className="min-h-[100dvh] min-w-0 overflow-x-clip bg-slate-950 px-3 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100 sm:px-6 lg:px-8">
+      <div className="mx-auto min-w-0 w-full max-w-7xl 2xl:max-w-[100rem]">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Payroll</p>
         <h1 className="mt-2 text-3xl font-bold">Payroll management</h1>
         <p className="mt-2 text-sm text-slate-400">Prepare payroll periods, manage salary records, and review advances and payslips.</p>
@@ -661,7 +771,7 @@ export default function PayrollPage() {
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {success && <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-[0.75fr_1.25fr]">
+        <div className="mt-6 grid min-w-0 gap-6 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]">
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <h2 className="text-xl font-semibold">Create payroll period</h2>
             <form onSubmit={createPeriod} className="mt-4 space-y-3">
@@ -768,23 +878,31 @@ export default function PayrollPage() {
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-semibold">Payroll records</h2>
-              <div className="inline-flex rounded-lg border border-slate-700 p-1" role="group" aria-label="Payroll period filter">
-                <button
-                  type="button"
-                  aria-pressed={periodFilter === 'ACTIVE'}
-                  onClick={() => setPeriodFilter('ACTIVE')}
-                  className={`min-h-10 rounded-md px-3 text-sm ${periodFilter === 'ACTIVE' ? 'bg-cyan-500 font-semibold text-slate-950' : 'text-slate-300'}`}
-                >
-                  Active
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={periodFilter === 'ARCHIVED'}
-                  onClick={() => setPeriodFilter('ARCHIVED')}
-                  className={`min-h-10 rounded-md px-3 text-sm ${periodFilter === 'ARCHIVED' ? 'bg-cyan-500 font-semibold text-slate-950' : 'text-slate-300'}`}
-                >
-                  Archived
-                </button>
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                {selectedPeriod && records.length > 0 && (
+                  <>
+                    <button type="button" onClick={downloadPayrollCsv} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm">Export CSV / Excel</button>
+                    <button type="button" onClick={downloadPayrollPdf} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm">Export PDF</button>
+                  </>
+                )}
+                <div className="inline-flex rounded-lg border border-slate-700 p-1" role="group" aria-label="Payroll period filter">
+                  <button
+                    type="button"
+                    aria-pressed={periodFilter === 'ACTIVE'}
+                    onClick={() => setPeriodFilter('ACTIVE')}
+                    className={`min-h-10 rounded-md px-3 text-sm ${periodFilter === 'ACTIVE' ? 'bg-cyan-500 font-semibold text-slate-950' : 'text-slate-300'}`}
+                  >
+                    Active
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={periodFilter === 'ARCHIVED'}
+                    onClick={() => setPeriodFilter('ARCHIVED')}
+                    className={`min-h-10 rounded-md px-3 text-sm ${periodFilter === 'ARCHIVED' ? 'bg-cyan-500 font-semibold text-slate-950' : 'text-slate-300'}`}
+                  >
+                    Archived
+                  </button>
+                </div>
               </div>
             </div>
             <div className="mt-4 space-y-3">
@@ -1064,8 +1182,8 @@ export default function PayrollPage() {
                   : 'Select a payroll period to view its records.'}
               </p>
             ) : (
-              <div className="mt-5 min-w-0 overflow-x-auto">
-                <table className="w-full text-left text-sm">
+              <div className="mt-5 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
+                <table className="w-full min-w-[980px] text-left text-sm">
                   <thead className="text-slate-400">
                     <tr><th className="p-2">Employee</th><th className="p-2">Gross</th><th className="p-2">Deductions</th><th className="p-2">Advance recovery</th><th className="p-2">Net</th><th className="p-2">Payslip</th><th className="p-2">Actions</th></tr>
                   </thead>

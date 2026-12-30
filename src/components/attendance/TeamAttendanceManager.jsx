@@ -32,6 +32,7 @@ export default function TeamAttendanceManager({
 }) {
   const [date, setDate] = useState(localDateValue)
   const [employees, setEmployees] = useState([])
+  const [branches, setBranches] = useState([])
   const [records, setRecords] = useState([])
   const [attendanceBreaks, setAttendanceBreaks] = useState([])
   const [siteVisits, setSiteVisits] = useState([])
@@ -45,6 +46,7 @@ export default function TeamAttendanceManager({
   const [savingControlsFor, setSavingControlsFor] = useState('')
   const [manualOpen, setManualOpen] = useState(false)
   const [manualEmployeeId, setManualEmployeeId] = useState('')
+  const [manualBranchId, setManualBranchId] = useState('')
   const [manualSearch, setManualSearch] = useState('')
   const [employeeSearch, setEmployeeSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
@@ -63,7 +65,7 @@ export default function TeamAttendanceManager({
 
     const employeeResult = await supabase
       .from('employees')
-      .select('id,employee_code,full_name,email,attendance_mode,attendance_face_verification_required,gps_attendance_required,geofence_required,assigned_geofence_id,assigned_geofence_ids,face_enrollment_allowed')
+      .select('id,employee_code,full_name,email,branch_id,attendance_mode,attendance_face_verification_required,gps_attendance_required,geofence_required,assigned_geofence_id,assigned_geofence_ids,face_enrollment_allowed')
       .eq('company_id', companyId)
       .eq('employment_status', 'ACTIVE')
       .order('full_name')
@@ -79,6 +81,14 @@ export default function TeamAttendanceManager({
     }
 
     const employeeRows = employeeResult.data ?? []
+    const branchResult = await supabase
+      .from('company_branches')
+      .select('id,name,is_active')
+      .eq('company_id', companyId)
+      .eq('is_active', true)
+      .order('name')
+    if (branchResult.error) setError(branchResult.error.message)
+    setBranches(branchResult.data ?? [])
     const assignedGeofenceIds = [...new Set(employeeRows.flatMap((employee) => (
       Array.isArray(employee.assigned_geofence_ids) && employee.assigned_geofence_ids.length
         ? employee.assigned_geofence_ids
@@ -258,7 +268,9 @@ export default function TeamAttendanceManager({
   }
 
   function openManualForm(employeeId = '') {
+    const employee = employees.find((item) => item.id === employeeId)
     setManualEmployeeId(employeeId)
+    setManualBranchId(employee?.branch_id ?? '')
     setManualSearch('')
     setManualForm({
       punchType: 'both',
@@ -292,6 +304,7 @@ export default function TeamAttendanceManager({
       p_check_in_time: manualForm.punchType === 'check_out' ? null : manualForm.checkIn || null,
       p_check_out_time: manualForm.punchType === 'check_in' ? null : manualForm.checkOut || null,
       p_reason: manualForm.reason.trim(),
+      p_site_id: manualBranchId || null,
     })
 
     if (manualError) {
@@ -897,7 +910,12 @@ export default function TeamAttendanceManager({
               <select
                 required
                 value={manualEmployeeId}
-                onChange={(event) => setManualEmployeeId(event.target.value)}
+                onChange={(event) => {
+                  const employeeId = event.target.value
+                  const employee = employees.find((item) => item.id === employeeId)
+                  setManualEmployeeId(employeeId)
+                  setManualBranchId(employee?.branch_id ?? '')
+                }}
                 className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
               >
                 <option value="">Select employee</option>
@@ -909,6 +927,20 @@ export default function TeamAttendanceManager({
                       {employee.full_name} · {employee.employee_code}
                     </option>
                   ))}
+              </select>
+            </label>
+            <label className="text-sm">
+              Branch
+              <select
+                required
+                value={manualBranchId}
+                onChange={(event) => setManualBranchId(event.target.value)}
+                className="mt-1 block w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
+              >
+                <option value="">Select branch</option>
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>{branch.name}</option>
+                ))}
               </select>
             </label>
             <label className="text-sm">

@@ -43,6 +43,13 @@ export default function PayrollPage() {
   const [employees, setEmployees] = useState([])
   const [salaryStructures, setSalaryStructures] = useState([])
   const [salaryAdvances, setSalaryAdvances] = useState([])
+  const [branches, setBranches] = useState([])
+  const [salaryAdvanceFilters, setSalaryAdvanceFilters] = useState({
+    from: '',
+    to: '',
+    employeeId: 'ALL',
+    branchId: 'ALL',
+  })
   const [advanceBalances, setAdvanceBalances] = useState([])
   const [advanceBalancesPeriodId, setAdvanceBalancesPeriodId] = useState('')
   const [advanceBalanceError, setAdvanceBalanceError] = useState('')
@@ -115,20 +122,23 @@ export default function PayrollPage() {
       setEmployees([])
       setSalaryStructures([])
       setSalaryAdvances([])
+      setBranches([])
       return
     }
     setError('')
-    const [periodResult, employeeResult, salaryResult, advanceResult] = await Promise.all([
+    const [periodResult, employeeResult, salaryResult, advanceResult, branchResult] = await Promise.all([
       supabase.from('payroll_periods').select('id,period_start,period_end,status,locked_at,locked_by,unlocked_by,unlocked_at,unlock_reason,is_archived,archived_by,archived_at,archive_reason').eq('company_id', companyId).order('period_start', { ascending: false }),
-      supabase.from('employees').select('id,employee_code,full_name,email,employment_status').eq('company_id', companyId).order('full_name'),
+      supabase.from('employees').select('id,employee_code,full_name,email,employment_status,branch_id').eq('company_id', companyId).order('full_name'),
       supabase.from('salary_structures').select('id,employee_id,base_amount_minor,effective_from,effective_to,is_locked').eq('company_id', companyId).order('effective_from', { ascending: false }),
       supabase.from('salary_advances').select('id,employee_id,amount_minor,paid_on,payment_reference,reason,created_at,salary_advance_applications(amount_minor)').eq('company_id', companyId).order('paid_on', { ascending: false }).limit(50),
+      supabase.from('company_branches').select('id,name,is_active').eq('company_id', companyId).order('name'),
     ])
     setPeriods(periodResult.data ?? [])
     setEmployees(employeeResult.data ?? [])
     setSalaryStructures(salaryResult.data ?? [])
     setSalaryAdvances(advanceResult.data ?? [])
-    const readErrors = [periodResult.error, employeeResult.error, salaryResult.error, advanceResult.error].filter(Boolean)
+    setBranches(branchResult.data ?? [])
+    const readErrors = [periodResult.error, employeeResult.error, salaryResult.error, advanceResult.error, branchResult.error].filter(Boolean)
     if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
   }, [companyId])
 
@@ -613,6 +623,89 @@ export default function PayrollPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
+  async function downloadSalaryAdvancesCsv() {
+    if (!companyId) return
+    setError('')
+    setSuccess('')
+
+    let query = supabase
+      .from('salary_advances')
+      .select('id,employee_id,amount_minor,paid_on,payment_reference,reason')
+      .eq('company_id', companyId)
+      .order('paid_on', { ascending: false })
+      .order('created_at', { ascending: false })
+
+    if (salaryAdvanceFilters.from) query = query.gte('paid_on', salaryAdvanceFilters.from)
+    if (salaryAdvanceFilters.to) query = query.lte('paid_on', salaryAdvanceFilters.to)
+
+    let employeeIds = employees.map((employee) => employee.id)
+    if (salaryAdvanceFilters.employeeId !== 'ALL') {
+      employeeIds = employeeIds.filter((employeeId) => employeeId === salaryAdvanceFilters.employeeId)
+    }
+    if (salaryAdvanceFilters.branchId !== 'ALL') {
+      employeeIds = employeeIds.filter((employeeId) => (
+        employees.find((employee) => employee.id === employeeId)?.branch_id
+        === salaryAdvanceFilters.branchId
+      ))
+    }
+    if (employeeIds.length === 0) {
+      setError('No employees match the selected salary advance filters.')
+      return
+    }
+    query = query.in('employee_id', employeeIds)
+
+    const { data, error: exportError } = await query
+    if (exportError) {
+      setError(exportError.message)
+      return
+    }
+    const advances = data ?? []
+    if (advances.length === 0) {
+      setSuccess('No salary advance records match the selected filters.')
+      return
+    }
+
+    const fields = [
+      'Date',
+      'Staff Name',
+      'Status',
+      'Site / Location',
+      'Advance / Cash',
+      'Traveling (₹)',
+      'Bill No',
+      'Remark',
+    ]
+    const quoteCsv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
+    const lines = [
+      fields.map(quoteCsv).join(','),
+      ...advances.map((advance) => {
+        const employee = employees.find((item) => item.id === advance.employee_id)
+        const branch = branches.find((item) => item.id === employee?.branch_id)
+        const reason = advance.reason?.trim() ?? ''
+        return [
+          advance.paid_on,
+          employee?.full_name ?? 'Employee',
+          'ADVANCE',
+          branch?.name ?? '',
+          (Number(advance.amount_minor || 0) / 100).toFixed(2),
+          '0.00',
+          advance.payment_reference ?? '',
+          `${reason}${reason ? ' | ' : ''}SyncID:${advance.id}`,
+        ].map(quoteCsv).join(',')
+      }),
+    ]
+    const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `salary-advances-${salaryAdvanceFilters.from || 'all'}-to-${salaryAdvanceFilters.to || 'all'}.csv`
+    link.rel = 'noopener'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
   async function downloadPayrollPdf() {
     if (!selectedPeriod || records.length === 0) return
     const [{ jsPDF }, { default: autoTable }] = await Promise.all([
@@ -822,6 +915,64 @@ export default function PayrollPage() {
                 {isSavingAdvance ? 'Recording advance...' : 'Record advance'}
               </button>
             </form>
+            <div className="mt-5 min-w-0 max-w-full border-t border-slate-800 pt-4">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold">Salary advance export</h3>
+                <button
+                  type="button"
+                  onClick={downloadSalaryAdvancesCsv}
+                  className="min-h-10 shrink-0 whitespace-nowrap rounded-lg border border-cyan-800 px-3 py-2 text-sm font-semibold text-cyan-300"
+                >
+                  Export Salary Advances CSV
+                </button>
+              </div>
+              <div className="mt-3 grid min-w-0 max-w-full gap-2 sm:grid-cols-2">
+                <label className="min-w-0 text-xs text-slate-400">
+                  From
+                  <input
+                    type="date"
+                    value={salaryAdvanceFilters.from}
+                    onChange={(event) => setSalaryAdvanceFilters((filters) => ({ ...filters, from: event.target.value }))}
+                    className="mt-1 w-full min-w-0 rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm"
+                  />
+                </label>
+                <label className="min-w-0 text-xs text-slate-400">
+                  To
+                  <input
+                    type="date"
+                    value={salaryAdvanceFilters.to}
+                    onChange={(event) => setSalaryAdvanceFilters((filters) => ({ ...filters, to: event.target.value }))}
+                    className="mt-1 w-full min-w-0 rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm"
+                  />
+                </label>
+                <label className="min-w-0 text-xs text-slate-400">
+                  Employee
+                  <select
+                    value={salaryAdvanceFilters.employeeId}
+                    onChange={(event) => setSalaryAdvanceFilters((filters) => ({ ...filters, employeeId: event.target.value }))}
+                    className="mt-1 w-full min-w-0 rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm"
+                  >
+                    <option value="ALL">All employees</option>
+                    {employees.map((employee) => (
+                      <option key={employee.id} value={employee.id}>{employee.full_name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="min-w-0 text-xs text-slate-400">
+                  Branch
+                  <select
+                    value={salaryAdvanceFilters.branchId}
+                    onChange={(event) => setSalaryAdvanceFilters((filters) => ({ ...filters, branchId: event.target.value }))}
+                    className="mt-1 w-full min-w-0 rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm"
+                  >
+                    <option value="ALL">All branches</option>
+                    {branches.map((branch) => (
+                      <option key={branch.id} value={branch.id}>{branch.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </div>
             {salaryAdvances.length > 0 && (
               <div className="mt-5 space-y-2 border-t border-slate-800 pt-4">
                 <h3 className="text-sm font-semibold">Recent salary advances</h3>

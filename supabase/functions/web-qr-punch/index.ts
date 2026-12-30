@@ -349,6 +349,88 @@ async function getAuthenticatedUser(request: Request, supabaseUrl: string, anonK
   return error ? null : data.user
 }
 
+async function isFreeTrialExpired(admin: ReturnType<typeof createClient>, companyId: string) {
+  const { data, error } = await admin.rpc('is_free_trial_locked', { p_company_id: companyId })
+  if (error) throw error
+  return data === true
+}
+
+async function triggerGoogleSheetsSync(
+  admin: ReturnType<typeof createClient>,
+  attemptId: string,
+  overrides: Record<string, unknown>,
+) {
+  const { data: attempt, error: attemptError } = await admin
+    .from('attendance_attempts')
+    .select('id,company_id,employee_id')
+    .eq('id', attemptId)
+    .maybeSingle()
+  if (attemptError || !attempt) return
+
+  if (await isFreeTrialExpired(admin, attempt.company_id)) return
+
+  const [{ data: employee }, { data: event }] = await Promise.all([
+    admin
+      .from('employees')
+      .select('id,full_name')
+      .eq('id', attempt.employee_id)
+      .eq('company_id', attempt.company_id)
+      .maybeSingle(),
+    admin
+      .from('attendance_events')
+      .select('attendance_record_id,occurred_at')
+      .eq('company_id', attempt.company_id)
+      .eq('attendance_attempt_id', attempt.id)
+      .maybeSingle(),
+  ])
+  if (!event?.attendance_record_id) return
+  const { data: record } = await admin
+    .from('attendance_records')
+    .select('id,company_id,employee_id,attendance_date,status,check_in_at,check_out_at')
+    .eq('id', event.attendance_record_id)
+    .eq('employee_id', attempt.employee_id)
+    .eq('company_id', attempt.company_id)
+    .maybeSingle()
+  if (!record) return
+
+  const billNo = typeof overrides.billNo === 'string'
+    ? overrides.billNo
+    : typeof overrides.bill_no === 'string'
+      ? overrides.bill_no
+      : ''
+  await admin.functions.invoke('sync-to-sheets', {
+    body: {
+      defaultBillNo: billNo,
+      records: [{
+        punchId: record.id,
+        companyId: record.company_id,
+        date: record.attendance_date,
+        staffName: employee?.full_name ?? '',
+        status: record.status,
+        site: typeof overrides.site === 'string' ? overrides.site : '',
+        checkIn: record.check_in_at,
+        checkOut: record.check_out_at,
+        advance: overrides.advance ?? 0,
+        traveling: overrides.traveling ?? false,
+        billNo,
+      }],
+    },
+  })
+}
+
+function scheduleGoogleSheetsSync(
+  admin: ReturnType<typeof createClient>,
+  attemptId: string,
+  overrides: Record<string, unknown>,
+) {
+  const syncPromise = triggerGoogleSheetsSync(admin, attemptId, overrides).catch((error) => {
+    console.error('Google Sheets attendance sync failed:', error instanceof Error ? error.message : 'Unknown error')
+  })
+  const edgeRuntime = (globalThis as { EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void } }).EdgeRuntime
+  if (edgeRuntime) edgeRuntime.waitUntil(syncPromise)
+  else void syncPromise
+}
+
 Deno.serve(async (request) => {
   const allowedOrigins = getAllowedOrigins()
   const corsHeaders = getCorsHeaders(request, allowedOrigins)
@@ -490,6 +572,12 @@ Deno.serve(async (request) => {
           error: mode === 'web_pin' ? normalizeWebQrError(finalizeMessage) : finalizeMessage,
         }, 409, corsHeaders)
       }
+      scheduleGoogleSheetsSync(admin, result.attempt_id as string, {
+        site: finalized.data?.site_name ?? result.site_name,
+        advance: body.advance,
+        traveling: body.traveling,
+        billNo: body.billNo ?? body.bill_no,
+      })
       return jsonResponse(finalized.data, 200, corsHeaders)
     }
 
@@ -500,7 +588,7 @@ Deno.serve(async (request) => {
       }
       const { data: attempt, error: attemptError } = await admin
         .from('attendance_attempts')
-        .select('id,company_id,employee_id,user_id,state,expires_at,source,actor_user_id,event_type,idempotency_key')
+        .select('id,company_id,employee_id,user_id,state,expires_at,source,actor_user_id,event_type,idempotency_key,site_name')
         .eq('id', attemptId)
         .maybeSingle()
       if (attemptError) throw attemptError
@@ -522,6 +610,14 @@ Deno.serve(async (request) => {
           p_attempt_id: attempt.id,
         })
         if (finalized.error) throw finalized.error
+        if (finalized.data?.ok) {
+          scheduleGoogleSheetsSync(admin, attempt.id, {
+            site: finalized.data?.site_name ?? attempt.site_name,
+            advance: body.advance,
+            traveling: body.traveling,
+            billNo: body.billNo ?? body.bill_no,
+          })
+        }
         return jsonResponse(finalized.data as Record<string, unknown>, 200, corsHeaders)
       }
       if (attempt.state !== 'STARTED') {
@@ -717,6 +813,12 @@ Deno.serve(async (request) => {
           error: finalized?.error || 'The attendance punch could not be finalized.',
         }, 409, corsHeaders)
       }
+      scheduleGoogleSheetsSync(admin, attempt.id, {
+        site: finalized?.site_name ?? attempt.site_name,
+        advance: body.advance,
+        traveling: body.traveling,
+        billNo: body.billNo ?? body.bill_no,
+      })
       return jsonResponse(finalized as Record<string, unknown>, 200, corsHeaders)
     }
 

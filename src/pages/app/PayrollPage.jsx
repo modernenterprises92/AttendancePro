@@ -572,20 +572,10 @@ export default function PayrollPage() {
     if (!selectedPeriod || records.length === 0) return
     const period = periods.find((item) => item.id === selectedPeriod)
     const fields = [
-      'Employee',
-      'Employee ID',
-      'Period Start',
-      'Period End',
-      'Period Status',
-      'Gross Pay',
-      'Deductions',
-      'Overtime',
-      'Advance Issued This Period',
-      'Advance Deduction',
-      'Opening Advance Balance',
-      'Remaining Advance Balance',
-      'Monthly Recovery Cap',
-      'Net Pay',
+      'Employee', 'Employee ID', 'Period Start', 'Period End', 'Period Status',
+      'Gross Pay', 'Deductions', 'Overtime', 'Advance Issued This Period',
+      'Advance Deduction', 'Opening Advance Balance', 'Remaining Advance Balance',
+      'Monthly Recovery Cap', 'Net Pay',
     ]
     const quoteCsv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
     const balancesByEmployee = new Map(visibleAdvanceBalances.map((balance) => [balance.employee_id, balance]))
@@ -641,16 +631,8 @@ export default function PayrollPage() {
     autoTable(doc, {
       startY: 34,
       head: [[
-        'Employee',
-        'Gross',
-        'Deductions',
-        'Overtime',
-        'Advance issued',
-        'Advance deducted',
-        'Opening balance',
-        'Remaining balance',
-        'Monthly cap',
-        'Net pay',
+        'Employee', 'Gross', 'Deductions', 'Overtime', 'Advance issued',
+        'Advance deducted', 'Opening balance', 'Remaining balance', 'Monthly cap', 'Net pay',
       ]],
       body: records.map((record) => {
         const snapshot = record.calculation_snapshot ?? {}

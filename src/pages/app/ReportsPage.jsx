@@ -339,7 +339,9 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
       ...numericColumns.map(([key]) => key === 'overtime_minutes'
         ? (Number(row[key] || 0) / 60).toFixed(2)
         : moneyMetricKeys.includes(key)
-          ? formatCsvMoneyMinor(row[key])
+          ? report.detailRows.length
+            ? ''
+            : formatCsvMoneyMinor(row[key])
           : row[key] ?? 0),
     ])
   }

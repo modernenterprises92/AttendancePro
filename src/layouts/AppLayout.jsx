@@ -253,7 +253,7 @@ export default function AppLayout() {
           </div>
         </div>
       </aside>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 max-w-full flex-1">
         <header className="print-hidden sticky top-0 z-30 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] dark:border-slate-800 dark:bg-slate-900 md:hidden">
           <div className="relative flex h-[52px] min-w-0 items-center gap-2 px-2">
             <Link to="/app" className="min-w-0 shrink overflow-hidden">

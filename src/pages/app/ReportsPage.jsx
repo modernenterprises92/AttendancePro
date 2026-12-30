@@ -186,6 +186,10 @@ function toCsvCell(value) {
   return `"${text.replaceAll('"', '""')}"`
 }
 
+function formatCsvMoneyMinor(value) {
+  return (Number(value || 0) / 100).toFixed(2)
+}
+
 function totalRowFor(reportRows, totals, periodLabel) {
   return {
     employee_name: 'TOTAL',
@@ -271,7 +275,14 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     ['Attendance data through', report.dataThroughDate],
     ['Generated', `${generatedAt} (${companyTimezone})`],
     ...(report.detailRows.length
-      ? [['Payroll columns', 'Period totals; blank on individual daily detail rows']]
+      ? [
+        ['Payroll columns', 'Period totals are shown below'],
+        ['Gross Salary', formatCsvMoneyMinor(totals.gross_salary_minor)],
+        ['Advance Issued', formatCsvMoneyMinor(totals.advance_taken_minor)],
+        ['Advance Deducted', formatCsvMoneyMinor(totals.advance_deducted_minor)],
+        ['Net Payable', formatCsvMoneyMinor(totals.net_payable_minor)],
+        ['Closing Advance Balance', formatCsvMoneyMinor(totals.closing_advance_balance_minor)],
+      ]
       : []),
     [],
     [
@@ -327,10 +338,8 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
       report.detailRows.length ? '' : getGrossSalaryNote(row),
       ...numericColumns.map(([key]) => key === 'overtime_minutes'
         ? (Number(row[key] || 0) / 60).toFixed(2)
-        : moneyMetricKeys.includes(key) && report.detailRows.length
-          ? ''
-          : moneyMetricKeys.includes(key)
-          ? formatReportMoney(Number(row[key] || 0))
+        : moneyMetricKeys.includes(key)
+          ? formatCsvMoneyMinor(row[key])
           : row[key] ?? 0),
     ])
   }
@@ -350,10 +359,16 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     '',
     '',
     '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
     ...numericColumns.map(([key]) => key === 'overtime_minutes'
       ? (Number(total[key] || 0) / 60).toFixed(2)
       : moneyMetricKeys.includes(key)
-        ? formatReportMoney(Number(total[key] || 0))
+        ? formatCsvMoneyMinor(total[key])
         : total[key] ?? 0),
   ])
   return `\uFEFF${lines.map((line) => line.map(toCsvCell).join(',')).join('\r\n')}`
@@ -862,6 +877,11 @@ export default function ReportsPage() {
           'Site visit timeline',
           'Visit note',
           'Sync',
+          'Gross salary',
+          'Advance issued',
+          'Advance deducted',
+          'Net payable',
+          'Closing advance balance',
         ]
         const workedMinutes = report.detailRows.reduce(
           (sum, row) => sum + Number(row.working_minutes || 0),
@@ -892,11 +912,20 @@ export default function ReportsPage() {
             getSiteVisitTimelineText(siteVisits, companyTimezone),
             row.visit_note || '—',
             row.pending_sync ? 'Pending' : 'Synced',
+            formatReportMoney(report.selectedEmployee?.gross_salary_minor),
+            formatReportMoney(report.selectedEmployee?.advance_taken_minor),
+            formatReportMoney(report.selectedEmployee?.advance_deducted_minor),
+            formatReportMoney(report.selectedEmployee?.net_payable_minor),
+            formatReportMoney(report.selectedEmployee?.closing_advance_balance_minor),
           ]
         })
         totalRowIndex = detailRows.length
         detailRows.push([
           'TOTAL',
+          '',
+          '',
+          '',
+          '',
           '',
           '',
           String(totals.late_minutes),
@@ -912,10 +941,11 @@ export default function ReportsPage() {
           '',
           '',
           '',
-          '',
-          '',
-          '',
-          '',
+          formatReportMoney(totals.gross_salary_minor),
+          formatReportMoney(totals.advance_taken_minor),
+          formatReportMoney(totals.advance_deducted_minor),
+          formatReportMoney(totals.net_payable_minor),
+          formatReportMoney(totals.closing_advance_balance_minor),
         ])
         tableHead = [detailHeaders]
         tableBody = detailRows
@@ -940,6 +970,11 @@ export default function ReportsPage() {
           17: { cellWidth: 35 },
           18: { cellWidth: 30 },
           19: { cellWidth: 10 },
+          20: { cellWidth: 16, halign: 'right' },
+          21: { cellWidth: 16, halign: 'right' },
+          22: { cellWidth: 16, halign: 'right' },
+          23: { cellWidth: 16, halign: 'right' },
+          24: { cellWidth: 18, halign: 'right' },
         }
       }
 

@@ -744,8 +744,8 @@ export default function PayrollPage() {
   }
 
   return (
-    <main className="min-h-[100dvh] min-w-0 overflow-x-clip bg-slate-950 px-3 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100 sm:px-6 lg:px-8">
-      <div className="mx-auto min-w-0 w-full max-w-7xl 2xl:max-w-[100rem]">
+    <main className="min-h-[100dvh] min-w-0 max-w-full overflow-x-hidden bg-slate-950 px-3 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100 sm:px-6 lg:px-8">
+      <div className="mx-auto min-w-0 max-w-full w-full max-w-7xl 2xl:max-w-[100rem]">
         <p className="text-sm font-semibold uppercase tracking-widest text-cyan-400">Payroll</p>
         <h1 className="mt-2 text-3xl font-bold">Payroll management</h1>
         <p className="mt-2 text-sm text-slate-400">Prepare payroll periods, manage salary records, and review advances and payslips.</p>
@@ -753,8 +753,8 @@ export default function PayrollPage() {
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
         {success && <div role="status" className="mt-5 rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">{success}</div>}
 
-        <div className="mt-6 grid min-w-0 gap-6 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]">
-          <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+        <div className="mt-6 grid min-w-0 max-w-full gap-6 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]">
+          <section className="min-w-0 max-w-full rounded-xl border border-slate-800 bg-slate-900 p-5">
             <h2 className="text-xl font-semibold">Create payroll period</h2>
             <form onSubmit={createPeriod} className="mt-4 space-y-3">
               <input name="periodStart" type="date" required className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5" />
@@ -857,7 +857,7 @@ export default function PayrollPage() {
             )}
           </section>
 
-          <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+          <section className="min-w-0 max-w-full rounded-xl border border-slate-800 bg-slate-900 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-semibold">Payroll records</h2>
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
@@ -921,14 +921,14 @@ export default function PayrollPage() {
                   <div className="mt-3 flex flex-wrap gap-2">
                     {!period.is_archived && period.status === 'DRAFT' && (
                       <>
-                        <button type="button" onClick={() => calculate(period.id)} className="min-h-10 rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300">Edit / Recalculate</button>
+                        <button type="button" onClick={() => calculate(period.id)} className="min-h-10 shrink-0 whitespace-nowrap rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300">Edit / Recalculate</button>
                         <button type="button" onClick={() => lockPeriod(period.id)} className="min-h-10 rounded-lg border border-emerald-800 px-3 py-2 text-sm text-emerald-300">Lock</button>
                         <button type="button" onClick={() => deleteDraftPeriod(period)} className="min-h-10 rounded-lg border border-red-800 px-3 py-2 text-sm text-red-300">Delete Draft</button>
                       </>
                     )}
                     {!period.is_archived && period.status === 'UNLOCKED' && (
                       <>
-                        <button type="button" onClick={() => calculate(period.id)} className="min-h-10 rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300">Edit / Recalculate</button>
+                        <button type="button" onClick={() => calculate(period.id)} className="min-h-10 shrink-0 whitespace-nowrap rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300">Edit / Recalculate</button>
                         <button type="button" onClick={() => lockPeriod(period.id)} className="min-h-10 rounded-lg border border-emerald-800 px-3 py-2 text-sm text-emerald-300">Re-Lock</button>
                         <button type="button" onClick={() => setAuditPeriod(period)} className="min-h-10 rounded-lg border border-slate-700 px-3 py-2 text-sm">View Audit Note</button>
                       </>
@@ -1164,66 +1164,116 @@ export default function PayrollPage() {
                   : 'Select a payroll period to view its records.'}
               </p>
             ) : (
-              <div className="mt-5 min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
-                <table className="w-full min-w-[980px] text-left text-sm">
-                  <thead className="text-slate-400">
-                    <tr><th className="p-2">Employee</th><th className="p-2">Gross</th><th className="p-2">Deductions</th><th className="p-2">Advance recovery</th><th className="p-2">Net</th><th className="p-2">Payslip</th><th className="p-2">Actions</th></tr>
-                  </thead>
-                  <tbody>
-                    {records.map((record) => (
-                      <tr key={record.id} className="border-t border-slate-800">
-                        <td className="p-2">{employeeName(record.employee_id)}</td>
-                        <td className="p-2">{formatMinor(record.gross_amount_minor)}</td>
-                        <td className="p-2">{formatMinor(record.deductions_minor)}</td>
-                        <td className="p-2">{formatMinor(record.calculation_snapshot?.salary_advance_deduction_minor ?? 0)}</td>
-                        <td className="p-2 font-semibold">{formatMinor(record.net_amount_minor)}</td>
-                        <td className="p-2">
-                          {canViewSelectedPayslips ? (
-                            <button type="button" onClick={() => downloadPayslip(record)} className="min-h-10 rounded-md border border-slate-700 px-3 py-1 text-xs">View / Export PDF</button>
-                          ) : (
-                            <span className="text-xs text-slate-500">Available after locking</span>
-                          )}
-                        </td>
-                        <td className="p-2">
-                          <button
-                            type="button"
-                            disabled={!canEditSelectedPeriod}
-                            onClick={() => setEditingRecord(record)}
-                            className="rounded-md border border-slate-700 px-2 py-1 text-xs disabled:opacity-50"
-                          >
-                            Correct
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div className="mt-5 grid min-w-0 max-w-full gap-3 md:hidden">
+                  {records.map((record) => (
+                    <article key={record.id} className="min-w-0 max-w-full rounded-xl border border-slate-700 bg-slate-950 p-4">
+                      <div className="flex min-w-0 items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-base font-semibold">{employeeName(record.employee_id)}</p>
+                          <p className="mt-1 text-xs text-slate-400">Payroll record</p>
+                        </div>
+                        <p className="shrink-0 tabular-nums text-right font-bold text-cyan-300">
+                          {formatMinor(record.net_amount_minor)}
+                        </p>
+                      </div>
+                      <dl className="mt-4 grid min-w-0 grid-cols-2 gap-3">
+                        <div className="min-w-0 rounded-lg border border-slate-800 p-3">
+                          <dt className="text-xs text-slate-400">Gross</dt>
+                          <dd className="mt-1 tabular-nums text-sm font-semibold">{formatMinor(record.gross_amount_minor)}</dd>
+                        </div>
+                        <div className="min-w-0 rounded-lg border border-slate-800 p-3">
+                          <dt className="text-xs text-slate-400">Deductions</dt>
+                          <dd className="mt-1 tabular-nums text-sm font-semibold">{formatMinor(record.deductions_minor)}</dd>
+                        </div>
+                        <div className="min-w-0 rounded-lg border border-slate-800 p-3">
+                          <dt className="text-xs text-slate-400">Advance recovery</dt>
+                          <dd className="mt-1 tabular-nums text-sm font-semibold">{formatMinor(record.calculation_snapshot?.salary_advance_deduction_minor ?? 0)}</dd>
+                        </div>
+                        <div className="min-w-0 rounded-lg border border-cyan-900/70 p-3">
+                          <dt className="text-xs text-slate-400">Net pay</dt>
+                          <dd className="mt-1 tabular-nums text-sm font-bold text-cyan-300">{formatMinor(record.net_amount_minor)}</dd>
+                        </div>
+                      </dl>
+                      <div className="mt-4 flex min-w-0 flex-wrap gap-2">
+                        {canViewSelectedPayslips ? (
+                          <button type="button" onClick={() => downloadPayslip(record)} className="min-h-10 min-w-0 flex-1 whitespace-nowrap rounded-lg border border-slate-700 px-3 py-2 text-sm">View / Export PDF</button>
+                        ) : (
+                          <span className="flex min-h-10 flex-1 items-center text-xs text-slate-500">Available after locking</span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!canEditSelectedPeriod}
+                          onClick={() => setEditingRecord(record)}
+                          className="min-h-10 shrink-0 whitespace-nowrap rounded-lg border border-slate-700 px-4 py-2 text-sm disabled:opacity-50"
+                        >
+                          Correct
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+                <div className="mt-5 hidden min-w-0 max-w-full overflow-x-auto overscroll-x-contain md:block">
+                  <table className="w-full min-w-[980px] text-left text-sm">
+                    <thead className="text-slate-400">
+                      <tr><th className="p-2">Employee</th><th className="p-2">Gross</th><th className="p-2">Deductions</th><th className="p-2">Advance recovery</th><th className="p-2">Net</th><th className="p-2">Payslip</th><th className="p-2">Actions</th></tr>
+                    </thead>
+                    <tbody>
+                      {records.map((record) => (
+                        <tr key={record.id} className="border-t border-slate-800">
+                          <td className="p-2">{employeeName(record.employee_id)}</td>
+                          <td className="tabular-nums p-2">{formatMinor(record.gross_amount_minor)}</td>
+                          <td className="tabular-nums p-2">{formatMinor(record.deductions_minor)}</td>
+                          <td className="tabular-nums p-2">{formatMinor(record.calculation_snapshot?.salary_advance_deduction_minor ?? 0)}</td>
+                          <td className="tabular-nums p-2 font-semibold">{formatMinor(record.net_amount_minor)}</td>
+                          <td className="p-2">
+                            {canViewSelectedPayslips ? (
+                              <button type="button" onClick={() => downloadPayslip(record)} className="min-h-10 shrink-0 whitespace-nowrap rounded-md border border-slate-700 px-3 py-1 text-xs">View / Export PDF</button>
+                            ) : (
+                              <span className="text-xs text-slate-500">Available after locking</span>
+                            )}
+                          </td>
+                          <td className="p-2">
+                            <button
+                              type="button"
+                              disabled={!canEditSelectedPeriod}
+                              onClick={() => setEditingRecord(record)}
+                              className="shrink-0 whitespace-nowrap rounded-md border border-slate-700 px-2 py-1 text-xs disabled:opacity-50"
+                            >
+                              Correct
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
             {editingRecord && canEditSelectedPeriod && (
-              <form onSubmit={correctPayrollRecord} className="mt-5 rounded-xl border border-amber-700 p-4">
+              <form onSubmit={correctPayrollRecord} className="mt-5 min-w-0 max-w-full rounded-xl border border-amber-700 p-4">
                 <h3 className="font-semibold">Correct payroll record — {employeeName(editingRecord.employee_id)}</h3>
                 <p className="mt-1 text-xs text-slate-400">Financial corrections are audit logged. Salary advance recovery is preserved and reduced only if corrected net pay requires it.</p>
                 {editingRecord.calculation_snapshot?.salary_advance_deduction_minor > 0 && (
                   <p className="mt-1 text-xs text-amber-300">Current advance recovery: {formatMinor(editingRecord.calculation_snapshot.salary_advance_deduction_minor)}</p>
                 )}
-                <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  <label className="text-sm">Gross
-                    <input name="grossAmount" type="number" min="0" step="0.01" required defaultValue={(editingRecord.gross_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                <div className="mt-4 grid min-w-0 max-w-full gap-3 sm:grid-cols-3">
+                  <label className="min-w-0 text-sm">Gross
+                    <input name="grossAmount" type="number" min="0" step="0.01" required defaultValue={(editingRecord.gross_amount_minor / 100).toFixed(2)} className="mt-1 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 tabular-nums" />
                   </label>
-                  <label className="text-sm">Deductions
-                    <input name="deductions" type="number" min="0" step="0.01" required defaultValue={(editingRecord.deductions_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                  <label className="min-w-0 text-sm">Deductions
+                    <input name="deductions" type="number" min="0" step="0.01" required defaultValue={(editingRecord.deductions_minor / 100).toFixed(2)} className="mt-1 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 tabular-nums" />
                   </label>
-                  <label className="text-sm">Overtime
-                    <input name="overtime" type="number" min="0" step="0.01" required defaultValue={(editingRecord.overtime_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                  <label className="min-w-0 text-sm">Overtime
+                    <input name="overtime" type="number" min="0" step="0.01" required defaultValue={(editingRecord.overtime_amount_minor / 100).toFixed(2)} className="mt-1 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 tabular-nums" />
                   </label>
                 </div>
-                <label className="mt-3 block text-sm">Correction reason
-                  <textarea name="reason" required minLength="5" maxLength="500" rows="2" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                <label className="mt-3 block min-w-0 text-sm">Correction reason
+                  <textarea name="reason" required minLength="5" maxLength="500" rows="2" className="mt-1 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
                 </label>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="submit" className="min-h-11 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">Save correction</button>
-                  <button type="button" onClick={() => setEditingRecord(null)} className="min-h-11 rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button>
+                <div className="mt-3 flex min-w-0 flex-wrap gap-2">
+                  <button type="submit" className="min-h-11 shrink-0 whitespace-nowrap rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">Save correction</button>
+                  <button type="button" onClick={() => setEditingRecord(null)} className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button>
                 </div>
               </form>
             )}

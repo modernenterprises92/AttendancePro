@@ -36,6 +36,14 @@ function getPayrollPeriodDisplayLabel(period) {
   return `${monthLabel} · ${period.period_start} to ${period.period_end}`
 }
 
+function formatAdvanceCsvDate(dateString) {
+  if (!dateString) return ''
+  const date = new Date(`${dateString}T00:00:00Z`)
+  if (Number.isNaN(date.getTime())) return ''
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  return `${String(date.getUTCDate()).padStart(2, '0')}-${months[date.getUTCMonth()]}-${date.getUTCFullYear()}`
+}
+
 export default function PayrollPage() {
   const { activeMembership } = useAuth()
   const companyId = activeMembership?.company_id
@@ -672,6 +680,8 @@ export default function PayrollPage() {
       'Site / Location',
       'Advance / Cash',
       'Traveling (₹)',
+      'Check-In',
+      'Check-Out',
       'Bill No',
       'Remark',
     ]
@@ -683,12 +693,14 @@ export default function PayrollPage() {
         const branch = branches.find((item) => item.id === employee?.branch_id)
         const reason = advance.reason?.trim() ?? ''
         return [
-          advance.paid_on,
+          formatAdvanceCsvDate(advance.paid_on),
           employee?.full_name ?? 'Employee',
           'ADVANCE',
           branch?.name ?? '',
           (Number(advance.amount_minor || 0) / 100).toFixed(2),
           '0.00',
+          '',
+          '',
           advance.payment_reference ?? '',
           `${reason}${reason ? ' | ' : ''}SyncID:${advance.id}`,
         ].map(quoteCsv).join(',')
@@ -923,7 +935,7 @@ export default function PayrollPage() {
                   onClick={downloadSalaryAdvancesCsv}
                   className="min-h-10 shrink-0 whitespace-nowrap rounded-lg border border-cyan-800 px-3 py-2 text-sm font-semibold text-cyan-300"
                 >
-                  Export Salary Advances CSV
+                  Export Advances CSV
                 </button>
               </div>
               <div className="mt-3 grid min-w-0 max-w-full gap-2 sm:grid-cols-2">

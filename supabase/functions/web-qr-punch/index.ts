@@ -398,8 +398,15 @@ async function triggerGoogleSheetsSync(
     : typeof overrides.bill_no === 'string'
       ? overrides.bill_no
       : ''
-  await admin.functions.invoke('sync-to-sheets', {
-    body: {
+  const webhookUrl = Deno.env.get('SHEETS_WEBHOOK_URL')?.trim()
+  const syncToken = Deno.env.get('SHEETS_SYNC_TOKEN')?.trim()
+  if (!webhookUrl || !syncToken) return
+
+  await fetch(webhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      token: syncToken,
       defaultBillNo: billNo,
       records: [{
         punchId: record.id,
@@ -414,7 +421,7 @@ async function triggerGoogleSheetsSync(
         traveling: overrides.traveling ?? false,
         billNo,
       }],
-    },
+    }),
   })
 }
 

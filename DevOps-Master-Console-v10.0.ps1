@@ -911,12 +911,16 @@ function Get-AttendanceProEdgeFunctions {
         "google-drive-oauth"
     )
 
-    if ([string]::IsNullOrWhiteSpace($FunctionsRoot) -or -not (Test-Path -LiteralPath $FunctionsRoot -PathType Container)) {
-        return $fixedOrder
+    if ([string]::IsNullOrWhiteSpace($FunctionsRoot)) { return $fixedOrder }
+    $resolvedRoot = [System.IO.Path]::GetFullPath($FunctionsRoot)
+    $leafName = [System.IO.Path]::GetFileName($resolvedRoot.TrimEnd([char[]]@('\','/')))
+    if ($leafName -ieq '_shared') {
+        $resolvedRoot = Split-Path -Parent $resolvedRoot
     }
+    if (-not (Test-Path -LiteralPath $resolvedRoot -PathType Container)) { return $fixedOrder }
 
     $discovered = @(
-        Get-ChildItem -LiteralPath $FunctionsRoot -Directory -ErrorAction SilentlyContinue |
+        Get-ChildItem -LiteralPath $resolvedRoot -Directory -ErrorAction SilentlyContinue |
             Where-Object {
                 $_.Name -notlike '_*' -and
                 $_.Name -notlike '.*' -and
@@ -957,6 +961,10 @@ function Invoke-EdgeFunctionsDynamic {
         Join-Path $RepoRoot "supabase\functions"
     } else {
         ""
+    }
+    if (-not [string]::IsNullOrWhiteSpace($fnRoot) -and
+        [System.IO.Path]::GetFileName($fnRoot.TrimEnd([char[]]@('\','/'))) -ieq '_shared') {
+        $fnRoot = Split-Path -Parent $fnRoot
     }
     if (-not $fnRoot -or -not (Test-Path -LiteralPath $fnRoot -PathType Container)) {
         throw "Functions folder not found: $fnRoot"
@@ -2666,7 +2674,7 @@ function Show-SqlMasterRunner {
     $rootPath = $txtPath.Text.Trim()
     if ([string]::IsNullOrWhiteSpace($rootPath)) { $rootPath = (Get-Location).Path }
     if (-not (Test-Path -LiteralPath $rootPath -PathType Container)) {
-        [System.Windows.Forms.MessageBox]::Show("Project folder does not exist:`r`n$rootPath", 'SQL Master - Project Path', 'OK', 'Warning') | Out-Null
+        [System.Windows.Forms.MessageBox]::Show($null, "Project folder does not exist:`r`n$rootPath", 'SQL Master - Project Path', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning) | Out-Null
         return
     }
 
@@ -2698,6 +2706,97 @@ function Show-SqlMasterRunner {
         }
     }
 
+    $sharedButtonState = @{
+        ActiveButton = $null
+        Registered = New-Object System.Collections.Generic.List[object]
+    }
+    $setSharedButtonActive = {
+        param($Button)
+        if ($sharedButtonState.ActiveButton -and
+            $sharedButtonState.ActiveButton -is [System.Windows.Forms.Button] -and
+            $sharedButtonState.ActiveButton -ne $Button) {
+            $previous = $sharedButtonState.ActiveButton
+            $previous.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
+            $previous.FlatAppearance.BorderSize = 1
+            $previous.Font = $previous.Tag.IdleFont
+            $previous.BackColor = $previous.Tag.IdleBack
+        }
+        $sharedButtonState.ActiveButton = $Button
+        $Button.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(245, 158, 11)
+        $Button.FlatAppearance.BorderSize = 2
+        $Button.Font = New-Object System.Drawing.Font($Button.Font.FontFamily, $Button.Font.Size, [System.Drawing.FontStyle]::Bold)
+        $lblActiveButton.Text = "Active: $($Button.Tag.Label)"
+    }
+    $registerSharedButton = {
+        param($Button, [string]$Label)
+        $idleBack = $Button.BackColor
+        $idleFont = New-Object System.Drawing.Font($Button.Font.FontFamily, $Button.Font.Size, $Button.Font.Style)
+        $Button.Tag = [PSCustomObject]@{
+            Label = $Label
+            IdleBack = $idleBack
+            IdleFont = $idleFont
+            OriginalText = $Button.Text
+            Busy = $false
+        }
+        $Button.FlatStyle = 'Flat'
+        $Button.FlatAppearance.BorderSize = 1
+        $Button.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
+        $Button.Cursor = 'Hand'
+        $Button.Add_MouseEnter({
+            if ($this.Enabled -and -not $this.Tag.Busy) {
+                $this.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(14, 165, 233)
+                $this.FlatAppearance.BorderSize = 2
+            }
+        })
+        $Button.Add_MouseLeave({
+            if (-not $this.Tag.Busy -and $sharedButtonState.ActiveButton -ne $this) {
+                $this.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
+                $this.FlatAppearance.BorderSize = 1
+                $this.BackColor = $this.Tag.IdleBack
+            }
+        })
+        $Button.Add_GotFocus({
+            if (-not $this.Tag.Busy) { & $setSharedButtonActive $this }
+        })
+        $Button.Add_Click({
+            if (-not $this.Tag.Busy) { & $setSharedButtonActive $this }
+        })
+        [void]$sharedButtonState.Registered.Add($Button)
+    }
+    $setSharedButtonBusy = {
+        param($Button, [string]$BusyText = '⏳ RUNNING...')
+        if (-not $Button.Tag) { & $registerSharedButton $Button ([string]$Button.Text) }
+        $Button.Tag.Busy = $true
+        $Button.Tag.OriginalText = $Button.Text
+        $Button.Enabled = $false
+        $Button.Text = $BusyText
+        $Button.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(245, 158, 11)
+        $Button.FlatAppearance.BorderSize = 2
+        $Button.Font = New-Object System.Drawing.Font($Button.Font.FontFamily, $Button.Font.Size, [System.Drawing.FontStyle]::Bold)
+        $lblActiveButton.Text = "Active: $($Button.Tag.Label) • Running"
+    }
+    $setSharedButtonIdle = {
+        param($Button, [string]$IdleText = "")
+        if ($Button.Tag) {
+            $Button.Tag.Busy = $false
+            $Button.Enabled = $true
+            if (-not [string]::IsNullOrWhiteSpace($IdleText)) { $Button.Text = $IdleText }
+            elseif (-not [string]::IsNullOrEmpty([string]$Button.Tag.OriginalText)) { $Button.Text = [string]$Button.Tag.OriginalText }
+            $Button.BackColor = $Button.Tag.IdleBack
+            $Button.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(245, 158, 11)
+            $Button.FlatAppearance.BorderSize = 2
+            $lblActiveButton.Text = "Active: $($Button.Tag.Label)"
+        }
+    }
+
+    $lblActiveButton = New-Object System.Windows.Forms.Label
+    $lblActiveButton.Location = New-Object System.Drawing.Point(500, 33)
+    $lblActiveButton.Size = New-Object System.Drawing.Size(182, 16)
+    $lblActiveButton.Text = "Active: None"
+    $lblActiveButton.Font = New-Object System.Drawing.Font("Segoe UI", 7.5, [System.Drawing.FontStyle]::Bold)
+    $lblActiveButton.ForeColor = [System.Drawing.Color]::FromArgb(253, 230, 138)
+    $lblActiveButton.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
+
     # --- Header Panel ---
     $hdr = New-Object System.Windows.Forms.Panel
     $hdr.Location = New-Object System.Drawing.Point(0, 0)
@@ -2728,6 +2827,7 @@ function Show-SqlMasterRunner {
     $hdrSub.Font = $fontSmall
     $hdrSub.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)
     $hdr.Controls.Add($hdrSub)
+    $hdr.Controls.Add($lblActiveButton)
 
     $lblPsql = New-Object System.Windows.Forms.Label
     $lblPsql.Location = New-Object System.Drawing.Point(540, 16)
@@ -2896,36 +2996,43 @@ function Show-SqlMasterRunner {
         $b.Cursor = 'Hand'
         $b.Add_Click($onClick)
         $cardPaths.Controls.Add($b)
+        & $registerSharedButton $b $text
         return $b
     }
 
     $null = & $mkSqlMiniBtn '📁 Browse' 562 13 70 {
         $fb = New-Object System.Windows.Forms.FolderBrowserDialog
         if (Test-Path $rootBox.Text.Trim()) { $fb.SelectedPath = $rootBox.Text.Trim() }
-        if ($fb.ShowDialog() -eq 'OK') { $rootBox.Text = $fb.SelectedPath }
+        try {
+            if ($fb.ShowDialog($dlg) -eq [System.Windows.Forms.DialogResult]::OK) { $rootBox.Text = $fb.SelectedPath }
+        } finally { $fb.Dispose() }
     }
     $null = & $mkSqlMiniBtn '📁 Folder' 562 51 70 {
         $fb = New-Object System.Windows.Forms.FolderBrowserDialog
         $base = $rootBox.Text.Trim()
         if (Test-Path $base) { $fb.SelectedPath = $base }
-        if ($fb.ShowDialog() -eq 'OK') {
-            $sel = $fb.SelectedPath
-            if ($base -and $sel.StartsWith($base, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $folderBox.Text = $sel.Substring($base.Length).TrimStart('\')
-            } else { $folderBox.Text = $sel }
-        }
+        try {
+            if ($fb.ShowDialog($dlg) -eq [System.Windows.Forms.DialogResult]::OK) {
+                $sel = $fb.SelectedPath
+                if ($base -and $sel.StartsWith($base, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $folderBox.Text = $sel.Substring($base.Length).TrimStart('\')
+                } else { $folderBox.Text = $sel }
+            }
+        } finally { $fb.Dispose() }
     }
     $null = & $mkSqlMiniBtn '📄 File' 562 89 70 {
         $of = New-Object System.Windows.Forms.OpenFileDialog
         $of.Filter = "SQL Files (*.sql)|*.sql|All Files (*.*)|*.*"
         $base = $rootBox.Text.Trim()
         if (Test-Path $base) { $of.InitialDirectory = $base }
-        if ($of.ShowDialog() -eq 'OK') {
-            $sel = $of.FileName
-            if ($base -and $sel.StartsWith($base, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $fileBox.Text = $sel.Substring($base.Length).TrimStart('\')
-            } else { $fileBox.Text = $sel }
-        }
+        try {
+            if ($of.ShowDialog($dlg) -eq [System.Windows.Forms.DialogResult]::OK) {
+                $sel = $of.FileName
+                if ($base -and $sel.StartsWith($base, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $fileBox.Text = $sel.Substring($base.Length).TrimStart('\')
+                } else { $fileBox.Text = $sel }
+            }
+        } finally { $of.Dispose() }
     }
     $null = & $mkSqlMiniBtn '👁 Show' 474 127 60 {
         $dbBox.UseSystemPasswordChar = -not $dbBox.UseSystemPasswordChar
@@ -3139,7 +3246,7 @@ function Show-SqlMasterRunner {
     $fnCheckboxToolTip.SetToolTip($chkFnDry, 'Preview only. No Supabase deploy command runs while this is checked.')
 
     $lblFnList = New-Object System.Windows.Forms.Label
-    $lblFnList.Text = "AttendancePro Functions (fixed order; check to deploy):"
+    $lblFnList.Text = "AttendancePro Functions (auto-fetched; check to deploy):"
     $lblFnList.Location = New-Object System.Drawing.Point(12, 76)
     $lblFnList.Size = New-Object System.Drawing.Size(420, 20)
     $lblFnList.Font = $fontBold
@@ -3204,46 +3311,74 @@ function Show-SqlMasterRunner {
         $lblFnCount.Text = "Selected: $selectedCount / $($chkFnList.Items.Count) functions"
     })
     $populateFnList = {
-        $chkFnList.Items.Clear()
-        $fixedFunctions = @(Get-AttendanceProEdgeFunctions)
-        foreach ($f in $fixedFunctions) {
-            [void]$chkFnList.Items.Add($f, $true)
+        $previousChecked = @{}
+        foreach ($item in $chkFnList.CheckedItems) { $previousChecked[[string]$item] = $true }
+        $previousNames = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($item in $chkFnList.Items) { [void]$previousNames.Add([string]$item) }
+        $hadPriorItems = $chkFnList.Items.Count -gt 0
+        $requestedRoot = $txtFnRoot.Text.Trim()
+        if ([System.IO.Path]::GetFileName($requestedRoot.TrimEnd([char[]]@('\','/'))) -ieq '_shared') {
+            $requestedRoot = Split-Path -Parent $requestedRoot
+            $txtFnRoot.Text = $requestedRoot
         }
-        $lblFnList.Text = "AttendancePro Functions (fixed order; check to deploy):"
+        $chkFnList.Items.Clear()
+        $autoFetchedFunctions = @(Get-AttendanceProEdgeFunctions -FunctionsRoot $requestedRoot)
+        foreach ($f in $autoFetchedFunctions) {
+            $isChecked = $false
+            if (-not $hadPriorItems) {
+                $isChecked = $true
+            } elseif ($previousNames.Contains([string]$f)) {
+                $isChecked = $previousChecked.ContainsKey([string]$f)
+            } else {
+                $isChecked = $true
+            }
+            [void]$chkFnList.Items.Add([string]$f, $isChecked)
+        }
+        $lblFnList.Text = "AttendancePro Functions (auto-fetched; check to deploy):"
         & $updateFnCounter
     }
     $btnFnBrowse.Add_Click({
         $fb = New-Object System.Windows.Forms.FolderBrowserDialog
+        $fb.Description = 'Select Supabase Edge Functions root'
         if (Test-Path $txtFnRoot.Text.Trim()) { $fb.SelectedPath = $txtFnRoot.Text.Trim() }
-        if ($fb.ShowDialog() -eq 'OK') {
-            $txtFnRoot.Text = $fb.SelectedPath
-            $functionsParent = Split-Path -Parent $fb.SelectedPath
-            if ((Split-Path -Leaf $functionsParent) -ieq 'supabase') {
-                $rootBox.Text = Split-Path -Parent $functionsParent
+        try {
+            if ($fb.ShowDialog($dlg) -eq [System.Windows.Forms.DialogResult]::OK) {
+                $selectedRoot = $fb.SelectedPath
+                if ([System.IO.Path]::GetFileName($selectedRoot.TrimEnd([char[]]@('\','/'))) -ieq '_shared') {
+                    $selectedRoot = Split-Path -Parent $selectedRoot
+                }
+                $txtFnRoot.Text = $selectedRoot
+                $functionsParent = Split-Path -Parent $selectedRoot
+                if ((Split-Path -Leaf $functionsParent) -ieq 'supabase') {
+                    $rootBox.Text = Split-Path -Parent $functionsParent
+                }
+                & $populateFnList
             }
-            & $populateFnList
-        }
+        } finally { $fb.Dispose() }
     })
     $btnFnRepo.Add_Click({
         $fb = New-Object System.Windows.Forms.FolderBrowserDialog
         $fb.Description = "Select the repository root folder"
         if (Test-Path $rootBox.Text.Trim()) { $fb.SelectedPath = $rootBox.Text.Trim() }
-        if ($fb.ShowDialog() -eq 'OK') {
-            $candidateFunctionsRoot = Join-Path $fb.SelectedPath "supabase\functions"
-            if (Test-Path -LiteralPath $candidateFunctionsRoot -PathType Container) {
-                $txtFnRoot.Text = $candidateFunctionsRoot
-                $rootBox.Text = $fb.SelectedPath
-                & $populateFnList
-                $miniLog.AppendText("[INFO] Functions root switched to the selected repository.`r`n")
-            } else {
-                [System.Windows.Forms.MessageBox]::Show(
-                    "The selected repository does not contain supabase\functions:`r`n$candidateFunctionsRoot",
-                    'Functions Folder Not Found',
-                    [System.Windows.Forms.MessageBoxButtons]::OK,
-                    [System.Windows.Forms.MessageBoxIcon]::Warning
-                ) | Out-Null
+        try {
+            if ($fb.ShowDialog($dlg) -eq [System.Windows.Forms.DialogResult]::OK) {
+                $candidateFunctionsRoot = Join-Path $fb.SelectedPath "supabase\functions"
+                if (Test-Path -LiteralPath $candidateFunctionsRoot -PathType Container) {
+                    $txtFnRoot.Text = $candidateFunctionsRoot
+                    $rootBox.Text = $fb.SelectedPath
+                    & $populateFnList
+                    $miniLog.AppendText("[INFO] Functions root switched to the selected repository.`r`n")
+                } else {
+                    [System.Windows.Forms.MessageBox]::Show(
+                        $dlg,
+                        "The selected repository does not contain supabase\functions:`r`n$candidateFunctionsRoot",
+                        'Functions Folder Not Found',
+                        [System.Windows.Forms.MessageBoxButtons]::OK,
+                        [System.Windows.Forms.MessageBoxIcon]::Warning
+                    ) | Out-Null
+                }
             }
-        }
+        } finally { $fb.Dispose() }
     })
     $btnFnAll.Add_Click({
         for ($i = 0; $i -lt $chkFnList.Items.Count; $i++) { $chkFnList.SetItemChecked($i, $true) }
@@ -3261,6 +3396,69 @@ function Show-SqlMasterRunner {
         & $updateFnCounter
     })
     & $populateFnList
+
+    $fnRefreshTimer = New-Object System.Windows.Forms.Timer
+    $fnRefreshTimer.Interval = 450
+    $fnRefreshTimer.Add_Tick({
+        $fnRefreshTimer.Stop()
+        & $populateFnList
+    })
+    $fnWatcher = $null
+    $fnWatcherSubscriptions = New-Object System.Collections.Generic.List[object]
+    $watchFunctionsRoot = {
+        if ($fnWatcher) {
+            $fnWatcher.EnableRaisingEvents = $false
+            $fnWatcher.Dispose()
+            $fnWatcher = $null
+        }
+        foreach ($subscription in $fnWatcherSubscriptions) {
+            Unregister-Event -SubscriptionId $subscription.Id -ErrorAction SilentlyContinue
+            Remove-Job -Id $subscription.Id -ErrorAction SilentlyContinue
+        }
+        $fnWatcherSubscriptions.Clear()
+        $watchRoot = $txtFnRoot.Text.Trim()
+        if ([System.IO.Path]::GetFileName($watchRoot.TrimEnd([char[]]@('\','/'))) -ieq '_shared') {
+            $watchRoot = Split-Path -Parent $watchRoot
+            $txtFnRoot.Text = $watchRoot
+        }
+        if ([string]::IsNullOrWhiteSpace($watchRoot) -or -not (Test-Path -LiteralPath $watchRoot -PathType Container)) { return }
+        $fnWatcher = New-Object System.IO.FileSystemWatcher
+        $fnWatcher.Path = $watchRoot
+        $fnWatcher.Filter = '*'
+        $fnWatcher.IncludeSubdirectories = $true
+        $fnWatcher.NotifyFilter = [System.IO.NotifyFilters]::FileName -bor
+            [System.IO.NotifyFilters]::DirectoryName -bor
+            [System.IO.NotifyFilters]::LastWrite
+        $fnWatcher.SynchronizingObject = $dlg
+        $fnWatcher.EnableRaisingEvents = $true
+        $watchHandler = {
+            $fnRefreshTimer.Stop()
+            $fnRefreshTimer.Start()
+        }
+        [void]$fnWatcherSubscriptions.Add((Register-ObjectEvent -InputObject $fnWatcher -EventName Created -Action $watchHandler))
+        [void]$fnWatcherSubscriptions.Add((Register-ObjectEvent -InputObject $fnWatcher -EventName Deleted -Action $watchHandler))
+        [void]$fnWatcherSubscriptions.Add((Register-ObjectEvent -InputObject $fnWatcher -EventName Renamed -Action $watchHandler))
+    }
+    & $watchFunctionsRoot
+    $txtFnRoot.Add_TextChanged({
+        $fnRefreshTimer.Stop()
+        $fnRefreshTimer.Interval = 450
+        $fnRefreshTimer.Start()
+        & $watchFunctionsRoot
+    })
+    $dlg.Add_FormClosed({
+        $fnRefreshTimer.Stop()
+        $fnRefreshTimer.Dispose()
+        foreach ($subscription in $fnWatcherSubscriptions) {
+            Unregister-Event -SubscriptionId $subscription.Id -ErrorAction SilentlyContinue
+            Remove-Job -Id $subscription.Id -ErrorAction SilentlyContinue
+        }
+        $fnWatcherSubscriptions.Clear()
+        if ($fnWatcher) {
+            $fnWatcher.EnableRaisingEvents = $false
+            $fnWatcher.Dispose()
+        }
+    })
 
     # ================= TAB 3: SECRETS =================
     $cardSec = New-Object System.Windows.Forms.Panel
@@ -3412,7 +3610,7 @@ function Show-SqlMasterRunner {
     $miniLog.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
     $miniLog.ForeColor = [System.Drawing.Color]::FromArgb(226, 232, 240)
     $miniLog.Text = if ($psqlCmd) {
-        "[READY] psql detected: $($psqlCmd.Source)`r`nTabs: SQL Master | Edge Functions (fixed list) | Secrets"
+        "[READY] psql detected: $($psqlCmd.Source)`r`nTabs: SQL Master | Edge Functions (auto-fetched) | Secrets"
     } else {
         "[WARNING] psql not found in PATH. Edge Functions & Secrets tabs still work via npx supabase."
     }
@@ -3480,20 +3678,31 @@ function Show-SqlMasterRunner {
     $tabs.Add_SelectedIndexChanged($syncTabActiveState)
     & $syncTabActiveState
 
-    # Clear active button highlight when another control takes focus
-    $trackedActionButtons = @($btnSupabaseLogin, $btnSupabaseLink, $btnSupabaseProjects, $btnSupabaseSetToken, $btnSupabaseClearToken, $btnDbSave, $btnDbExport, $btnDbImport, $btnFreshReset, $btnSecList, $btnSecSet, $btnSecSyncRef, $btnSecSyncEnv)
-    foreach ($tb in $trackedActionButtons) {
-        $tb.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
-        $tb.Add_GotFocus({
-            foreach ($other in $trackedActionButtons) {
-                if ($other -ne $this) { $other.FlatAppearance.BorderSize = 1 }
-            }
-            $this.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(245, 158, 11)
-            $this.FlatAppearance.BorderSize = 2
-        })
-        $tb.Add_LostFocus({
-            $this.FlatAppearance.BorderSize = 1
-        })
+    # Shared active, hover, focus, and running states across SQL Master.
+    foreach ($tracked in @(
+        @{ Button = $btnSupabaseLogin; Label = 'Login' },
+        @{ Button = $btnSupabaseLink; Label = 'Link Project' },
+        @{ Button = $btnSupabaseProjects; Label = 'Projects' },
+        @{ Button = $btnSupabaseSetToken; Label = 'Set Session Token' },
+        @{ Button = $btnSupabaseClearToken; Label = 'Clear Token' },
+        @{ Button = $btnDbSave; Label = 'Save URL' },
+        @{ Button = $btnDbExport; Label = 'DB Export' },
+        @{ Button = $btnDbImport; Label = 'DB Import' },
+        @{ Button = $btnFreshReset; Label = 'Fresh Reset' },
+        @{ Button = $btnSecList; Label = 'List Secrets' },
+        @{ Button = $btnSecSet; Label = 'Set Face Secrets' },
+        @{ Button = $btnSecSyncRef; Label = 'Sync Ref' },
+        @{ Button = $btnSecSyncEnv; Label = 'Sync All .env Secrets' },
+        @{ Button = $btnFnBrowse; Label = 'Pick Functions Root' },
+        @{ Button = $btnFnRepo; Label = 'Repository Functions Root' },
+        @{ Button = $btnFnAll; Label = 'Select All Functions' },
+        @{ Button = $btnFnCore; Label = 'Core 3 Functions' },
+        @{ Button = $btnFnClear; Label = 'Clear Function Selection' },
+        @{ Button = $runBtn; Label = 'Run SQL Master' },
+        @{ Button = $manualBtn; Label = 'User Manual' },
+        @{ Button = $closeBtn; Label = 'Close SQL Master' }
+    )) {
+        & $registerSharedButton $tracked.Button $tracked.Label
     }
 
     $appendMini = { param($s) $miniLog.AppendText($s); [System.Windows.Forms.Application]::DoEvents() }
@@ -3659,7 +3868,7 @@ function Show-SqlMasterRunner {
     })
 
     $btnDbExport.Add_Click({
-        $btnDbExport.Enabled = $false
+        & $setSharedButtonBusy $btnDbExport '⏳ EXPORTING...'
         $operationLog = ''
         try {
             $databaseUrl = & $getSqlMasterDatabaseUrl
@@ -3682,12 +3891,12 @@ function Show-SqlMasterRunner {
             $miniLog.AppendText("[ERROR] Database export failed: $($_.Exception.Message)`r`n")
             [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Database Export Error', 'OK', 'Error') | Out-Null
         } finally {
-            $btnDbExport.Enabled = $true
+            & $setSharedButtonIdle $btnDbExport
         }
     })
 
     $btnDbImport.Add_Click({
-        $btnDbImport.Enabled = $false
+        & $setSharedButtonBusy $btnDbImport '⏳ IMPORTING...'
         $operationLog = ''
         try {
             $databaseUrl = & $getSqlMasterDatabaseUrl
@@ -3710,12 +3919,12 @@ function Show-SqlMasterRunner {
             $miniLog.AppendText("[ERROR] Database import failed: $($_.Exception.Message)`r`n")
             [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Database Import Error', 'OK', 'Error') | Out-Null
         } finally {
-            $btnDbImport.Enabled = $true
+            & $setSharedButtonIdle $btnDbImport
         }
     })
 
     $btnFreshReset.Add_Click({
-        $btnFreshReset.Enabled = $false
+        & $setSharedButtonBusy $btnFreshReset '⏳ RESETTING...'
         $operationLog = ''
         try {
             $databaseUrl = & $getSqlMasterDatabaseUrl
@@ -3758,7 +3967,7 @@ function Show-SqlMasterRunner {
             $miniLog.AppendText("[ERROR] Fresh Reset failed: $($_.Exception.Message)`r`n")
             [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Fresh Reset Error', 'OK', 'Error') | Out-Null
         } finally {
-            $btnFreshReset.Enabled = $true
+            & $setSharedButtonIdle $btnFreshReset
         }
     })
 
@@ -3779,9 +3988,11 @@ function Show-SqlMasterRunner {
         } elseif (Test-Path -LiteralPath $rootBox.Text.Trim() -PathType Container) {
             $envDialog.InitialDirectory = $rootBox.Text.Trim()
         }
-        if ($envDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-            $secretsEnvPathBox.Text = $envDialog.FileName
-        }
+        try {
+            if ($envDialog.ShowDialog($dlg) -eq [System.Windows.Forms.DialogResult]::OK) {
+                $secretsEnvPathBox.Text = $envDialog.FileName
+            }
+        } finally { $envDialog.Dispose() }
     })
 
     $btnSecLoadEnv.Add_Click({
@@ -3988,7 +4199,7 @@ Edge Functions and Secrets tabs do not require a Database URL.
     })
 
     $btnSecList.Add_Click({
-        $btnSecList.Enabled = $false
+        & $setSharedButtonBusy $btnSecList '⏳ RUNNING...'
         try {
             $miniLog.Text = "[RUN] Listing secrets...`r`n"
             Invoke-SupabaseSecretsSync -ProjectRef $secRefBox.Text.Trim() -Mode List -WorkingDirectory $rootBox.Text.Trim() -OnLine $appendMini
@@ -3996,11 +4207,11 @@ Edge Functions and Secrets tabs do not require a Database URL.
         } catch {
             $miniLog.AppendText("[ERROR] $($_.Exception.Message)`r`n")
             [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Secrets Error', 'OK', 'Error') | Out-Null
-        } finally { $btnSecList.Enabled = $true }
+        } finally { & $setSharedButtonIdle $btnSecList }
     })
 
     $btnSecSet.Add_Click({
-        $btnSecSet.Enabled = $false
+        & $setSharedButtonBusy $btnSecSet '⏳ RUNNING...'
         try {
             $miniLog.Text = "[RUN] Updating face verification secrets...`r`n"
             Invoke-SupabaseSecretsSync -ProjectRef $secRefBox.Text.Trim() -Mode SetFace `
@@ -4015,15 +4226,11 @@ Edge Functions and Secrets tabs do not require a Database URL.
         } catch {
             $miniLog.AppendText("[ERROR] $($_.Exception.Message)`r`n")
             [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Secrets Error', 'OK', 'Error') | Out-Null
-        } finally { $btnSecSet.Enabled = $true }
+        } finally { & $setSharedButtonIdle $btnSecSet }
     })
 
     $runBtn.Add_Click({
-        $runBtn.Enabled = $false
-        $origRunText = $runBtn.Text
-        $origRunBack = $runBtn.BackColor
-        $runBtn.Text = '⏳ RUNNING...'
-        $runBtn.BackColor = [System.Drawing.Color]::FromArgb(15, 118, 110)
+        & $setSharedButtonBusy $runBtn '⏳ RUNNING...'
 
         $logDirRel = 'logs\sql-master'
         $sqlLog = ''
@@ -4254,9 +4461,8 @@ Edge Functions and Secrets tabs do not require a Database URL.
                     [System.Windows.Forms.MessageBox]::Show($rlsError, 'RLS Error', 'OK', 'Error') | Out-Null
                 }
             }
-            $runBtn.Enabled = $true
-            $runBtn.Text = $origRunText
-            $runBtn.BackColor = $origRunBack
+            & $setSharedButtonIdle $runBtn
+            & $syncTabActiveState
         }
         if ($sqlBatchFinished) {
             Write-SqlMasterLog "SQL Master completed. Log: $sqlLog" $sqlLog 'SUCCESS'

@@ -244,6 +244,11 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     record.attendance_date,
     record,
   ]))
+  const advancesByEmployeeDate = new Map()
+  for (const advance of report.advanceRows ?? []) {
+    const key = `${advance.employee_id}|${advance.paid_on}`
+    advancesByEmployeeDate.set(key, (advancesByEmployeeDate.get(key) ?? 0) + Number(advance.amount_minor || 0))
+  }
   const headers = [
     'Employee',
     'Employee Code',
@@ -265,6 +270,7 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     'Visit Note',
     'Sync',
     'Gross Salary Note',
+    'Advance / Cash',
     ...numericColumns.map(([, label]) => label),
   ]
   const lines = [
@@ -336,6 +342,11 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
       row.visit_note || '',
       row.sync_status || '',
       report.detailRows.length ? '' : getGrossSalaryNote(row),
+      report.detailRows.length
+        ? formatCsvMoneyMinor(
+          advancesByEmployeeDate.get(`${row.employee_id}|${row.period_label}`) ?? 0,
+        )
+        : formatCsvMoneyMinor(row.advance_taken_minor),
       ...numericColumns.map(([key]) => key === 'overtime_minutes'
         ? (Number(row[key] || 0) / 60).toFixed(2)
         : moneyMetricKeys.includes(key)
@@ -367,12 +378,23 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     '',
     '',
     '',
+    formatCsvMoneyMinor(totals.advance_taken_minor),
     ...numericColumns.map(([key]) => key === 'overtime_minutes'
       ? (Number(total[key] || 0) / 60).toFixed(2)
       : moneyMetricKeys.includes(key)
         ? formatCsvMoneyMinor(total[key])
         : total[key] ?? 0),
   ])
+  lines[lines.length - 1] = [
+    'TOTAL',
+    ...Array(19).fill(''),
+    formatCsvMoneyMinor(totals.advance_taken_minor),
+    ...numericColumns.map(([key]) => key === 'overtime_minutes'
+      ? (Number(total[key] || 0) / 60).toFixed(2)
+      : moneyMetricKeys.includes(key)
+        ? formatCsvMoneyMinor(total[key])
+        : total[key] ?? 0),
+  ]
   return `\uFEFF${lines.map((line) => line.map(toCsvCell).join(',')).join('\r\n')}`
 }
 
@@ -678,6 +700,11 @@ export default function ReportsPage() {
       }
 
       const title = `${periodMode === 'MONTHLY' ? 'Monthly' : 'Yearly'} Attendance & Payroll Report`
+      const advanceRows = (data.advances ?? []).map((advance) => ({
+        employee_id: advance.employee_id,
+        paid_on: advance.paid_on,
+        amount_minor: advance.amount_minor,
+      }))
       setGeneratedAt(new Intl.DateTimeFormat('en-IN', {
         dateStyle: 'medium',
         timeStyle: 'short',
@@ -695,6 +722,7 @@ export default function ReportsPage() {
         attendanceTimeline,
         totals,
         overallMetrics,
+        advanceRows,
         selectedEmployee: scope === 'EMPLOYEE'
           ? withEmployeeLabels(
             selectedEmployee,

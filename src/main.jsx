@@ -10,9 +10,7 @@ let updateSW = () => Promise.resolve()
 updateSW = registerSW({
   immediate: true,
   onNeedRefresh() {
-    if (window.confirm('A new Attendance Pro update is ready. Reload now to install it?')) {
-      void updateSW(true)
-    }
+    void updateSW(true)
   },
   onOfflineReady() {
     window.dispatchEvent(new CustomEvent('attendance-pro-offline-ready'))

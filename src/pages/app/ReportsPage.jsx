@@ -186,6 +186,98 @@ function toCsvCell(value) {
   return `"${text.replaceAll('"', '""')}"`
 }
 
+async function loadAdvanceTimeline(supabase, companyId, employeeIds, startDate, endDate) {
+  const [advances, applications, payrollRecords, payrollPeriods] = await Promise.all([
+    loadAllReportRows(
+      () => supabase
+        .from('salary_advances')
+        .select('employee_id,amount_minor,paid_on')
+        .eq('company_id', companyId)
+        .in('employee_id', employeeIds)
+        .order('paid_on'),
+      'salary advances',
+    ),
+    loadAllReportRows(
+      () => supabase
+        .from('salary_advance_applications')
+        .select('employee_id,amount_minor,payroll_record_id')
+        .eq('company_id', companyId)
+        .in('employee_id', employeeIds)
+        .order('payroll_record_id'),
+      'salary advance applications',
+    ),
+    loadAllReportRows(
+      () => supabase
+        .from('payroll_records')
+        .select('id,payroll_period_id,employee_id')
+        .eq('company_id', companyId)
+        .in('employee_id', employeeIds)
+        .order('id'),
+      'payroll records',
+    ),
+    loadAllReportRows(
+      () => supabase
+        .from('payroll_periods')
+        .select('id,period_start,period_end,status')
+        .eq('company_id', companyId)
+        .order('period_end'),
+      'payroll periods',
+    ),
+  ])
+
+  const recordsById = new Map(payrollRecords.map((record) => [record.id, record]))
+  const periodsById = new Map(payrollPeriods.map((period) => [period.id, period]))
+  const issuedByEmployeeDate = new Map()
+  const deductedByEmployeeDate = new Map()
+
+  advances.forEach((advance) => {
+    const key = `${advance.employee_id}:${advance.paid_on}`
+    issuedByEmployeeDate.set(key, (issuedByEmployeeDate.get(key) ?? 0) + Number(advance.amount_minor || 0))
+  })
+  applications.forEach((application) => {
+    const record = recordsById.get(application.payroll_record_id)
+    const period = record ? periodsById.get(record.payroll_period_id) : null
+    if (!period?.period_end) return
+    const key = `${application.employee_id}:${period.period_end}`
+    deductedByEmployeeDate.set(key, (deductedByEmployeeDate.get(key) ?? 0) + Number(application.amount_minor || 0))
+  })
+
+  const timelineByEmployee = new Map()
+  employeeIds.forEach((employeeId) => {
+    const daily = new Map()
+    let issuedCumulative = 0
+    let deductedCumulative = 0
+    issuedByEmployeeDate.forEach((amount, key) => {
+      if (key.startsWith(`${employeeId}:`) && key.slice(employeeId.length + 1) < startDate) {
+        issuedCumulative += amount
+      }
+    })
+    deductedByEmployeeDate.forEach((amount, key) => {
+      if (key.startsWith(`${employeeId}:`) && key.slice(employeeId.length + 1) < startDate) {
+        deductedCumulative += amount
+      }
+    })
+    const dateCursor = new Date(`${startDate}T00:00:00Z`)
+    const endCursor = new Date(`${endDate}T00:00:00Z`)
+    while (dateCursor <= endCursor) {
+      const date = dateCursor.toISOString().slice(0, 10)
+      const issued = issuedByEmployeeDate.get(`${employeeId}:${date}`) ?? null
+      const deducted = deductedByEmployeeDate.get(`${employeeId}:${date}`) ?? null
+      issuedCumulative += issued ?? 0
+      deductedCumulative += deducted ?? 0
+      daily.set(date, {
+        issued,
+        deducted,
+        closing: Math.max(issuedCumulative - deductedCumulative, 0),
+      })
+      dateCursor.setUTCDate(dateCursor.getUTCDate() + 1)
+    }
+    timelineByEmployee.set(employeeId, daily)
+  })
+
+  return timelineByEmployee
+}
+
 function totalRowFor(reportRows, totals, periodLabel) {
   return {
     employee_name: 'TOTAL',
@@ -240,6 +332,7 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     record.attendance_date,
     record,
   ]))
+  const advanceTimeline = report.advanceTimeline?.get(report.selectedEmployee?.id)
   const headers = [
     'Employee',
     'Employee Code',
@@ -299,6 +392,9 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
         visit_note: row.visit_note,
         sync_status: row.pending_sync ? 'Pending' : 'Synced',
         ...row.metrics,
+        advance_taken_minor: advanceTimeline?.get(row.date)?.issued ?? null,
+        advance_deducted_minor: advanceTimeline?.get(row.date)?.deducted ?? null,
+        closing_advance_balance_minor: advanceTimeline?.get(row.date)?.closing ?? 0,
         payroll_record_count: report.selectedEmployee?.payroll_record_count ?? 0,
       })
     })
@@ -328,7 +424,11 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
       ...numericColumns.map(([key]) => key === 'overtime_minutes'
         ? (Number(row[key] || 0) / 60).toFixed(2)
         : moneyMetricKeys.includes(key) && report.detailRows.length
-          ? ''
+          ? (key === 'advance_taken_minor' || key === 'advance_deducted_minor'
+            ? row[key] == null ? '' : formatReportMoney(Number(row[key]))
+            : key === 'closing_advance_balance_minor'
+              ? formatReportMoney(Number(row[key] || 0))
+              : '')
           : moneyMetricKeys.includes(key)
           ? formatReportMoney(Number(row[key] || 0))
           : row[key] ?? 0),
@@ -524,6 +624,13 @@ export default function ReportsPage() {
         payrollEndDate,
         balanceDates,
       })
+      const advanceTimeline = await loadAdvanceTimeline(
+        supabase,
+        companyId,
+        reportEmployees.map((employee) => employee.id),
+        bounds.startDate,
+        dataThroughDate,
+      )
       let attendanceTimeline = []
       if (scope === 'EMPLOYEE') {
         const attendanceRecords = await loadAllReportRows(
@@ -611,6 +718,12 @@ export default function ReportsPage() {
           getPayrollStatusLabel(selectedEmployee.id, bounds.startDate, payrollEndDate, indexes),
         )]
         detailRows = buildMonthlyEmployeeDetails(selectedEmployee, bounds.startDate, dataThroughDate, indexes)
+          .map((row) => ({
+            ...row,
+            advance_taken_minor: advanceTimeline.get(selectedEmployee.id)?.get(row.date)?.issued ?? null,
+            advance_deducted_minor: advanceTimeline.get(selectedEmployee.id)?.get(row.date)?.deducted ?? null,
+            closing_advance_balance_minor: advanceTimeline.get(selectedEmployee.id)?.get(row.date)?.closing ?? 0,
+          }))
         totals = overallMetrics
       } else if (scope === 'EMPLOYEE' && periodMode === 'YEARLY') {
         rows = buckets.map((bucket) => {
@@ -676,6 +789,7 @@ export default function ReportsPage() {
         rows,
         detailRows,
         attendanceTimeline,
+        advanceTimeline,
         totals,
         overallMetrics,
         selectedEmployee: scope === 'EMPLOYEE'
@@ -1237,10 +1351,10 @@ export default function ReportsPage() {
               </div>
             ) : (
               <div className="report-table-scroll mt-5 min-w-0 max-w-full overflow-x-auto">
-                <table className="report-daily-table min-w-[1700px] w-full border-collapse text-left text-xs">
+                <table className="report-daily-table min-w-[2100px] w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="bg-slate-950 text-slate-300">
-                      {['Date', 'Schedule', 'Attendance / Field approval', 'First check-in', 'Break start / end', 'Last check-out', 'Net worked', 'Late min', 'Payroll worked min', 'Overtime h', 'Approved leave', 'Paid leave days', 'LWP / unpaid days', 'Unpaid absence days', 'Admin-Regularized', 'Source', 'Site', 'Site visit timeline', 'Visit note', 'Sync'].map((label) => (
+                      {['Date', 'Schedule', 'Attendance / Field approval', 'First check-in', 'Break start / end', 'Last check-out', 'Net worked', 'Late min', 'Payroll worked min', 'Overtime h', 'Approved leave', 'Paid leave days', 'LWP / unpaid days', 'Unpaid absence days', 'Admin-Regularized', 'Advance Issued', 'Advance Deducted', 'Closing Advance Balance', 'Source', 'Site', 'Site visit timeline', 'Visit note', 'Sync'].map((label) => (
                         <th key={label} className="whitespace-nowrap px-3 py-2">{label}</th>
                       ))}
                     </tr>
@@ -1271,6 +1385,9 @@ export default function ReportsPage() {
                           <td className="px-3 py-2">{Number(row.unpaid_leave_days || 0).toFixed(2)}</td>
                           <td className="px-3 py-2">{Number(row.metrics?.unpaid_absence_days || 0).toFixed(2)}</td>
                           <td className="px-3 py-2">{row.admin_regularized ? 'Yes' : '—'}</td>
+                          <td className="whitespace-nowrap px-3 py-2">{row.advance_taken_minor == null ? '—' : formatReportMoney(row.advance_taken_minor)}</td>
+                          <td className="whitespace-nowrap px-3 py-2">{row.advance_deducted_minor == null ? '—' : formatReportMoney(row.advance_deducted_minor)}</td>
+                          <td className="whitespace-nowrap px-3 py-2">{formatReportMoney(row.closing_advance_balance_minor ?? 0)}</td>
                           <td className="px-3 py-2">{row.source ? getAttendanceSourceLabel(row.source) : '—'}</td>
                           <td className="px-3 py-2">{row.site_name || '—'}</td>
                           <td className="max-w-72 px-3 py-2">{getSiteVisitTimelineText(siteVisits, companyTimezone)}</td>

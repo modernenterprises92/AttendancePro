@@ -1064,7 +1064,7 @@ export default function PayrollPage() {
                   : 'Select a payroll period to view its records.'}
               </p>
             ) : (
-              <div className="mt-5 min-w-0 overflow-x-auto">
+              <div className="mt-5 w-full max-w-full min-w-0 overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="text-slate-400">
                     <tr><th className="p-2">Employee</th><th className="p-2">Gross</th><th className="p-2">Deductions</th><th className="p-2">Advance recovery</th><th className="p-2">Net</th><th className="p-2">Payslip</th><th className="p-2">Actions</th></tr>
@@ -1101,31 +1101,45 @@ export default function PayrollPage() {
               </div>
             )}
             {editingRecord && canEditSelectedPeriod && (
-              <form onSubmit={correctPayrollRecord} className="mt-5 rounded-xl border border-amber-700 p-4">
-                <h3 className="font-semibold">Correct payroll record — {employeeName(editingRecord.employee_id)}</h3>
-                <p className="mt-1 text-xs text-slate-400">Financial corrections are audit logged. Salary advance recovery is preserved and reduced only if corrected net pay requires it.</p>
-                {editingRecord.calculation_snapshot?.salary_advance_deduction_minor > 0 && (
-                  <p className="mt-1 text-xs text-amber-300">Current advance recovery: {formatMinor(editingRecord.calculation_snapshot.salary_advance_deduction_minor)}</p>
-                )}
-                <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  <label className="text-sm">Gross
-                    <input name="grossAmount" type="number" min="0" step="0.01" required defaultValue={(editingRecord.gross_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
-                  </label>
-                  <label className="text-sm">Deductions
-                    <input name="deductions" type="number" min="0" step="0.01" required defaultValue={(editingRecord.deductions_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
-                  </label>
-                  <label className="text-sm">Overtime
-                    <input name="overtime" type="number" min="0" step="0.01" required defaultValue={(editingRecord.overtime_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
-                  </label>
-                </div>
-                <label className="mt-3 block text-sm">Correction reason
-                  <textarea name="reason" required minLength="5" maxLength="500" rows="2" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
-                </label>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="submit" className="min-h-11 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">Save correction</button>
-                  <button type="button" onClick={() => setEditingRecord(null)} className="min-h-11 rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button>
-                </div>
-              </form>
+              <div
+                className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 sm:items-center sm:p-6"
+                onMouseDown={(event) => {
+                  if (event.target === event.currentTarget) setEditingRecord(null)
+                }}
+              >
+                <section
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="payroll-record-correction-title"
+                  className="max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl max-w-full min-w-0 overflow-y-auto rounded-xl border border-amber-700 bg-slate-900 p-4 sm:max-h-[calc(100dvh-3rem)] sm:p-5"
+                >
+                  <form onSubmit={correctPayrollRecord} className="w-full max-w-full min-w-0">
+                    <h3 id="payroll-record-correction-title" className="font-semibold">Correct payroll record — {employeeName(editingRecord.employee_id)}</h3>
+                    <p className="mt-1 text-xs text-slate-400">Financial corrections are audit logged. Salary advance recovery is preserved and reduced only if corrected net pay requires it.</p>
+                    {editingRecord.calculation_snapshot?.salary_advance_deduction_minor > 0 && (
+                      <p className="mt-1 text-xs text-amber-300">Current advance recovery: {formatMinor(editingRecord.calculation_snapshot.salary_advance_deduction_minor)}</p>
+                    )}
+                    <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-3">
+                      <label className="min-w-0 text-sm">Gross
+                        <input name="grossAmount" type="number" min="0" step="0.01" required defaultValue={(editingRecord.gross_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                      </label>
+                      <label className="min-w-0 text-sm">Deductions
+                        <input name="deductions" type="number" min="0" step="0.01" required defaultValue={(editingRecord.deductions_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                      </label>
+                      <label className="min-w-0 text-sm">Overtime
+                        <input name="overtime" type="number" min="0" step="0.01" required defaultValue={(editingRecord.overtime_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                      </label>
+                    </div>
+                    <label className="mt-3 block min-w-0 text-sm">Correction reason
+                      <textarea name="reason" required minLength="5" maxLength="500" rows="2" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                    </label>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button type="submit" className="min-h-11 shrink-0 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">Save correction</button>
+                      <button type="button" onClick={() => setEditingRecord(null)} className="min-h-11 shrink-0 rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
             )}
           </section>
         </div>

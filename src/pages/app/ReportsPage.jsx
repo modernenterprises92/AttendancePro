@@ -247,7 +247,11 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
   const advancesByEmployeeDate = new Map()
   for (const advance of report.advanceRows ?? []) {
     const key = `${advance.employee_id}|${advance.paid_on}`
-    advancesByEmployeeDate.set(key, (advancesByEmployeeDate.get(key) ?? 0) + Number(advance.amount_minor || 0))
+    const existing = advancesByEmployeeDate.get(key) ?? { amountMinor: 0, syncIds: [] }
+    advancesByEmployeeDate.set(key, {
+      amountMinor: existing.amountMinor + Number(advance.amount_minor || 0),
+      syncIds: [...existing.syncIds, `SyncID:${advance.id}`],
+    })
   }
   const headers = [
     'Employee',
@@ -339,12 +343,14 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
       row.site_visit_timeline || '',
       row.source ? getAttendanceSourceLabel(row.source) : '',
       row.site_name || '',
-      row.visit_note || '',
+      report.detailRows.length
+        ? row.visit_note || ''
+        : row.visit_note || '',
       row.sync_status || '',
       report.detailRows.length ? '' : getGrossSalaryNote(row),
       report.detailRows.length
         ? formatCsvMoneyMinor(
-          advancesByEmployeeDate.get(`${row.employee_id}|${row.period_label}`) ?? 0,
+          advancesByEmployeeDate.get(`${row.employee_id}|${row.period_label}`)?.amountMinor ?? 0,
         )
         : formatCsvMoneyMinor(row.advance_taken_minor),
       ...numericColumns.map(([key]) => key === 'overtime_minutes'
@@ -701,6 +707,7 @@ export default function ReportsPage() {
 
       const title = `${periodMode === 'MONTHLY' ? 'Monthly' : 'Yearly'} Attendance & Payroll Report`
       const advanceRows = (data.advances ?? []).map((advance) => ({
+        id: advance.id,
         employee_id: advance.employee_id,
         paid_on: advance.paid_on,
         amount_minor: advance.amount_minor,

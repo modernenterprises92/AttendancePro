@@ -252,6 +252,86 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
     record.attendance_date,
     record,
   ]))
+  if (report.detailRows?.length && report.scope === 'EMPLOYEE') {
+    const advanceByDate = new Map()
+    for (const advance of report.advanceRows ?? []) {
+      const dateRows = advanceByDate.get(advance.paid_on) ?? []
+      dateRows.push(advance)
+      advanceByDate.set(advance.paid_on, dateRows)
+    }
+    const headers = [
+      'Date',
+      'Staff Name',
+      'Status',
+      'Site / Location',
+      'Advance / Cash',
+      'Traveling (₹)',
+      'Check-In',
+      'Check-Out',
+      'Bill No',
+      'Remark',
+    ]
+    const advanceDates = new Set(advanceByDate.keys())
+    const rows = report.detailRows.map((detailRow) => {
+      const attendance = timelineByDate.get(detailRow.date)
+      const advances = advanceByDate.get(detailRow.date) ?? []
+      const status = ['PRESENT', 'REMOTE', 'LATE', 'EARLY_DEPARTURE', 'REGULARIZED']
+        .includes(String(attendance?.status || '').toUpperCase())
+        ? 'P'
+        : detailRow.approved_leave || String(attendance?.status || '').toUpperCase().includes('LEAVE')
+          ? 'L'
+          : detailRow.metrics?.unpaid_absence_days > 0
+            ? 'A'
+            : detailRow.schedule === 'Weekly off' || detailRow.schedule === 'Company holiday'
+              ? 'O'
+              : 'A'
+      const advanceMinor = advances.reduce((sum, advance) => sum + advance.amountMinor, 0)
+      const remark = advances.length
+        ? advances.map((advance) => `SyncID:${advance.id}`).join(' | ')
+        : detailRow.status === 'Absent (no attendance record)'
+          ? 'Absent (no attendance record)'
+          : detailRow.status
+      return [
+        formatAdvanceReportCsvDate(detailRow.date),
+        report.selectedEmployee?.employee_name || '',
+        status,
+        detailRow.site_name || (attendance?.site_name ?? '') || advanceByDate.get(detailRow.date)?.[0]?.branchName || '',
+        advanceMinor ? formatCsvMoneyMinor(advanceMinor) : '',
+        '0.00',
+        attendance?.check_in_at ? formatAttendanceTime(attendance.check_in_at, companyTimezone) : '',
+        attendance?.check_out_at ? formatAttendanceTime(attendance.check_out_at, companyTimezone) : '',
+        '',
+        remark,
+      ]
+    })
+    for (const advanceDate of advanceDates) {
+      if (report.detailRows.some((detailRow) => detailRow.date === advanceDate)) continue
+      const advances = advanceByDate.get(advanceDate) ?? []
+      const advanceMinor = advances.reduce((sum, advance) => sum + advance.amountMinor, 0)
+      rows.push([
+        formatAdvanceReportCsvDate(advanceDate),
+        report.selectedEmployee?.employee_name || '',
+        'ADVANCE',
+        advances[0]?.branchName || '',
+        formatCsvMoneyMinor(advanceMinor),
+        '0.00',
+        '',
+        '',
+        '',
+        advances.map((advance) => `SyncID:${advance.id}`).join(' | '),
+      ])
+    }
+    rows.sort((left, right) => {
+      const leftDate = left[0]
+      const rightDate = right[0]
+      return leftDate.localeCompare(rightDate)
+    })
+    const lines = [
+      headers.map(toCsvCell).join(','),
+      ...rows.map((row) => row.map(toCsvCell).join(',')),
+    ]
+    return `\uFEFF${lines.join('\r\n')}`
+  }
   const headers = [
     'Employee',
     'Employee Code',

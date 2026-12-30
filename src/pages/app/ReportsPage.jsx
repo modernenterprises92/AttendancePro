@@ -190,6 +190,14 @@ function formatCsvMoneyMinor(value) {
   return (Number(value || 0) / 100).toFixed(2)
 }
 
+function formatAdvanceReportCsvDate(dateString) {
+  if (!dateString) return ''
+  const date = new Date(`${dateString}T00:00:00Z`)
+  if (Number.isNaN(date.getTime())) return ''
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  return `${String(date.getUTCDate()).padStart(2, '0')}-${months[date.getUTCMonth()]}-${date.getUTCFullYear()}`
+}
+
 function totalRowFor(reportRows, totals, periodLabel) {
   return {
     employee_name: 'TOTAL',
@@ -373,6 +381,36 @@ function buildCsv(report, companyName, generatedAt, companyTimezone) {
         ? formatCsvMoneyMinor(total[key])
         : total[key] ?? 0),
   ])
+  if (report.advanceRows?.length) {
+    lines.push([])
+    lines.push(['Advance import rows'])
+    lines.push([
+      'Date',
+      'Staff Name',
+      'Status',
+      'Site / Location',
+      'Advance / Cash',
+      'Traveling (₹)',
+      'Check-In',
+      'Check-Out',
+      'Bill No',
+      'Remark',
+    ])
+    report.advanceRows.forEach((advance) => {
+      lines.push([
+        formatAdvanceReportCsvDate(advance.paid_on),
+        advance.staffName,
+        'ADVANCE',
+        advance.branchName,
+        formatCsvMoneyMinor(advance.amountMinor),
+        '0.00',
+        '',
+        '',
+        '',
+        `SyncID:${advance.id}`,
+      ])
+    })
+  }
   return `\uFEFF${lines.map((line) => line.map(toCsvCell).join(',')).join('\r\n')}`
 }
 
@@ -678,6 +716,19 @@ export default function ReportsPage() {
       }
 
       const title = `${periodMode === 'MONTHLY' ? 'Monthly' : 'Yearly'} Attendance & Payroll Report`
+      const reportEmployeeById = new Map(reportEmployees.map((employee) => [employee.id, employee]))
+      const advanceRows = (data.advances ?? [])
+        .filter((advance) => reportEmployeeById.has(advance.employee_id))
+        .map((advance) => {
+          const employee = reportEmployeeById.get(advance.employee_id)
+          return {
+            id: advance.id,
+            paid_on: advance.paid_on,
+            staffName: employee?.full_name ?? 'Employee',
+            branchName: branchesById.get(employee?.branch_id)?.name ?? '',
+            amountMinor: Number(advance.amount_minor || 0),
+          }
+        })
       setGeneratedAt(new Intl.DateTimeFormat('en-IN', {
         dateStyle: 'medium',
         timeStyle: 'short',
@@ -695,6 +746,7 @@ export default function ReportsPage() {
         attendanceTimeline,
         totals,
         overallMetrics,
+        advanceRows,
         selectedEmployee: scope === 'EMPLOYEE'
           ? withEmployeeLabels(
             selectedEmployee,

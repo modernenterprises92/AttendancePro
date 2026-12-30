@@ -12,33 +12,6 @@ function getLocalDateInputValue() {
 
 const defaultAdvancePaidOn = getLocalDateInputValue()
 
-const payrollExportHeaders = [
-  'Company_Name', 'Branch', 'Shift', 'Employee_Code', 'Employee_Name', 'Role', 'Email', 'Status',
-  'Period_Month', 'Total_Days', 'Present_Days', 'Absent_Days', 'Leave_Days', 'Half_Days',
-  'OT_Hours', 'Base_Rate', 'Gross_Salary', 'OT_Amount', 'Traveling_Allowance', 'Bonus_Other',
-  'Total_Earnings', 'Advance_Taken', 'Advance_Deducted', 'Advance_Balance', 'Other_Deductions',
-  'Total_Deductions', 'Net_Payable', 'Paid_Amount', 'Balance_Payable', 'Payment_Status',
-  'Payment_Date', 'Remarks',
-]
-
-function minorToAmount(minor) {
-  return Number(minor || 0) / 100
-}
-
-function inclusiveDateCount(startDate, endDate) {
-  const start = new Date(`${startDate}T00:00:00Z`)
-  const end = new Date(`${endDate}T00:00:00Z`)
-  return Math.max(Math.round((end - start) / 86400000) + 1, 0)
-}
-
-function getPeriodMonth(period) {
-  return new Intl.DateTimeFormat('en-IN', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(`${period.period_end}T00:00:00Z`))
-}
-
 function getPeriodStatusLabel(period) {
   if (period.is_archived) return 'Archived'
   if (period.status === 'UNLOCKED') return 'Unlocked'
@@ -70,12 +43,6 @@ export default function PayrollPage() {
   const [employees, setEmployees] = useState([])
   const [salaryStructures, setSalaryStructures] = useState([])
   const [salaryAdvances, setSalaryAdvances] = useState([])
-  const [companyName, setCompanyName] = useState('')
-  const [branches, setBranches] = useState([])
-  const [departments, setDepartments] = useState([])
-  const [designations, setDesignations] = useState([])
-  const [shifts, setShifts] = useState([])
-  const [shiftAssignments, setShiftAssignments] = useState([])
   const [advanceBalances, setAdvanceBalances] = useState([])
   const [advanceBalancesPeriodId, setAdvanceBalancesPeriodId] = useState('')
   const [advanceBalanceError, setAdvanceBalanceError] = useState('')
@@ -148,42 +115,20 @@ export default function PayrollPage() {
       setEmployees([])
       setSalaryStructures([])
       setSalaryAdvances([])
-      setCompanyName('')
-      setBranches([])
-      setDepartments([])
-      setDesignations([])
-      setShifts([])
-      setShiftAssignments([])
       return
     }
     setError('')
-    const [periodResult, employeeResult, salaryResult, advanceResult, companyResult, branchResult, departmentResult, designationResult, shiftResult, assignmentResult] = await Promise.all([
+    const [periodResult, employeeResult, salaryResult, advanceResult] = await Promise.all([
       supabase.from('payroll_periods').select('id,period_start,period_end,status,locked_at,locked_by,unlocked_by,unlocked_at,unlock_reason,is_archived,archived_by,archived_at,archive_reason').eq('company_id', companyId).order('period_start', { ascending: false }),
-      supabase.from('employees').select('id,employee_code,full_name,email,employment_status,branch_id,department_id,designation_id').eq('company_id', companyId).order('full_name'),
+      supabase.from('employees').select('id,employee_code,full_name,email,employment_status').eq('company_id', companyId).order('full_name'),
       supabase.from('salary_structures').select('id,employee_id,base_amount_minor,effective_from,effective_to,is_locked').eq('company_id', companyId).order('effective_from', { ascending: false }),
       supabase.from('salary_advances').select('id,employee_id,amount_minor,paid_on,payment_reference,reason,created_at,salary_advance_applications(amount_minor)').eq('company_id', companyId).order('paid_on', { ascending: false }).limit(50),
-      supabase.from('companies').select('name').eq('id', companyId).maybeSingle(),
-      supabase.from('company_branches').select('id,name').eq('company_id', companyId).order('name'),
-      supabase.from('departments').select('id,name').eq('company_id', companyId).order('name'),
-      supabase.from('designations').select('id,name').eq('company_id', companyId).order('name'),
-      supabase.from('shifts').select('id,name').eq('company_id', companyId).order('name'),
-      supabase.from('employee_shifts').select('employee_id,shift_id,effective_from,effective_to').eq('company_id', companyId).order('effective_from', { ascending: false }),
     ])
     setPeriods(periodResult.data ?? [])
     setEmployees(employeeResult.data ?? [])
     setSalaryStructures(salaryResult.data ?? [])
     setSalaryAdvances(advanceResult.data ?? [])
-    setCompanyName(companyResult.data?.name ?? '')
-    setBranches(branchResult.data ?? [])
-    setDepartments(departmentResult.data ?? [])
-    setDesignations(designationResult.data ?? [])
-    setShifts(shiftResult.data ?? [])
-    setShiftAssignments(assignmentResult.data ?? [])
-    const readErrors = [
-      periodResult.error, employeeResult.error, salaryResult.error, advanceResult.error,
-      companyResult.error, branchResult.error, departmentResult.error, designationResult.error,
-      shiftResult.error, assignmentResult.error,
-    ].filter(Boolean)
+    const readErrors = [periodResult.error, employeeResult.error, salaryResult.error, advanceResult.error].filter(Boolean)
     if (readErrors.length) setError(readErrors.map((readError) => readError.message).join(' '))
   }, [companyId])
 
@@ -706,158 +651,6 @@ export default function PayrollPage() {
     doc.save(`payslip-${record.employee_id}-${selectedPeriod}.pdf`)
   }
 
-  function buildPayrollExportRows() {
-    const period = periods.find((item) => item.id === selectedPeriod)
-    if (!period) return []
-    const employeeById = new Map(employees.map((employee) => [employee.id, employee]))
-    const branchById = new Map(branches.map((branch) => [branch.id, branch.name]))
-    const departmentById = new Map(departments.map((department) => [department.id, department.name]))
-    const designationById = new Map(designations.map((designation) => [designation.id, designation.name]))
-    const shiftById = new Map(shifts.map((shift) => [shift.id, shift.name]))
-    const attendanceByEmployee = visibleAttendanceRows.reduce((map, row) => {
-      const rows = map.get(row.employee_id) ?? []
-      rows.push(row)
-      map.set(row.employee_id, rows)
-      return map
-    }, new Map())
-    const totalDays = inclusiveDateCount(period.period_start, period.period_end)
-
-    return records.map((record) => {
-      const employee = employeeById.get(record.employee_id) ?? {}
-      const snapshot = record.calculation_snapshot ?? {}
-      const assignment = shiftAssignments
-        .filter((item) => item.employee_id === record.employee_id
-          && item.effective_from <= period.period_end
-          && (!item.effective_to || item.effective_to >= period.period_start))
-        .sort((left, right) => right.effective_from.localeCompare(left.effective_from))[0]
-      const attendance = attendanceByEmployee.get(record.employee_id) ?? []
-      const presentDays = Number(snapshot.present_days || 0)
-      const paidLeaveDays = Number(snapshot.paid_leave_days || 0)
-      const unpaidLeaveDays = Number(snapshot.unpaid_leave_days || 0)
-      const unpaidAbsenceDays = Number(snapshot.unpaid_absence_days || 0)
-      const leaveDays = paidLeaveDays + unpaidLeaveDays
-      const halfDays = attendance.filter((row) => String(row.status || '').toUpperCase() === 'HALF_DAY').length
-      const otHours = attendance.reduce((sum, row) => sum + Number(row.overtime_minutes || 0), 0) / 60
-      const baseRate = minorToAmount(snapshot.base_amount_minor)
-      const grossSalary = minorToAmount(record.gross_amount_minor)
-      const otAmount = minorToAmount(record.overtime_amount_minor)
-      const travelingAllowance = minorToAmount(snapshot.allowances_minor)
-      const bonusOther = 0
-      const totalEarnings = grossSalary + otAmount + travelingAllowance + bonusOther
-      const advanceTaken = minorToAmount(snapshot.advances_issued_this_period_minor)
-      const advanceDeducted = minorToAmount(snapshot.salary_advance_deduction_minor)
-      const advanceBalance = minorToAmount(
-        snapshot.advance_remaining_balance_minor ?? snapshot.salary_advance_outstanding_minor,
-      )
-      const otherDeductions = minorToAmount(record.deductions_minor)
-      const totalDeductions = otherDeductions + advanceDeducted
-      const netPayable = minorToAmount(record.net_amount_minor)
-
-      return [
-        companyName || 'Company',
-        branchById.get(employee.branch_id) || '',
-        assignment ? shiftById.get(assignment.shift_id) || '' : '',
-        employee.employee_code || '',
-        employee.full_name || '',
-        designationById.get(employee.designation_id) || '',
-        employee.email || '',
-        employee.employment_status || '',
-        getPeriodMonth(period),
-        totalDays,
-        presentDays,
-        unpaidAbsenceDays,
-        leaveDays,
-        halfDays,
-        Number(otHours.toFixed(2)),
-        Number(baseRate.toFixed(2)),
-        Number(grossSalary.toFixed(2)),
-        Number(otAmount.toFixed(2)),
-        Number(travelingAllowance.toFixed(2)),
-        bonusOther,
-        Number(totalEarnings.toFixed(2)),
-        Number(advanceTaken.toFixed(2)),
-        Number(advanceDeducted.toFixed(2)),
-        Number(advanceBalance.toFixed(2)),
-        Number(otherDeductions.toFixed(2)),
-        Number(totalDeductions.toFixed(2)),
-        Number(netPayable.toFixed(2)),
-        0,
-        Number(netPayable.toFixed(2)),
-        'PENDING',
-        '',
-        '',
-      ]
-    })
-  }
-
-  function downloadBlob(content, type, filename) {
-    const url = URL.createObjectURL(new Blob([content], { type }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    link.click()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
-
-  async function exportPayroll(format) {
-    if (!selectedPeriod || !records.length) {
-      setError('Select a payroll period with payroll records before exporting.')
-      return
-    }
-    setError('')
-    setSuccess('')
-    const rows = buildPayrollExportRows()
-    const period = selectedPeriodData
-    const filename = `payroll-export-${period?.period_start ?? selectedPeriod}-${period?.period_end ?? ''}`
-    try {
-      if (format === 'csv') {
-        const quoteText = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
-        const csvRows = [payrollExportHeaders, ...rows].map((row) => row.map((value, index) => (
-          typeof value === 'number' ? String(value) : quoteText(value)
-        )).join(','))
-        downloadBlob(`\uFEFF${csvRows.join('\r\n')}`, 'text/csv;charset=utf-8', `${filename}.csv`)
-      } else if (format === 'xlsx') {
-        const XLSX = await import('xlsx')
-        const sheet = XLSX.utils.aoa_to_sheet([payrollExportHeaders, ...rows])
-        const workbook = XLSX.utils.book_new()
-        XLSX.utils.book_append_sheet(workbook, sheet, 'Payroll Export')
-        XLSX.writeFile(workbook, `${filename}.xlsx`)
-      } else if (format === 'pdf') {
-        const [{ jsPDF }, { default: autoTable }] = await Promise.all([
-          import('jspdf'),
-          import('jspdf-autotable'),
-        ])
-        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' })
-        doc.setFontSize(16)
-        doc.text(companyName || 'Company', 14, 16)
-        doc.setFontSize(11)
-        doc.text(`Payroll Export · ${period?.period_start ?? ''} to ${period?.period_end ?? ''}`, 14, 24)
-        autoTable(doc, {
-          startY: 31,
-          head: [[
-            'Company', 'Branch', 'Shift', 'Code', 'Employee', 'Role', 'Status', 'Period',
-            'Days', 'Present', 'Absent', 'Leave', 'Half', 'OT h', 'Gross', 'Travel',
-            'Advance Taken', 'Advance Deducted', 'Advance Balance', 'Deductions', 'Net Payable',
-            'Paid', 'Balance', 'Payment Status',
-          ]],
-          body: rows.map((row) => [
-            row[0], row[1], row[2], row[3], row[4], row[5], row[7], row[8],
-            row[9], row[10], row[11], row[12], row[13], row[14], row[16], row[18],
-            row[21], row[22], row[23], row[25], row[26], row[27], row[28], row[29],
-          ]),
-          styles: { fontSize: 7, cellPadding: 1.2 },
-          headStyles: { fillColor: [8, 145, 178] },
-          margin: { left: 8, right: 8 },
-          tableWidth: 'auto',
-        })
-        doc.save(`${filename}.pdf`)
-      }
-      setSuccess(`Payroll ${format.toUpperCase()} export downloaded.`)
-    } catch (exportError) {
-      setError(exportError instanceof Error ? exportError.message : 'Payroll export failed.')
-    }
-  }
-
   return (
     <main className="min-h-[100dvh] min-w-0 overflow-x-clip bg-slate-950 px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-slate-100 sm:px-6 lg:px-8">
       <div className="mx-auto min-w-0 max-w-6xl xl:max-w-7xl">
@@ -974,14 +767,7 @@ export default function PayrollPage() {
 
           <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-semibold">Payroll records</h2>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button type="button" disabled={!selectedPeriod || !records.length} onClick={() => exportPayroll('csv')} className="min-h-10 rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300 disabled:opacity-50">Export Payroll CSV</button>
-                  <button type="button" disabled={!selectedPeriod || !records.length} onClick={() => exportPayroll('xlsx')} className="min-h-10 rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300 disabled:opacity-50">Export Payroll Excel</button>
-                  <button type="button" disabled={!selectedPeriod || !records.length} onClick={() => exportPayroll('pdf')} className="min-h-10 rounded-lg border border-cyan-800 px-3 py-2 text-sm text-cyan-300 disabled:opacity-50">Export Payroll PDF</button>
-                </div>
-              </div>
+              <h2 className="text-xl font-semibold">Payroll records</h2>
               <div className="inline-flex rounded-lg border border-slate-700 p-1" role="group" aria-label="Payroll period filter">
                 <button
                   type="button"
@@ -1278,7 +1064,7 @@ export default function PayrollPage() {
                   : 'Select a payroll period to view its records.'}
               </p>
             ) : (
-              <div className="mt-5 w-full max-w-full min-w-0 overflow-x-auto">
+              <div className="mt-5 min-w-0 overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="text-slate-400">
                     <tr><th className="p-2">Employee</th><th className="p-2">Gross</th><th className="p-2">Deductions</th><th className="p-2">Advance recovery</th><th className="p-2">Net</th><th className="p-2">Payslip</th><th className="p-2">Actions</th></tr>
@@ -1315,45 +1101,31 @@ export default function PayrollPage() {
               </div>
             )}
             {editingRecord && canEditSelectedPeriod && (
-              <div
-                className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 sm:items-center sm:p-6"
-                onMouseDown={(event) => {
-                  if (event.target === event.currentTarget) setEditingRecord(null)
-                }}
-              >
-                <section
-                  role="dialog"
-                  aria-modal="true"
-                  aria-labelledby="payroll-record-correction-title"
-                  className="max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl max-w-full min-w-0 overflow-y-auto rounded-xl border border-amber-700 bg-slate-900 p-4 sm:max-h-[calc(100dvh-3rem)] sm:p-5"
-                >
-                  <form onSubmit={correctPayrollRecord} className="w-full max-w-full min-w-0">
-                    <h3 id="payroll-record-correction-title" className="font-semibold">Correct payroll record — {employeeName(editingRecord.employee_id)}</h3>
-                    <p className="mt-1 text-xs text-slate-400">Financial corrections are audit logged. Salary advance recovery is preserved and reduced only if corrected net pay requires it.</p>
-                    {editingRecord.calculation_snapshot?.salary_advance_deduction_minor > 0 && (
-                      <p className="mt-1 text-xs text-amber-300">Current advance recovery: {formatMinor(editingRecord.calculation_snapshot.salary_advance_deduction_minor)}</p>
-                    )}
-                    <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-3">
-                      <label className="min-w-0 text-sm">Gross
-                        <input name="grossAmount" type="number" min="0" step="0.01" required defaultValue={(editingRecord.gross_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
-                      </label>
-                      <label className="min-w-0 text-sm">Deductions
-                        <input name="deductions" type="number" min="0" step="0.01" required defaultValue={(editingRecord.deductions_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
-                      </label>
-                      <label className="min-w-0 text-sm">Overtime
-                        <input name="overtime" type="number" min="0" step="0.01" required defaultValue={(editingRecord.overtime_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
-                      </label>
-                    </div>
-                    <label className="mt-3 block min-w-0 text-sm">Correction reason
-                      <textarea name="reason" required minLength="5" maxLength="500" rows="2" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
-                    </label>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button type="submit" className="min-h-11 shrink-0 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">Save correction</button>
-                      <button type="button" onClick={() => setEditingRecord(null)} className="min-h-11 shrink-0 rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button>
-                    </div>
-                  </form>
-                </section>
-              </div>
+              <form onSubmit={correctPayrollRecord} className="mt-5 rounded-xl border border-amber-700 p-4">
+                <h3 className="font-semibold">Correct payroll record — {employeeName(editingRecord.employee_id)}</h3>
+                <p className="mt-1 text-xs text-slate-400">Financial corrections are audit logged. Salary advance recovery is preserved and reduced only if corrected net pay requires it.</p>
+                {editingRecord.calculation_snapshot?.salary_advance_deduction_minor > 0 && (
+                  <p className="mt-1 text-xs text-amber-300">Current advance recovery: {formatMinor(editingRecord.calculation_snapshot.salary_advance_deduction_minor)}</p>
+                )}
+                <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                  <label className="text-sm">Gross
+                    <input name="grossAmount" type="number" min="0" step="0.01" required defaultValue={(editingRecord.gross_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                  </label>
+                  <label className="text-sm">Deductions
+                    <input name="deductions" type="number" min="0" step="0.01" required defaultValue={(editingRecord.deductions_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                  </label>
+                  <label className="text-sm">Overtime
+                    <input name="overtime" type="number" min="0" step="0.01" required defaultValue={(editingRecord.overtime_amount_minor / 100).toFixed(2)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                  </label>
+                </div>
+                <label className="mt-3 block text-sm">Correction reason
+                  <textarea name="reason" required minLength="5" maxLength="500" rows="2" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+                </label>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="submit" className="min-h-11 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950">Save correction</button>
+                  <button type="button" onClick={() => setEditingRecord(null)} className="min-h-11 rounded-lg border border-slate-700 px-4 py-2 text-sm">Cancel</button>
+                </div>
+              </form>
             )}
           </section>
         </div>
